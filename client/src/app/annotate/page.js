@@ -2039,6 +2039,34 @@ function AnnotationToolContent() {
     return () => clearTimeout(timeoutId);
   }, [boxes, reviewStatus, datasetId, images, currentImageIndex, handleSaveAnnotations]);
 
+  // "Done annotating": save the open image only if it changed (saving an
+  // untouched empty image would change its status), then go straight to
+  // freezing a version, the step that comes after labelling.
+  const goCreateVersion = useCallback(async () => {
+    if (!datasetId) return;
+    if (images[currentImageIndex] && annotationSignature(boxes, reviewStatus) !== savedSnapshotRef.current) {
+      await handleSaveAnnotations();
+    }
+    router.push(`/project/${datasetId}?tab=generate`);
+  }, [datasetId, images, currentImageIndex, boxes, reviewStatus, handleSaveAnnotations, router]);
+
+  // When the last image gets its labels, say what comes next, once.
+  const prevAnnotatedRef = useRef(null);
+  useEffect(() => {
+    if (!stats) return;
+    const done = stats.annotated_images || 0;
+    const total = stats.total_images || 0;
+    const prev = prevAnnotatedRef.current;
+    prevAnnotatedRef.current = done;
+    if (prev !== null && prev < total && done >= total && total > 0) {
+      toast.success("Every image is labelled", {
+        description: "Next: create a version, which freezes these labels for training.",
+        action: { label: "Create version", onClick: goCreateVersion },
+        duration: 10000,
+      });
+    }
+  }, [stats, goCreateVersion]);
+
   const handleNavigation = async (direction) => {
     await handleSaveAnnotations();
 
@@ -2189,6 +2217,19 @@ function AnnotationToolContent() {
                 <Badge variant="outline" className="border-white/10 text-xs">
                   {stats.annotated_images || 0}/{stats.total_images || 0} done
                 </Badge>
+              )}
+              {datasetId && stats && (
+                <Button
+                  size="sm"
+                  onClick={goCreateVersion}
+                  disabled={!stats.annotated_images}
+                  title={stats.annotated_images ? "Save and create a version to train on" : "Label at least one image first"}
+                  className={`h-7 text-xs ${stats.total_images > 0 && stats.annotated_images >= stats.total_images
+                    ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+                    : "bg-white/10 hover:bg-white/15 text-gray-200"}`}
+                >
+                  Done annotating <ChevronRight className="w-3.5 h-3.5 ml-1" /> Create version
+                </Button>
               )}
               <Badge className="bg-indigo-500/20 text-indigo-300 border-indigo-500/30 text-xs">
                 {boxesRef.current.length} box{boxesRef.current.length !== 1 ? 'es' : ''}
@@ -2969,15 +3010,12 @@ function AnnotationToolContent() {
                 <Sparkles className="mr-2 w-3.5 h-3.5" /> Auto Label
               </Button>
               <Button
-                onClick={async () => {
-                  if (!datasetId) return;
-                  await handleSaveAnnotations();
-                  router.push(`/project/${datasetId}?tab=generate`);
-                }}
+                onClick={goCreateVersion}
+                disabled={!datasetId}
                 variant="outline"
                 className="w-full border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 h-9 text-sm"
               >
-                <Cpu className="mr-2 w-3.5 h-3.5" /> Train Model
+                <GitCommit className="mr-2 w-3.5 h-3.5" /> Done: Create Version
               </Button>
               {boxes.length > 0 && (
                 <Button
