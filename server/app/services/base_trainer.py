@@ -5,7 +5,7 @@ All trainer implementations (YOLO, RT-DETR, TorchVision) must implement
 this interface so that the training API endpoint can use them interchangeably.
 """
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional, Callable
+from typing import Any, Callable, Dict, Optional
 
 
 class TrainingCancelledException(Exception):

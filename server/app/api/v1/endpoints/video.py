@@ -5,19 +5,19 @@ Accepts video files (MP4, MOV, AVI) and extracts frames at configurable interval
 Frames are saved as images in the dataset's image folder and registered in the database.
 """
 
-from fastapi import APIRouter, File, UploadFile, HTTPException, Form, Depends
-from fastapi.responses import JSONResponse
-from typing import Optional
-import cv2
-import uuid
+import logging
 import os
 import tempfile
+import uuid
 from pathlib import Path
-import logging
 
-from app.services.database import DatasetService
+import cv2
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
+
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.access import require_role
+from app.services.database import DatasetService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -136,7 +136,7 @@ async def extract_frames(
         raise
     except Exception as e:
         logger.error(f"Video extraction failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Video extraction failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Video extraction failed: {str(e)}") from e
     finally:
         # Clean up temp file
         if tmp_path and os.path.exists(tmp_path):

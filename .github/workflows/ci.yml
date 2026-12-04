@@ -30,20 +30,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install --extra-index-url https://download.pytorch.org/whl/cpu -r server/requirements.txt
 
-      # Correctness rules only, and these are enforced: undefined names (F821),
-      # duplicate definitions (F811), broken f-strings and syntax (E9/F63/F7).
-      # An F821 is what let the auto-retrain block ship dead for months.
-      - name: Ruff (correctness)
-        run: ruff check server --select E9,F63,F7,F82,F811
-
-      # The full rule set still reports ~1200 style findings (mostly trailing
-      # whitespace and unsorted imports) that predate this workflow. Reported,
-      # not enforced, so the gate above stays meaningful.
-      # TODO: run `ruff check server --fix` + `ruff format server`, then make
-      # this blocking and delete this comment.
-      - name: Ruff (full, advisory)
-        run: ruff check server --output-format concise
-        continue-on-error: true
+      # The full rule set in server/pyproject.toml, enforced. It ran advisory
+      # while ~1200 pre-existing findings were outstanding; they are fixed.
+      - name: Ruff
+        run: ruff check server
 
       - name: Unit tests
         run: pytest -v

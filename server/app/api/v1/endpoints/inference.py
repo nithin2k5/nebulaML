@@ -1,15 +1,15 @@
-from fastapi import APIRouter, File, UploadFile, HTTPException, Form, Depends, Request
-from fastapi.responses import JSONResponse
-from typing import List, Optional
-import os
 import io
+import logging
+import time
 from pathlib import Path
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from PIL import Image
-from functools import lru_cache
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from app.services.inference import YOLOInference
 from app.api.v1.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -24,7 +24,6 @@ _RUNS_BASE = (_SERVER_ROOT / "runs" / "detect").resolve()
 _MAX_INFERENCE_SIZE = 10 * 1024 * 1024
 
 
-import time
 
 class ModelCache:
     """Production model cache sized by approximate memory budget."""
@@ -38,23 +37,23 @@ class ModelCache:
             cache_key = f"{model_path}_{version}"
         else:
             cache_key = model_path
-            
+
         # Invalidate old keys for the same path
         keys_to_delete = [k for k in self.cache.keys() if k.startswith(model_path + "_") and k != cache_key]
         for k in keys_to_delete:
             del self.cache[k]
             del self.access_times[k]
-            
+
         if cache_key not in self.cache:
             if len(self.cache) >= self.max_models:
                 # Evict LRU
                 oldest_key = min(self.access_times.keys(), key=lambda k: self.access_times[k])
                 del self.cache[oldest_key]
                 del self.access_times[oldest_key]
-                
+
             from app.services.trainer_factory import create_inference
             self.cache[cache_key] = create_inference(model_path, model_type)
-            
+
         self.access_times[cache_key] = time.time()
         return self.cache[cache_key]
 
@@ -65,12 +64,11 @@ def get_inference_model(model_path: str, model_type: str = "yolo", version: str 
     return _model_cache.get(model_path, model_type, version)
 
 
-import logging
 logger = logging.getLogger(__name__)
 
 def _get_job_info(job_id: str) -> dict:
     """Get job information."""
-    from app.api.v1.endpoints.training import training_jobs, _ensure_jobs_loaded
+    from app.api.v1.endpoints.training import _ensure_jobs_loaded, training_jobs
     _ensure_jobs_loaded()
     return training_jobs.get(job_id, {})
 
@@ -85,13 +83,13 @@ def _resolve_job_weights(job_id: str) -> str:
     Raises HTTPException 400 if job_id looks malicious, 404 if weights are missing.
     """
     logger.error(f"DEBUG_RESOLVE: job_id received: {job_id}")
-    
+
     # Reject obvious path-traversal attempts
     if ".." in job_id or "/" in job_id or "\\" in job_id:
         raise HTTPException(status_code=400, detail="Invalid job_id")
 
     weights_dir = (_RUNS_BASE / f"job_{job_id}" / "weights").resolve()
-    
+
     # Verify the resolved path is still inside the expected subtree
     if not str(weights_dir).startswith(str(_RUNS_BASE)):
         raise HTTPException(status_code=400, detail="Invalid job_id")
@@ -99,7 +97,7 @@ def _resolve_job_weights(job_id: str) -> str:
     onnx_path = weights_dir / "best.onnx"
     pt_path = weights_dir / "best.pt"
     meta_path = weights_dir.parent / "model_meta.json"
-    
+
     with open("/tmp/inference_debug.log", "a") as f:
         f.write(f"RESOLVE: job_id={job_id}, weights_dir={weights_dir}, pt={pt_path.exists()}, onnx={onnx_path.exists()}, meta={meta_path.exists()}\n")
 
@@ -160,25 +158,25 @@ async def predict_image(
             image = Image.open(io.BytesIO(content))
             image.verify()
             image = Image.open(io.BytesIO(content))  # re-open after verify
-        except Exception:
-            raise HTTPException(status_code=400, detail="Uploaded file is not a valid image")
-        
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Uploaded file is not a valid image") from exc
+
         # Run inference
         detections = inference_model.predict(
-            image, 
+            image,
             conf_threshold=confidence,
             iou_threshold=iou,
             agnostic_nms=agnostic_nms,
             augment=augment
         )
-        
+
         return JSONResponse(content={
             "success": True,
             "detections": detections,
             "image_name": file.filename,
             "num_detections": len(detections)
         })
-        
+
     except HTTPException as e:
         with open("/tmp/inference_debug.log", "a") as f:
             f.write(f"HTTP Exception in predict: {e.status_code} {e.detail}\n")
@@ -186,7 +184,7 @@ async def predict_image(
     except Exception as e:
         with open("/tmp/inference_debug.log", "a") as f:
             f.write(f"Generic Exception in predict: {str(e)}\n")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/predict-batch")
@@ -218,12 +216,12 @@ async def predict_batch(
             from app.services.model_registry import get_backend
             model_path = model_name or "yolov8n.pt"
             model_type = get_backend(model_path)
-            
+
         inference_model = get_inference_model(model_path, model_type, version)
-        
+
         all_results = []
         images = []
-        
+
         # Read all files into memory
         for file in files:
             content = await file.read()
@@ -231,9 +229,9 @@ async def predict_batch(
                 raise HTTPException(status_code=413, detail=f"{file.filename}: File too large (max {_MAX_INFERENCE_SIZE // 1024 // 1024} MB)")
             try:
                 images.append(Image.open(io.BytesIO(content)))
-            except Exception:
-                raise HTTPException(status_code=400, detail=f"{file.filename}: Not a valid image")
-        
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"{file.filename}: Not a valid image") from exc
+
         # Run batch inference
         all_detections = inference_model.predict_batch(
             images,
@@ -241,7 +239,7 @@ async def predict_batch(
             agnostic_nms=agnostic_nms,
             augment=augment
         )
-        
+
         # Format results
         for file, detections in zip(files, all_detections):
             all_results.append({
@@ -249,17 +247,17 @@ async def predict_batch(
                 "detections": detections,
                 "num_detections": len(detections)
             })
-        
+
         return JSONResponse(content={
             "success": True,
             "results": all_results,
             "total_images": len(files)
         })
-        
+
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/models")

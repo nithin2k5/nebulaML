@@ -1,11 +1,13 @@
-from fastapi import APIRouter, HTTPException, Depends
-from fastapi.responses import FileResponse
+import logging
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 
 from app.api.v1.endpoints.auth import get_current_user
+from app.core.access import dataset_role, role_at_least
 from app.services.database import TrainingJobService
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +32,13 @@ def _owner_of_model(model_name: str) -> Optional[int]:
     return TrainingJobService.get_job_owner(model_name[len(_RUN_PREFIX):])
 
 
-def _require_model_access(model_name: str, current_user: dict) -> None:
-    """Raise 404 unless the caller owns this model (or is an admin).
+def _require_model_access(model_name: str, current_user: dict, minimum: str = "viewer") -> None:
+    """Raise 404 unless the caller may use this model.
+
+    The run's creator always may, and so may an admin. Otherwise the caller
+    needs *minimum* role on the project the run trained on — the same rule
+    that governs that project's data, so a model is never visible to fewer
+    people than the images it learned from. Destructive calls pass "admin".
 
     404 rather than 403 on purpose: the model list is already filtered, so
     confirming that a name exists but belongs to someone else would hand back
@@ -40,24 +47,31 @@ def _require_model_access(model_name: str, current_user: dict) -> None:
     if current_user.get("role") == "admin":
         return
     owner = _owner_of_model(model_name)
-    if owner is None or owner != current_user.get("id"):
-        raise HTTPException(status_code=404, detail="Model not found")
+    if owner is not None and owner == current_user.get("id"):
+        return
+    if model_name.startswith(_RUN_PREFIX):
+        dataset_id = TrainingJobService.get_job_dataset(model_name[len(_RUN_PREFIX):])
+        if dataset_id and role_at_least(
+            dataset_role(dataset_id, current_user["id"]), minimum
+        ):
+            return
+    raise HTTPException(status_code=404, detail="Model not found")
 
 
 def get_safe_model_dir(model_name: str) -> Path:
     """Securely resolve the model directory, preventing path traversal."""
     base_dir = _RUNS_BASE
     model_dir = (base_dir / model_name).resolve()
-    
+
     try:
         # Ensure the resolved path is inside the base directory
         model_dir.relative_to(base_dir)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid model name (path traversal detected)")
-        
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid model name (path traversal detected)") from exc
+
     if model_dir == base_dir:
         raise HTTPException(status_code=400, detail="Invalid model name")
-        
+
     return model_dir
 
 @router.get("/list")
@@ -66,17 +80,17 @@ async def list_models(current_user: dict = Depends(get_current_user)):
     List all available trained models
     """
     models_dir = _RUNS_BASE
-    
+
     if not models_dir.exists():
         return {"models": []}
-    
+
     # This used to walk the whole directory and hand every model on the box to
     # every signed-in user. Resolve ownership once, in bulk, rather than a
     # query per directory.
     is_admin = current_user.get("role") == "admin"
     own_job_ids = (
         set() if is_admin
-        else TrainingJobService.get_job_ids_for_user(current_user["id"])
+        else TrainingJobService.get_job_ids_visible_to(current_user["id"])
     )
 
     models = []
@@ -109,7 +123,7 @@ async def download_model(model_name: str, format: str = "pt", current_user: dict
     _require_model_access(model_name, current_user)
     model_dir = get_safe_model_dir(model_name)
     weights_dir = model_dir / "weights"
-    
+
     if format == "pt":
         target_path = weights_dir / "best.pt"
     elif format == "onnx":
@@ -122,10 +136,10 @@ async def download_model(model_name: str, format: str = "pt", current_user: dict
         target_path = weights_dir / "best_saved_model"
     else:
         target_path = weights_dir / f"best.{format}"
-        
+
     if not target_path.exists():
         raise HTTPException(status_code=404, detail=f"Model format '{format}' not found. Export it first.")
-        
+
     if target_path.is_dir():
         import shutil
         zip_path = weights_dir / f"best_{format}.zip"
@@ -136,7 +150,7 @@ async def download_model(model_name: str, format: str = "pt", current_user: dict
             filename=f"{model_name}_{format}.zip",
             media_type="application/zip"
         )
-    
+
     return FileResponse(
         path=str(target_path),
         filename=f"{model_name}_{target_path.name}",
@@ -148,15 +162,15 @@ async def delete_model(model_name: str, current_user: dict = Depends(get_current
     """
     Delete a trained model
     """
-    _require_model_access(model_name, current_user)
+    _require_model_access(model_name, current_user, minimum="admin")
     model_dir = get_safe_model_dir(model_name)
-    
+
     if not model_dir.exists():
         raise HTTPException(status_code=404, detail="Model not found")
-    
+
     import shutil
     shutil.rmtree(model_dir)
-    
+
     return {"success": True, "message": f"Model {model_name} deleted"}
 
 @router.get("/info/{model_name}")
@@ -166,26 +180,26 @@ async def get_model_info(model_name: str, current_user: dict = Depends(get_curre
     """
     _require_model_access(model_name, current_user)
     model_dir = get_safe_model_dir(model_name)
-    
+
     if not model_dir.exists():
         raise HTTPException(status_code=404, detail="Model not found")
-    
+
     weights_dir = model_dir / "weights"
     best_model = weights_dir / "best.pt"
-    
+
     # Check for results
     results_file = model_dir / "results.csv"
-    
+
     metrics = {}
     if results_file.exists():
         try:
             import pandas as pd
             df = pd.read_csv(results_file)
             df.columns = [c.strip() for c in df.columns]
-            
+
             # Get the best epoch based on mAP50-95
             best_idx = df['metrics/mAP50-95(B)'].idxmax() if 'metrics/mAP50-95(B)' in df.columns else -1
-            
+
             if best_idx >= 0:
                 best_row = df.iloc[best_idx]
                 metrics = {
@@ -199,7 +213,7 @@ async def get_model_info(model_name: str, current_user: dict = Depends(get_curre
         except Exception as e:
             logger.error(f"Error parsing metrics: {e}")
             metrics = {"error": "Failed to parse metrics file"}
-            
+
     # Try to load args.yaml for config details
     args_file = model_dir / "args.yaml"
     config = {}
@@ -210,7 +224,7 @@ async def get_model_info(model_name: str, current_user: dict = Depends(get_curre
                 config = yaml.safe_load(f)
         except Exception:
             pass
-            
+
     info = {
         "name": model_name,
         "model_path": str(best_model) if best_model.exists() else None,
@@ -225,7 +239,7 @@ async def get_model_info(model_name: str, current_user: dict = Depends(get_curre
             "model": config.get("model")
         } if config else None
     }
-    
+
     return info
 
 @router.post("/export/{model_name}")
@@ -233,7 +247,7 @@ async def export_model(model_name: str, format: str = "onnx", current_user: dict
     """
     Export a trained model to a different format (e.g., onnx, engine, openvino, coreml, torchscript)
     """
-    _require_model_access(model_name, current_user)
+    _require_model_access(model_name, current_user, minimum="admin")
     model_dir = get_safe_model_dir(model_name)
 
     # Whitelist export formats
@@ -242,27 +256,27 @@ async def export_model(model_name: str, format: str = "onnx", current_user: dict
         raise HTTPException(status_code=400, detail=f"Unsupported format '{format}'. Allowed: {sorted(allowed_formats)}")
 
     model_path = model_dir / "weights" / "best.pt"
-    
+
     if not model_path.exists():
         raise HTTPException(status_code=404, detail="Model not found")
-        
+
     try:
         from ultralytics import YOLO
-        
+
         # Load the model
         model = YOLO(str(model_path))
-        
+
         # Export the model
         # YOLO export returns the string path of the exported model
         exported_path = model.export(format=format)
-        
+
         return {
-            "success": True, 
+            "success": True,
             "message": f"Model exported successfully to {format}",
             "exported_path": str(exported_path)
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Export failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Export failed: {str(e)}") from e
 
 
 

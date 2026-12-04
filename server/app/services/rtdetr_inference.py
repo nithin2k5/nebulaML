@@ -7,11 +7,11 @@ with YOLOInference.
 import json
 import logging
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
+import numpy as np
 import torch
 from PIL import Image
-import numpy as np
 
 try:
     from transformers import RTDetrForObjectDetection, RTDetrImageProcessor

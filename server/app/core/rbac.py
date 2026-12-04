@@ -3,12 +3,13 @@ RBAC (Role-Based Access Control) System
 Handles authentication, authorization, and role management
 """
 
-import jwt
-import bcrypt
 import logging
-from datetime import datetime, timedelta, timezone
-from typing import Optional, List
 import os
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
+
+import bcrypt
+import jwt
 
 from app.core.config import settings
 
@@ -56,7 +57,7 @@ class Role:
     ADMIN = "admin"
     USER = "user"
     VIEWER = "viewer"
-    
+
 # Permission definitions
 class Permission:
     # Dataset permissions
@@ -64,21 +65,21 @@ class Permission:
     VIEW_DATASET = "view_dataset"
     EDIT_DATASET = "edit_dataset"
     DELETE_DATASET = "delete_dataset"
-    
+
     # Training permissions
     START_TRAINING = "start_training"
     VIEW_TRAINING = "view_training"
     STOP_TRAINING = "stop_training"
-    
+
     # Model permissions
     UPLOAD_MODEL = "upload_model"
     VIEW_MODEL = "view_model"
     DELETE_MODEL = "delete_model"
-    
+
     # Inference permissions
     RUN_INFERENCE = "run_inference"
     VIEW_INFERENCE = "view_inference"
-    
+
     # System permissions
     MANAGE_USERS = "manage_users"
     VIEW_LOGS = "view_logs"

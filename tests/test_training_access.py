@@ -45,14 +45,64 @@ def test_listing_and_single_job_use_the_same_rule():
     assert "is None" not in source, "listing re-implements the ownership rule"
 
 
+# ── Project members ──────────────────────────────────────────────────────────
+
+def _with_role(monkeypatch, role):
+    import app.core.access as access
+    monkeypatch.setattr(access, "dataset_role", lambda _d, _u: role)
+
+
+def test_a_project_member_sees_a_teammates_job(monkeypatch):
+    _with_role(monkeypatch, "viewer")
+    assert training._job_owner_ok({"user_id": 1, "dataset_id": "p"}, BOB) is True
+
+
+def test_a_viewer_cannot_manage_a_teammates_job(monkeypatch):
+    _with_role(monkeypatch, "viewer")
+    job = {"user_id": 1, "dataset_id": "p"}
+    assert training._job_owner_ok(job, BOB, minimum="admin") is False
+
+
+def test_a_project_admin_can_manage_a_teammates_job(monkeypatch):
+    _with_role(monkeypatch, "admin")
+    job = {"user_id": 1, "dataset_id": "p"}
+    assert training._job_owner_ok(job, BOB, minimum="admin") is True
+
+
+def test_a_non_member_does_not_see_the_job(monkeypatch):
+    _with_role(monkeypatch, None)
+    assert training._job_owner_ok({"user_id": 1, "dataset_id": "p"}, BOB) is False
+
+
+def test_listing_looks_up_each_project_once(monkeypatch):
+    import app.core.access as access
+    calls = []
+    monkeypatch.setattr(access, "dataset_role", lambda d, _u: calls.append(d) or "viewer")
+    cache = {}
+    for _ in range(3):
+        training._job_owner_ok({"user_id": 1, "dataset_id": "p"}, BOB, _role_cache=cache)
+    assert calls == ["p"]
+
+
+@pytest.mark.parametrize("endpoint", ["cancel_training_job", "delete_training_job"])
+def test_managing_a_job_needs_project_admin(endpoint):
+    source = inspect.getsource(getattr(training, endpoint))
+    assert 'minimum="admin"' in source
+
+
+def test_deleting_a_job_removes_its_row():
+    source = inspect.getsource(training.delete_training_job)
+    assert "TrainingJobService.delete_job(job_id)" in source
+
+
 # ── Start paths ──────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(
     "endpoint",
-    ["start_micro_training", "start_training_from_dataset", "export_and_train"],
+    ["start_micro_training", "start_training_from_dataset"],
 )
 def test_every_dataset_start_path_checks_dataset_access(endpoint):
-    """/start takes an uploaded YAML and has no dataset_id, so it is excluded."""
+    """Every start path takes a dataset_id and must check access to it."""
     source = inspect.getsource(getattr(training, endpoint))
     assert "require_role" in source, f"{endpoint} starts training with no access check"
 
@@ -71,15 +121,48 @@ def test_start_micro_checks_access_before_consuming_a_queue_slot():
 @pytest.mark.parametrize(
     "endpoint",
     [
-        "start_training",
         "start_micro_training",
         "start_training_from_dataset",
-        "export_and_train",
     ],
 )
 def test_every_start_path_enforces_the_queue_cap(endpoint):
     source = inspect.getsource(getattr(training, endpoint))
     assert "_assert_capacity()" in source
+
+
+# ── Dataset-scoped helpers ───────────────────────────────────────────────────
+
+@pytest.mark.parametrize(
+    "endpoint,minimum",
+    [
+        # Preflight writes splits and the result versioning is gated on.
+        ("preflight_check", "admin"),
+        ("set_auto_retrain_config", "admin"),
+        ("get_auto_retrain_config", "viewer"),
+        # Returns a real image from the dataset.
+        ("preview_augmentation", "viewer"),
+    ],
+)
+def test_dataset_scoped_endpoints_check_the_role(endpoint, minimum):
+    source = inspect.getsource(getattr(training, endpoint))
+    assert f'_require_dataset_role(' in source and f'"{minimum}"' in source, (
+        f"{endpoint} touches a dataset without a {minimum} role check"
+    )
+
+
+def test_dataset_role_helper_refuses_an_unknown_dataset(monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.setattr(training.DatasetService, "get_dataset", staticmethod(lambda _id: None))
+    with pytest.raises(HTTPException) as exc:
+        training._require_dataset_role("nope", ALICE, "viewer")
+    assert exc.value.status_code == 404
+
+
+def test_the_uploaded_yaml_start_path_is_gone():
+    """A YAML's `path:` is resolved server-side: arbitrary directory read."""
+    assert not hasattr(training, "start_training")
+    paths = {getattr(r, "path", None) for r in training.router.routes}
+    assert "/start" not in paths
 
 
 # ── Per-job endpoints ────────────────────────────────────────────────────────

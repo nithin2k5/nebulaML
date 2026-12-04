@@ -56,18 +56,25 @@ def test_run_evaluation_requires_auth():
 
 
 def _resolve(url: str) -> str:
-    """The name of the endpoint function a GET on `url` would reach."""
-    from starlette.routing import Match
+    """The name of the endpoint function a GET on `url` would reach.
 
-    scope = {"type": "http", "method": "GET", "path": url, "headers": [],
+    Resolved against the evaluation module's own router rather than
+    `app.routes`. Newer FastAPI wraps each included router lazily, so the app's
+    route list no longer exposes the endpoints, but the module router's
+    APIRoutes are the same objects on every version — and their declaration
+    order is exactly what decides whether the catch-all steals a path.
+    """
+    from starlette.routing import Match
+    from app.api.v1.endpoints import evaluation
+
+    prefix = "/api/evaluation"
+    assert url.startswith(prefix)
+    scope = {"type": "http", "method": "GET", "path": url[len(prefix):], "headers": [],
              "query_string": b"", "root_path": ""}
-    for route in app.routes:
-        for candidate in getattr(route, "routes", [route]):
-            if not hasattr(candidate, "matches"):
-                continue
-            match, _ = candidate.matches(scope)
-            if match is Match.FULL:
-                return candidate.endpoint.__name__
+    for route in evaluation.router.routes:
+        match, _ = route.matches(scope)
+        if match is Match.FULL:
+            return route.endpoint.__name__
     return "<no match>"
 
 

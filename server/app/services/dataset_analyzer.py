@@ -10,16 +10,16 @@ Provides analysis for:
 - Training recommendations
 """
 
-import json
+import hashlib
 import logging
 import random
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Any, Set
 from collections import Counter, defaultdict
-from PIL import Image
-import hashlib
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
+
 import yaml
+from PIL import Image
 
 # Optional numpy import
 try:
@@ -52,7 +52,7 @@ try:
 except ImportError:
     HAS_IMAGEHASH = False
 
-from app.services.database import DatasetService, AnnotationService
+from app.services.database import AnnotationService, DatasetService
 
 logger = logging.getLogger(__name__)
 
@@ -62,26 +62,26 @@ class DatasetAnalysis:
     """Comprehensive dataset analysis results"""
     dataset_id: str
     dataset_name: str
-    
+
     # Basic stats
     total_images: int
     annotated_images: int
     total_annotations: int
     classes: List[str]
-    
+
     # Class distribution
     class_frequency: Dict[str, int]
     class_balance_score: float  # 0-1, higher is better
-    
+
     # Object size analysis
     object_size_distribution: Dict[str, int]  # tiny, small, medium, large
     aspect_ratio_distribution: Dict[str, int]
     avg_objects_per_image: float
-    
+
     # Dataset structure
     structure_valid: bool
     structure_issues: List[str]
-    
+
     # Quality metrics
     label_accuracy_score: float  # 0-1
     iou_consistency_score: float  # 0-1
@@ -92,18 +92,18 @@ class DatasetAnalysis:
     empty_annotations: List[str]
     invalid_class_ids: List[str]
     boxes_out_of_bounds: List[str]
-    
+
     # Split analysis
     split_distribution: Dict[str, int]
     split_ratios: Dict[str, float]
     data_leakage_detected: bool
-    
+
     # Recommendations
     recommended_image_size: int
     recommended_batch_size: int
     recommended_epochs: int
     augmentation_recommendations: Dict[str, Any]
-    
+
     # Image quality metrics
     image_quality_flags: Dict[str, int]  # counts of blurry/dark/overexposed/low_contrast
     blurry_images: List[str]
@@ -146,7 +146,7 @@ class DatasetAnalyzer:
     MAX_QUALITY_SAMPLE = 500       # Max images to run image-quality metrics on
     MAX_PHASH_COMPARE = 800        # Max images to run perceptual-hash comparison on
     NEAR_DUP_THRESHOLD = 10        # Hamming distance ≤ this = near-duplicate
-    
+
     @staticmethod
     def _compute_image_quality(img_path: Path) -> Dict[str, Any]:
         """Compute blur, brightness, and contrast for a single image using OpenCV."""
@@ -222,7 +222,7 @@ class DatasetAnalyzer:
             overlap_pairs = 0
             total_pairs = 0
             n_boxes = len(valid_boxes)
-            
+
             if n_boxes > 1:
                 total_pairs = (n_boxes * (n_boxes - 1)) // 2
                 if HAS_NUMPY and n_boxes < 15000:  # Prevent OOM for huge classes
@@ -232,12 +232,12 @@ class DatasetAnalyzer:
                         x = b.get("x", 0)
                         y = b.get("y", 0)
                         coords[i] = [x, y, x + b.get("width", 0), y + b.get("height", 0)]
-                        
+
                     x1 = coords[:, 0]
                     y1 = coords[:, 1]
                     x2 = coords[:, 2]
                     y2 = coords[:, 3]
-                    
+
                     # Compute intersection boolean matrix using broadcasting
                     overlaps = ~(
                         (x2[:, None] <= x1[None, :]) |
@@ -245,7 +245,7 @@ class DatasetAnalyzer:
                         (y2[:, None] <= y1[None, :]) |
                         (y1[:, None] >= y2[None, :])
                     )
-                    
+
                     overlap_pairs = int(np.sum(np.triu(overlaps, k=1)))
                 else:
                     for ii in range(n_boxes):
@@ -609,17 +609,17 @@ class DatasetAnalyzer:
             warnings=warnings,
             recommendations=recommendations,
         )
-    
+
     @staticmethod
     def _calculate_class_balance(class_frequency: Dict[str, int]) -> float:
         """Calculate class balance score (0-1)"""
         if not class_frequency:
             return 0.0
-        
+
         counts = list(class_frequency.values())
         if len(counts) == 1:
             return 1.0
-        
+
         # Coefficient of variation (lower is better)
         if HAS_NUMPY:
             mean_count = np.mean(counts)
@@ -631,15 +631,15 @@ class DatasetAnalyzer:
             if mean_count == 0:
                 return 0.0
             std_count = std(counts)
-        
+
         cv = std_count / mean_count
-        
+
         # Convert to 0-1 score (lower CV = higher score)
         # CV of 0 = perfect balance (score 1.0)
         # CV of 1+ = very imbalanced (score approaches 0)
         score = max(0.0, 1.0 - min(cv, 1.0))
         return float(score)
-    
+
     @staticmethod
     def _categorize_sizes(sizes: List[float]) -> Dict[str, int]:
         """Categorize object sizes"""
@@ -654,7 +654,7 @@ class DatasetAnalyzer:
             else:
                 dist["large"] += 1
         return dist
-    
+
     @staticmethod
     def _categorize_aspect_ratios(ratios: List[float]) -> Dict[str, int]:
         """Categorize aspect ratios"""
@@ -667,26 +667,26 @@ class DatasetAnalyzer:
             else:
                 dist["square"] += 1
         return dist
-    
+
     @staticmethod
     def _validate_structure(dataset_id: str, dataset: Dict) -> Tuple[bool, List[str]]:
         """Validate dataset structure"""
         issues = []
         dataset_path = Path(f"datasets/{dataset_id}")
-        
+
         # Check directories
         if not dataset_path.exists():
             issues.append("Dataset directory does not exist")
             return False, issues
-        
+
         images_dir = dataset_path / "images"
         labels_dir = dataset_path / "labels"
-        
+
         if not images_dir.exists():
             issues.append("Images directory missing")
         if not labels_dir.exists():
             issues.append("Labels directory missing")
-        
+
         # Check data.yaml if exists
         yaml_path = dataset_path / "data.yaml"
         if yaml_path.exists():
@@ -701,27 +701,27 @@ class DatasetAnalyzer:
                         issues.append("data.yaml class count mismatch")
             except Exception as e:
                 issues.append(f"Invalid data.yaml: {e}")
-        
+
         return len(issues) == 0, issues
-    
+
     @staticmethod
     def _analyze_splits(images: List[Dict], image_hashes: Dict[str, List[str]]) -> Tuple[Dict[str, int], Dict[str, float], bool]:
         """Analyze dataset splits"""
         split_counts = Counter(img.get("split") or "none" for img in images)
         split_dist = dict(split_counts)
-        
+
         total = len(images)
         if total == 0:
             return split_dist, {}, False
-        
+
         split_ratios = {
-            split: count / total 
+            split: count / total
             for split, count in split_dist.items()
         }
-        
+
         # Check for data leakage (same image in multiple splits)
         data_leakage = False
-        for hash_val, files in image_hashes.items():
+        for _hash_val, files in image_hashes.items():
             if len(files) > 1:
                 # Check if same image appears in different splits
                 splits = set()
@@ -731,41 +731,41 @@ class DatasetAnalyzer:
                 if len(splits) > 1:
                     data_leakage = True
                     break
-        
+
         return split_dist, split_ratios, data_leakage
-    
+
     @staticmethod
     def _validate_yolo_label_files(dataset_id: str, images: List[Dict]) -> List[str]:
         """Validate that YOLO label files exist and match database annotations"""
         issues = []
         dataset_path = Path(f"datasets/{dataset_id}")
         labels_dir = dataset_path / "labels"
-        
+
         if not labels_dir.exists():
             return ["Labels directory does not exist"]
-        
+
         for img in images:
             if not img.get("annotated", False):
                 continue
-            
+
             # Check if label file exists
             label_filename = f"{Path(img['filename']).stem}.txt"
             label_path = labels_dir / label_filename
-            
+
             if not label_path.exists():
                 issues.append(f"Missing label file: {label_filename}")
                 continue
-            
+
             # Validate label file format
             try:
                 with open(label_path, 'r') as f:
                     lines = f.readlines()
-                    
+
                 for line_num, line in enumerate(lines, 1):
                     line = line.strip()
                     if not line:
                         continue
-                    
+
                     parts = line.split()
                     n = len(parts)
 
@@ -815,16 +815,16 @@ class DatasetAnalyzer:
                         )
                     except ValueError:
                         issues.append(f"{label_filename}: line {line_num} has invalid numeric values")
-                        
+
             except Exception as e:
                 issues.append(f"{label_filename}: Error reading file - {e}")
-        
+
         return issues
-    
+
     @staticmethod
     def _calculate_label_accuracy(
-        images: List[Dict], 
-        mismatches: List[str], 
+        images: List[Dict],
+        mismatches: List[str],
         corrupt: List[str],
         invalid_box_count: int,
         empty_count: int,
@@ -833,7 +833,7 @@ class DatasetAnalyzer:
         """Calculate label accuracy score with comprehensive validation"""
         if not images:
             return 0.0
-        
+
         total = len(images)
         # Weight different error types
         errors = (
@@ -845,34 +845,34 @@ class DatasetAnalyzer:
         )
         accuracy = max(0.0, 1.0 - (errors / total))
         return float(accuracy)
-    
+
     @staticmethod
     def _calculate_iou_consistency(annotations: List[Dict]) -> float:
         """Calculate IoU consistency - check for overlapping boxes and validate coordinates"""
         if len(annotations) < 2:
             return 1.0
-        
+
         if not annotations:
             return 0.0
-        
+
         valid_boxes = 0
         overlapping_pairs = 0
         total_pairs = 0
-        
+
         # Check each box is well-formed
         for box in annotations:
             width = box.get("width", 0)
             height = box.get("height", 0)
             x = box.get("x", 0)
             y = box.get("y", 0)
-            
+
             if width > 0 and height > 0 and x >= 0 and y >= 0:
                 valid_boxes += 1
-        
+
         # Check for overlapping boxes (simplified IoU check)
         valid_boxes_list = [box for box in annotations if box.get("width", 0) > 0 and box.get("height", 0) > 0]
         n_boxes = len(valid_boxes_list)
-        
+
         if n_boxes > 1:
             total_pairs = (n_boxes * (n_boxes - 1)) // 2
             if HAS_NUMPY and n_boxes < 15000:
@@ -882,19 +882,19 @@ class DatasetAnalyzer:
                     x = b.get("x", 0)
                     y = b.get("y", 0)
                     coords[i] = [x, y, x + b.get("width", 0), y + b.get("height", 0)]
-                    
+
                 x1 = coords[:, 0]
                 y1 = coords[:, 1]
                 x2 = coords[:, 2]
                 y2 = coords[:, 3]
-                
+
                 overlaps = ~(
                     (x2[:, None] <= x1[None, :]) |
                     (x1[:, None] >= x2[None, :]) |
                     (y2[:, None] <= y1[None, :]) |
                     (y1[:, None] >= y2[None, :])
                 )
-                
+
                 overlapping_pairs = int(np.sum(np.triu(overlaps, k=1)))
             else:
                 for i, box1 in enumerate(valid_boxes_list):
@@ -904,21 +904,21 @@ class DatasetAnalyzer:
                     h1 = box1.get("height", 0)
                     x1_max = x1 + w1
                     y1_max = y1 + h1
-                    
-                    for j, box2 in enumerate(valid_boxes_list[i+1:], start=i+1):
+
+                    for box2 in valid_boxes_list[i+1:]:
                         x2 = box2.get("x", 0)
                         y2 = box2.get("y", 0)
                         w2 = box2.get("width", 0)
                         h2 = box2.get("height", 0)
                         x2_max = x2 + w2
                         y2_max = y2 + h2
-                        
+
                         if not (x1_max <= x2 or x2_max <= x1 or y1_max <= y2 or y2_max <= y1):
                             overlapping_pairs += 1
-        
+
         # Score based on valid boxes and reasonable overlap ratio
         valid_ratio = valid_boxes / len(annotations) if annotations else 0.0
-        
+
         # Some overlap is expected (objects can overlap), but excessive overlap is suspicious
         # Penalize if more than 30% of pairs overlap significantly
         overlap_penalty = 0.0
@@ -926,10 +926,10 @@ class DatasetAnalyzer:
             overlap_ratio = overlapping_pairs / total_pairs
             if overlap_ratio > 0.3:  # More than 30% overlap is suspicious
                 overlap_penalty = (overlap_ratio - 0.3) * 0.5  # Penalty up to 0.35
-        
+
         final_score = max(0.0, valid_ratio - overlap_penalty)
         return float(final_score)
-    
+
     @staticmethod
     def _recommend_training_config(
         num_images: int,
@@ -941,14 +941,14 @@ class DatasetAnalyzer:
         # Image size recommendation
         total_objects = sum(size_dist.values())
         tiny_ratio = size_dist.get("tiny", 0) / total_objects if total_objects > 0 else 0
-        
+
         if tiny_ratio > 0.3:
             img_size = 1280  # Higher resolution for tiny objects
         elif tiny_ratio > 0.1:
             img_size = 640
         else:
             img_size = 640
-        
+
         # Batch size recommendation
         if num_images < 100:
             batch_size = 8
@@ -958,7 +958,7 @@ class DatasetAnalyzer:
             batch_size = 32
         else:
             batch_size = 64
-        
+
         # Epochs recommendation
         if num_images < 100:
             epochs = 200
@@ -968,13 +968,13 @@ class DatasetAnalyzer:
             epochs = 100
         else:
             epochs = 50
-        
+
         return {
             "image_size": img_size,
             "batch_size": batch_size,
             "epochs": epochs
         }
-    
+
     @staticmethod
     def _recommend_augmentation(
         balance_score: float,
@@ -984,7 +984,7 @@ class DatasetAnalyzer:
         """Recommend augmentation settings"""
         total_objects = sum(size_dist.values())
         tiny_ratio = size_dist.get("tiny", 0) / total_objects if total_objects > 0 else 0
-        
+
         recommendations = {
             "mosaic": True if num_images < 1000 else False,
             "mixup": 0.1 if balance_score < 0.7 else 0.0,
@@ -998,9 +998,9 @@ class DatasetAnalyzer:
             "blur": 0.0,
             "noise": 0.0
         }
-        
+
         return recommendations
-    
+
     @staticmethod
     def _calculate_quality_score(
         balance_score: float,
@@ -1045,7 +1045,7 @@ class DatasetAnalyzer:
 
         final_score = max(0.0, base_score - error_penalty - leakage_penalty)
         return float(final_score)
-    
+
     @staticmethod
     def _generate_warnings_recommendations(
         dataset: Dict,
@@ -1070,7 +1070,7 @@ class DatasetAnalyzer:
         """Generate warnings and recommendations"""
         warnings = []
         recommendations = []
-        
+
         # Class balance warnings
         if balance_score < 0.5:
             warnings.append("Severe class imbalance detected")
@@ -1078,20 +1078,20 @@ class DatasetAnalyzer:
         elif balance_score < 0.7:
             warnings.append("Moderate class imbalance detected")
             recommendations.append("Consider data augmentation for minority classes")
-        
+
         # Dataset size warnings
         min_per_class = min(class_frequency.values()) if class_frequency else 0
         if min_per_class < 10:
-            warnings.append(f"Some classes have very few examples (< 10)")
+            warnings.append("Some classes have very few examples (< 10)")
             recommendations.append("Collect more data for underrepresented classes")
         elif min_per_class < 50:
-            warnings.append(f"Some classes have limited examples (< 50)")
+            warnings.append("Some classes have limited examples (< 50)")
             recommendations.append("Consider data augmentation or transfer learning")
-        
+
         if num_images < 100:
             warnings.append("Small dataset size may lead to overfitting")
             recommendations.append("Use aggressive data augmentation and consider transfer learning")
-        
+
         # Object size warnings
         total_objects = sum(size_dist.values())
         if total_objects > 0:
@@ -1099,47 +1099,47 @@ class DatasetAnalyzer:
             if tiny_ratio > 0.3:
                 warnings.append("High proportion of tiny objects detected")
                 recommendations.append("Use higher image resolution (1280px) and consider mosaic augmentation")
-        
+
         # Quality warnings
         if corrupt_count > 0:
             warnings.append(f"{corrupt_count} corrupt images detected")
             recommendations.append("Remove or fix corrupt images before training")
-        
+
         if duplicate_count > 0:
             warnings.append(f"{duplicate_count} duplicate images detected")
             recommendations.append("Remove duplicate images to prevent data leakage")
-        
+
         if mismatch_count > 0:
             warnings.append(f"{mismatch_count} label mismatches detected")
             recommendations.append("Fix label mismatches (annotation dimensions don't match image)")
-        
+
         if invalid_box_count > 0:
             warnings.append(f"{invalid_box_count} invalid bounding boxes detected")
             recommendations.append("Fix invalid bounding boxes (zero or negative dimensions)")
-        
+
         if empty_count > 0:
             warnings.append(f"{empty_count} images with no annotations detected")
             recommendations.append("Remove unannotated images or add annotations before training")
-        
+
         if out_of_bounds_count > 0:
             warnings.append(f"{out_of_bounds_count} bounding boxes extend beyond image boundaries")
             recommendations.append("Fix out-of-bounds boxes - they will cause training errors")
-        
+
         if invalid_class_count > 0:
             warnings.append(f"{invalid_class_count} invalid class IDs detected")
             recommendations.append("Fix class IDs to match dataset class list")
-        
+
         # Split warnings
         if "train" in split_ratios:
             train_ratio = split_ratios["train"]
             if train_ratio < 0.7:
                 warnings.append("Training set is too small (< 70%)")
                 recommendations.append("Increase training set size or use cross-validation")
-        
+
         if data_leakage:
             warnings.append("Data leakage detected - same images in multiple splits")
             recommendations.append("Fix split assignments to prevent data leakage")
-        
+
         # Image quality warnings
         if image_quality_flags:
             sample_note = " (sampled)" if image_quality_sampled else ""

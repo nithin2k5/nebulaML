@@ -1,9 +1,10 @@
 """
 Trainer factory — returns the correct trainer implementation based on model_name.
 """
+import logging
+
 from app.services.base_trainer import BaseTrainer
 from app.services.model_registry import get_backend, get_model_info
-import logging
 
 logger = logging.getLogger(__name__)
 

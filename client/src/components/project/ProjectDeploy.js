@@ -7,7 +7,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
 import { Upload, CheckCircle, Loader, Terminal, X, Download } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
@@ -24,7 +23,6 @@ export default function ProjectDeploy({ dataset }) {
     const [confidence, setConfidence] = useState(0.25);
     const [isLoading, setIsLoading] = useState(false);
     const [results, setResults] = useState(null);
-    const [activeLearningEnabled, setActiveLearningEnabled] = useState(true);
     const [apiKeys, setApiKeys] = useState([]);
     const [generatingKey, setGeneratingKey] = useState(false);
     const [newKeyName, setNewKeyName] = useState("");
@@ -352,17 +350,6 @@ export default function ProjectDeploy({ dataset }) {
                                 />
                             </div>
 
-                            <div className="pt-4 border-t border-border mt-4">
-                                <div className="flex items-center justify-between">
-                                    <div className="space-y-0.5 mr-4">
-                                        <Label>Active Learning (Au)</Label>
-                                        <p className="text-xs text-muted-foreground">
-                                            Low confidence predictions (&lt; {confidence}) will be automatically flagged in the Active Learn tab for human review.
-                                        </p>
-                                    </div>
-                                    <Switch checked={activeLearningEnabled} onCheckedChange={setActiveLearningEnabled} />
-                                </div>
-                            </div>
                         </CardContent>
                     </Card>
 

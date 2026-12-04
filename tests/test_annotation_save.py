@@ -145,3 +145,95 @@ async def test_auto_retrain_helpers_are_importable():
     from app.services.model_registry import get_backend
 
     assert callable(get_backend)
+
+
+# ── Auto-retrain ─────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def retrain_due(patched, monkeypatch):
+    """Auto-retrain is enabled and this save crosses the threshold."""
+    from app.services import database as db
+    from app.api.v1.endpoints import training
+
+    state = {"resets": 0}
+    monkeypatch.setattr(db.AutoRetrainConfigService, "increment_annotation_count",
+                        staticmethod(lambda _d: 50))
+    monkeypatch.setattr(db.AutoRetrainConfigService, "get_config",
+                        staticmethod(lambda _d: {"enabled": True, "min_new_annotations": 50}))
+    monkeypatch.setattr(db.AutoRetrainConfigService, "reset_annotation_count",
+                        staticmethod(lambda _d: state.__setitem__("resets", state["resets"] + 1)))
+    monkeypatch.setattr(training, "_persist_job", lambda _j: None)
+    monkeypatch.setattr(training, "_jobs_loaded", True)
+    monkeypatch.setattr(training, "training_jobs", {})
+    return state
+
+
+@pytest.mark.asyncio
+async def test_threshold_reserves_a_job_and_defers_the_heavy_work(retrain_due):
+    from app.api.v1.endpoints import training
+
+    tasks = BackgroundTasks()
+    await ann.save_annotation(tasks, _request(), current_user={"id": 5, "role": "user"})
+
+    assert retrain_due["resets"] == 1
+    (job_id, job), = training.training_jobs.items()
+    assert job["status"] == "pending" and job["auto_retrain"] is True
+    # Owned by the project owner, not by the annotator whose save fired it.
+    assert job["user_id"] == USER["id"]
+    # Preflight and version freezing are scheduled, not run inline.
+    assert [t.func for t in tasks.tasks] == [training.run_auto_retrain]
+
+
+@pytest.mark.asyncio
+async def test_a_full_queue_keeps_the_count(retrain_due):
+    from app.api.v1.endpoints import training
+
+    for i in range(training.MAX_CONCURRENT_JOBS):
+        training.training_jobs[f"busy{i}"] = {"status": "running"}
+    tasks = BackgroundTasks()
+    await ann.save_annotation(tasks, _request(), current_user=USER)
+
+    assert retrain_due["resets"] == 0, "a deferred retrain must not discard its count"
+    assert tasks.tasks == []
+
+
+@pytest.mark.asyncio
+async def test_triggered_webhook_carries_the_count(monkeypatch):
+    from app.api.v1.endpoints import training
+
+    emitted = []
+    monkeypatch.setattr(training.webhook_service, "emit",
+                        lambda d, event, payload: emitted.append((event, payload)))
+    monkeypatch.setattr(training, "_freeze_auto_retrain_version", lambda _d: ("v1", "/x/data.yaml"))
+    monkeypatch.setattr(training, "_persist_job", lambda _j: None)
+
+    async def fake_run(job_id, yaml_path, config):
+        emitted.append(("ran", yaml_path))
+
+    monkeypatch.setattr(training, "run_training", fake_run)
+    monkeypatch.setitem(training.training_jobs, "j", {"status": "pending"})
+
+    await training.run_auto_retrain("j", "d", training._auto_retrain_config(), 57)
+
+    assert emitted[0][0] == "autoretrain.triggered"
+    assert emitted[0][1]["triggered_by_annotations"] == 57
+    assert emitted[0][1]["version_id"] == "v1"
+    assert emitted[1] == ("ran", "/x/data.yaml")
+
+
+@pytest.mark.asyncio
+async def test_a_blocked_auto_retrain_fails_visibly(monkeypatch):
+    from app.api.v1.endpoints import training
+
+    def blocked(_d):
+        raise ValueError("Preflight blocked the auto-retrain: no val images")
+
+    monkeypatch.setattr(training, "_freeze_auto_retrain_version", blocked)
+    monkeypatch.setattr(training, "_persist_job", lambda _j: None)
+    monkeypatch.setattr(training.webhook_service, "emit", lambda *a: None)
+    monkeypatch.setitem(training.training_jobs, "j", {"status": "pending"})
+
+    await training.run_auto_retrain("j", "d", training._auto_retrain_config(), 50)
+
+    assert training.training_jobs["j"]["status"] == "failed"
+    assert "Preflight blocked" in training.training_jobs["j"]["error"]

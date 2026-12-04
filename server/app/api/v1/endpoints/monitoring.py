@@ -5,19 +5,19 @@ Tracks inference results, confidence trends, and basic drift detection
 for deployed models.
 """
 
-from fastapi import APIRouter, HTTPException, Depends
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
-from typing import Optional, List, Dict, Any
-from collections import defaultdict
 import json
 import logging
+from collections import defaultdict
+from typing import Any, Dict, List, Optional
 
-from app.db.session import get_db_connection
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.access import require_role
-from app.services.database import DatasetService
+from app.db.session import get_db_connection
 from app.services import webhooks as webhook_service
+from app.services.database import DatasetService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -316,6 +316,6 @@ async def clear_monitoring_data(
         return {"success": True, "message": "Monitoring data cleared"}
     except Exception as e:
         logger.error(f"Failed to clear monitoring logs: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
     finally:
         connection.close()

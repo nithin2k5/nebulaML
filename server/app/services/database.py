@@ -4,10 +4,12 @@ Database service for dataset and annotation operations
 
 import json
 import logging
-from typing import Dict, List, Optional, Any
 from datetime import datetime
-from app.db.session import get_db_connection, db_cursor
+from typing import Dict, List, Optional
+
 from mysql.connector import Error
+
+from app.db.session import db_cursor, get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -32,15 +34,15 @@ def _decode_classes(raw) -> List[str]:
 
 class DatasetService:
     """Service for dataset database operations"""
-    
+
     @staticmethod
-    def create_dataset(dataset_id: str, name: str, classes: List[str], 
+    def create_dataset(dataset_id: str, name: str, classes: List[str],
                       description: str = "", user_id: Optional[int] = None) -> bool:
         """Create a new dataset in database"""
         connection = get_db_connection()
         if not connection:
             return False
-        
+
         try:
             cursor = connection.cursor()
             cursor.execute("""
@@ -60,7 +62,7 @@ class DatasetService:
                     connection.close()
                 except Error:
                     pass
-    
+
     @staticmethod
     def get_dataset(dataset_id: str) -> Optional[Dict]:
         """Get dataset by ID"""
@@ -80,7 +82,7 @@ class DatasetService:
         except (Error, RuntimeError) as e:
             logger.error(f"Error getting dataset {dataset_id}: {e}")
             return None
-    
+
     @staticmethod
     def list_datasets(user_id: Optional[int] = None) -> List[Dict]:
         """List datasets (optionally for one user) with their images attached.
@@ -151,19 +153,19 @@ class DatasetService:
         except (Error, RuntimeError) as e:
             logger.error(f"Error batch-fetching dataset images: {e}")
             return grouped
-    
+
     @staticmethod
     def update_dataset(dataset_id: str, **kwargs) -> bool:
         """Update dataset fields"""
         connection = get_db_connection()
         if not connection:
             return False
-        
+
         try:
             cursor = connection.cursor()
             updates = []
             values = []
-            
+
             if 'name' in kwargs:
                 updates.append("name = %s")
                 values.append(kwargs['name'])
@@ -173,14 +175,14 @@ class DatasetService:
             if 'classes' in kwargs:
                 updates.append("classes = %s")
                 values.append(json.dumps(kwargs['classes']))
-            
+
             if updates:
                 updates.append("updated_at = CURRENT_TIMESTAMP")
                 values.append(dataset_id)
                 query = f"UPDATE datasets SET {', '.join(updates)} WHERE id = %s"
                 cursor.execute(query, values)
                 connection.commit()
-            
+
             cursor.close()
             return True
         except Error as e:
@@ -193,14 +195,14 @@ class DatasetService:
                     connection.close()
                 except Error:
                     pass
-    
+
     @staticmethod
     def delete_dataset(dataset_id: str) -> bool:
         """Delete dataset and all related data"""
         connection = get_db_connection()
         if not connection:
             return False
-        
+
         try:
             cursor = connection.cursor()
             cursor.execute("DELETE FROM datasets WHERE id = %s", (dataset_id,))
@@ -217,15 +219,15 @@ class DatasetService:
                     connection.close()
                 except Error:
                     pass
-    
+
     @staticmethod
-    def add_image(dataset_id: str, image_id: str, filename: str, 
+    def add_image(dataset_id: str, image_id: str, filename: str,
                   original_name: str, path: str) -> bool:
         """Add image to dataset"""
         connection = get_db_connection()
         if not connection:
             return False
-        
+
         try:
             cursor = connection.cursor()
             cursor.execute("""
@@ -233,16 +235,16 @@ class DatasetService:
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
             """, (image_id, dataset_id, filename, original_name, path, False, None))
             connection.commit()
-            
+
             # Update total_images count
             cursor.execute("""
-                UPDATE datasets 
+                UPDATE datasets
                 SET total_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = %s
             """, (dataset_id, dataset_id))
             connection.commit()
-            
+
             cursor.close()
             return True
         except Error as e:
@@ -255,41 +257,36 @@ class DatasetService:
                     connection.close()
                 except Error:
                     pass
-    
+
     @staticmethod
     def delete_image(dataset_id: str, image_id: str) -> bool:
         """Delete image from dataset database"""
         connection = get_db_connection()
         if not connection:
             return False
-        
+
         try:
             cursor = connection.cursor(dictionary=True)
-            
-            # Check if image was annotated
-            cursor.execute("SELECT annotated FROM dataset_images WHERE id = %s AND dataset_id = %s", (image_id, dataset_id))
-            img_record = cursor.fetchone()
-            was_annotated = img_record and img_record.get('annotated', False)
-            
+
             # Delete from dataset_images
             cursor.execute("DELETE FROM dataset_images WHERE id = %s AND dataset_id = %s", (image_id, dataset_id))
-            
+
             # Delete from annotations
             annotation_id = f"{dataset_id}_{image_id}"
             cursor.execute("DELETE FROM annotations WHERE id = %s", (annotation_id,))
-            
+
             connection.commit()
-            
+
             # Update counts
             cursor.execute("""
-                UPDATE datasets 
+                UPDATE datasets
                 SET total_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s),
                     annotated_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s AND annotated = TRUE),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = %s
             """, (dataset_id, dataset_id, dataset_id))
             connection.commit()
-            
+
             cursor.close()
             return True
         except Error as e:
@@ -307,14 +304,14 @@ class DatasetService:
     def get_dataset_images(dataset_id: str) -> List[Dict]:
         """Get all images for one dataset."""
         return DatasetService.get_images_for_datasets([dataset_id]).get(dataset_id, [])
-    
+
     @staticmethod
     def get_unannotated_images(dataset_id: str) -> List[Dict]:
         """Get all unannotated images for a dataset"""
         connection = get_db_connection()
         if not connection:
             return []
-        
+
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
@@ -322,7 +319,7 @@ class DatasetService:
                        COALESCE(a.status, 'unlabeled') AS status
                 FROM dataset_images di
                 LEFT JOIN annotations a ON di.dataset_id = a.dataset_id AND di.id = a.image_id
-                WHERE di.dataset_id = %s 
+                WHERE di.dataset_id = %s
                   AND (di.annotated = FALSE OR di.annotated IS NULL OR di.annotated = 0 OR a.status = 'unlabeled')
                 ORDER BY di.uploaded_at ASC
             """, (dataset_id,))
@@ -339,14 +336,14 @@ class DatasetService:
                     connection.close()
                 except Error:
                     pass
-    
+
     @staticmethod
     def update_image_split(dataset_id: str, image_id: str, split: Optional[str]) -> bool:
         """Update image split assignment"""
         connection = get_db_connection()
         if not connection:
             return False
-        
+
         try:
             cursor = connection.cursor()
             cursor.execute("""
@@ -355,12 +352,12 @@ class DatasetService:
                 WHERE id = %s AND dataset_id = %s
             """, (split, image_id, dataset_id))
             connection.commit()
-            
+
             cursor.execute("""
                 UPDATE datasets SET updated_at = CURRENT_TIMESTAMP WHERE id = %s
             """, (dataset_id,))
             connection.commit()
-            
+
             cursor.close()
             return True
         except Error as e:
@@ -373,14 +370,14 @@ class DatasetService:
                     connection.close()
                 except Error:
                     pass
-    
+
     @staticmethod
     def mark_image_annotated(dataset_id: str, image_id: str, annotated: bool = True) -> bool:
         """Mark image as annotated"""
         connection = get_db_connection()
         if not connection:
             return False
-        
+
         try:
             cursor = connection.cursor()
             cursor.execute("""
@@ -389,16 +386,16 @@ class DatasetService:
                 WHERE id = %s AND dataset_id = %s
             """, (annotated, image_id, dataset_id))
             connection.commit()
-            
+
             # Update annotated_images count
             cursor.execute("""
-                UPDATE datasets 
+                UPDATE datasets
                 SET annotated_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s AND annotated = TRUE),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = %s
             """, (dataset_id, dataset_id))
             connection.commit()
-            
+
             cursor.close()
             return True
         except Error as e:
@@ -415,7 +412,7 @@ class DatasetService:
 
 class AnnotationService:
     """Service for annotation database operations"""
-    
+
     @staticmethod
     def save_annotation(annotation_id: str, dataset_id: str, image_id: str,
                        image_name: str, width: int, height: int, boxes: List[Dict],
@@ -425,13 +422,13 @@ class AnnotationService:
         connection = get_db_connection()
         if not connection:
             return False
-        
+
         try:
             cursor = connection.cursor()
             # Check if annotation exists
             cursor.execute("SELECT id FROM annotations WHERE id = %s", (annotation_id,))
             exists = cursor.fetchone()
-            
+
             if exists:
                 # Update existing
                 cursor.execute("""
@@ -445,17 +442,17 @@ class AnnotationService:
                     INSERT INTO annotations (id, dataset_id, image_id, image_name, width, height, boxes, split, status)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """, (annotation_id, dataset_id, image_id, image_name, width, height, json.dumps(boxes), split, status))
-            
+
             connection.commit()
-            
+
             # Only mark as annotated when the image actually has labels
             is_annotated = len(boxes) > 0 and status not in ("unlabeled",)
             DatasetService.mark_image_annotated(dataset_id, image_id, is_annotated)
-            
+
             # Update image split if provided
             if split:
                 DatasetService.update_image_split(dataset_id, image_id, split)
-            
+
             cursor.close()
             return True
         except Error as e:
@@ -468,14 +465,14 @@ class AnnotationService:
                     connection.close()
                 except Error:
                     pass
-    
+
     @staticmethod
     def get_annotation(dataset_id: str, image_id: str) -> Optional[Dict]:
         """Get annotation for an image"""
         connection = get_db_connection()
         if not connection:
             return None
-        
+
         try:
             cursor = connection.cursor(dictionary=True)
             annotation_id = f"{dataset_id}_{image_id}"
@@ -486,7 +483,7 @@ class AnnotationService:
             """, (annotation_id,))
             annotation = cursor.fetchone()
             cursor.close()
-            
+
             if annotation:
                 annotation['boxes'] = json.loads(annotation['boxes'])
             return annotation
@@ -507,7 +504,7 @@ class AnnotationService:
         connection = get_db_connection()
         if not connection:
             return []
-        
+
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
@@ -517,7 +514,7 @@ class AnnotationService:
             """, (dataset_id,))
             annotations = cursor.fetchall()
             cursor.close()
-            
+
             for ann in annotations:
                 ann['boxes'] = json.loads(ann['boxes']) if ann['boxes'] else []
             return annotations
@@ -531,38 +528,38 @@ class AnnotationService:
                     connection.close()
                 except Error:
                     pass
-    
+
     @staticmethod
     def get_dataset_stats(dataset_id: str) -> Dict:
         """Get dataset statistics"""
         connection = get_db_connection()
         if not connection:
             return {}
-        
+
         try:
             cursor = connection.cursor(dictionary=True)
-            
+
             # Get dataset info
             cursor.execute("""
                 SELECT name, classes FROM datasets WHERE id = %s
             """, (dataset_id,))
             dataset = cursor.fetchone()
-            
+
             if not dataset:
                 return {}
-            
+
             classes = json.loads(dataset['classes'])
-            
+
             # Get image counts
             cursor.execute("""
-                SELECT 
+                SELECT
                     COUNT(*) as total_images,
                     SUM(CASE WHEN annotated = TRUE THEN 1 ELSE 0 END) as annotated_images
                 FROM dataset_images
                 WHERE dataset_id = %s
             """, (dataset_id,))
             counts = cursor.fetchone()
-            
+
             # Get split counts
             cursor.execute("""
                 SELECT split, COUNT(*) as count
@@ -571,7 +568,7 @@ class AnnotationService:
                 GROUP BY split
             """, (dataset_id,))
             split_counts = {row['split']: row['count'] for row in cursor.fetchall()}
-            
+
             # Get class counts from annotations
             cursor.execute("""
                 SELECT boxes FROM annotations WHERE dataset_id = %s
@@ -580,15 +577,15 @@ class AnnotationService:
             for row in cursor.fetchall():
                 boxes = json.loads(row['boxes'])
                 all_boxes.extend(boxes)
-            
-            class_counts = {cls: 0 for cls in classes}
+
+            class_counts = dict.fromkeys(classes, 0)
             for box in all_boxes:
                 class_name = box.get('class_name', '')
                 if class_name in class_counts:
                     class_counts[class_name] += 1
-            
+
             cursor.close()
-            
+
             return {
                 "dataset_id": dataset_id,
                 "name": dataset['name'],
@@ -616,19 +613,22 @@ class AnnotationService:
 
 class DatasetVersionService:
     """Service for dataset version database operations"""
-    
+
     @staticmethod
     def create_version(version_id: str, dataset_id: str, version_number: int,
                        name: str = "", preprocessing: Dict = None,
                        augmentations: Dict = None, yaml_path: str = "",
                        task: str = "detect") -> bool:
         """Create a new dataset version snapshot"""
-        if preprocessing is None: preprocessing = {}
-        if augmentations is None: augmentations = {}
-        
+        if preprocessing is None:
+            preprocessing = {}
+        if augmentations is None:
+            augmentations = {}
+
         connection = get_db_connection()
-        if not connection: return False
-        
+        if not connection:
+            return False
+
         try:
             cursor = connection.cursor()
             cursor.execute("""
@@ -650,13 +650,26 @@ class DatasetVersionService:
                     pass
 
     @staticmethod
-    def add_version_image(image_id: str, version_id: str, original_image_id: str, 
+    def delete_version(version_id: str) -> bool:
+        """Remove a version row; its snapshot images go with it (ON DELETE CASCADE)."""
+        try:
+            with db_cursor(commit=True) as cursor:
+                cursor.execute("DELETE FROM dataset_versions WHERE id = %s", (version_id,))
+            return True
+        except (Error, RuntimeError) as e:
+            logger.error(f"Error deleting dataset version {version_id}: {e}")
+            return False
+
+    @staticmethod
+    def add_version_image(image_id: str, version_id: str, original_image_id: str,
                           filename: str, path: str, width: int, height: int, split: str = "train", boxes: List[Dict] = None) -> bool:
         """Add an immutable processed image to a specific version"""
-        if boxes is None: boxes = []
+        if boxes is None:
+            boxes = []
         connection = get_db_connection()
-        if not connection: return False
-        
+        if not connection:
+            return False
+
         try:
             cursor = connection.cursor()
             cursor.execute("""
@@ -664,15 +677,15 @@ class DatasetVersionService:
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             """, (image_id, version_id, original_image_id, filename, path, split, width, height, json.dumps(boxes)))
             connection.commit()
-            
+
             # Update total_images count
             cursor.execute("""
-                UPDATE dataset_versions 
+                UPDATE dataset_versions
                 SET total_images = (SELECT COUNT(*) FROM dataset_version_images WHERE version_id = %s)
                 WHERE id = %s
             """, (version_id, version_id))
             connection.commit()
-            
+
             cursor.close()
             return True
         except Error as e:
@@ -685,13 +698,14 @@ class DatasetVersionService:
                     connection.close()
                 except Error:
                     pass
-            
+
     @staticmethod
     def get_version(version_id: str) -> Optional[Dict]:
         """Get dataset version by ID including images"""
         connection = get_db_connection()
-        if not connection: return None
-        
+        if not connection:
+            return None
+
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
@@ -699,11 +713,11 @@ class DatasetVersionService:
                 FROM dataset_versions WHERE id = %s
             """, (version_id,))
             version = cursor.fetchone()
-            
+
             if version:
                 version['preprocessing'] = json.loads(version['preprocessing']) if version['preprocessing'] else {}
                 version['augmentations'] = json.loads(version['augmentations']) if version['augmentations'] else {}
-                
+
                 cursor.execute("""
                     SELECT id, original_image_id, filename, path, split, width, height, boxes, created_at
                     FROM dataset_version_images WHERE version_id = %s
@@ -712,7 +726,7 @@ class DatasetVersionService:
                 for img in images:
                     img['boxes'] = json.loads(img['boxes']) if img['boxes'] else []
                 version['images'] = images
-                
+
             cursor.close()
             return version
         except Error as e:
@@ -725,13 +739,14 @@ class DatasetVersionService:
                     connection.close()
                 except Error:
                     pass
-            
+
     @staticmethod
     def list_dataset_versions(dataset_id: str) -> List[Dict]:
         """List all versions for a specific dataset"""
         connection = get_db_connection()
-        if not connection: return []
-        
+        if not connection:
+            return []
+
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
@@ -740,7 +755,7 @@ class DatasetVersionService:
             """, (dataset_id,))
             versions = cursor.fetchall()
             cursor.close()
-            
+
             for v in versions:
                 v['preprocessing'] = json.loads(v['preprocessing']) if v['preprocessing'] else {}
                 v['augmentations'] = json.loads(v['augmentations']) if v['augmentations'] else {}
@@ -770,9 +785,10 @@ class TrainingJobService:
             config = data.get("config", {})
             cursor.execute("""
                 INSERT INTO training_jobs
-                    (id, dataset_id, model_name, status, progress, epochs, batch_size, config, results, error_message, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    (id, user_id, dataset_id, model_name, status, progress, epochs, batch_size, config, results, error_message, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON DUPLICATE KEY UPDATE
+                    user_id      = COALESCE(user_id, VALUES(user_id)),
                     status       = VALUES(status),
                     progress     = VALUES(progress),
                     config       = VALUES(config),
@@ -780,6 +796,11 @@ class TrainingJobService:
                     error_message = VALUES(error_message)
             """, (
                 job_id,
+                # Ownership was never written, so every row had user_id NULL:
+                # after a restart each job reloaded as admin-only, and the
+                # models endpoints (which resolve a run's owner from this
+                # column) hid every user's own trained models from them.
+                data.get("user_id"),
                 data.get("dataset_id"),
                 config.get("model_name", ""),
                 data.get("status", "pending"),
@@ -825,6 +846,56 @@ class TrainingJobService:
             return None
 
     @staticmethod
+    def get_job_dataset(job_id: str) -> Optional[str]:
+        """The dataset a job trained on, or None if unknown."""
+        try:
+            with db_cursor(dictionary=True) as cursor:
+                cursor.execute(
+                    "SELECT dataset_id FROM training_jobs WHERE id = %s", (job_id,)
+                )
+                row = cursor.fetchone()
+            return row["dataset_id"] if row else None
+        except (Error, RuntimeError) as e:
+            logger.error(f"Error resolving dataset for job {job_id}: {e}")
+            return None
+
+    @staticmethod
+    def get_job_ids_visible_to(user_id: int) -> set:
+        """Jobs a user started, plus every job on a project they belong to.
+
+        Project membership is what grants access everywhere else; a job that
+        only its creator could see hid an admin's run from their own team.
+        """
+        try:
+            with db_cursor(dictionary=True) as cursor:
+                cursor.execute(
+                    """
+                    SELECT id FROM training_jobs
+                    WHERE user_id = %s
+                       OR dataset_id IN (SELECT id FROM datasets WHERE user_id = %s)
+                       OR dataset_id IN (
+                           SELECT dataset_id FROM project_members WHERE user_id = %s
+                       )
+                    """,
+                    (user_id, user_id, user_id),
+                )
+                return {row["id"] for row in cursor.fetchall()}
+        except (Error, RuntimeError) as e:
+            logger.error(f"Error listing visible jobs for user {user_id}: {e}")
+            return set()
+
+    @staticmethod
+    def delete_job(job_id: str) -> bool:
+        """Remove a job row. Without this a deleted job came back on restart."""
+        try:
+            with db_cursor(commit=True) as cursor:
+                cursor.execute("DELETE FROM training_jobs WHERE id = %s", (job_id,))
+            return True
+        except (Error, RuntimeError) as e:
+            logger.error(f"Error deleting training job {job_id}: {e}")
+            return False
+
+    @staticmethod
     def get_job_ids_for_user(user_id: int) -> set:
         """Every job id belonging to a user, for filtering model listings."""
         try:
@@ -850,7 +921,7 @@ class TrainingJobService:
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
-                SELECT id, dataset_id, model_name, status, progress, epochs, batch_size,
+                SELECT id, user_id, dataset_id, model_name, status, progress, epochs, batch_size,
                        config, results, error_message, created_at
                 FROM training_jobs
                 ORDER BY created_at ASC
@@ -863,6 +934,7 @@ class TrainingJobService:
                 results_data = json.loads(row["results"]) if row["results"] else {}
 
                 job = {
+                    "user_id": row["user_id"],
                     "status": row["status"],
                     "progress": row["progress"],
                     "dataset_id": row["dataset_id"],
@@ -1186,7 +1258,7 @@ class ApiKeyService:
         connection = get_db_connection()
         if not connection:
             return False
-        
+
         try:
             cursor = connection.cursor()
             cursor.execute("""
@@ -1212,12 +1284,12 @@ class ApiKeyService:
         connection = get_db_connection()
         if not connection:
             return []
-            
+
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
-                SELECT id, name, created_at, last_used_at 
-                FROM api_keys 
+                SELECT id, name, created_at, last_used_at
+                FROM api_keys
                 WHERE user_id = %s
                 ORDER BY created_at DESC
             """, (user_id,))
@@ -1240,23 +1312,23 @@ class ApiKeyService:
         connection = get_db_connection()
         if not connection:
             return None
-            
+
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
-                SELECT id, user_id, name, key_hash, created_at, last_used_at 
-                FROM api_keys 
+                SELECT id, user_id, name, key_hash, created_at, last_used_at
+                FROM api_keys
                 WHERE key_hash = %s
             """, (key_hash,))
             key = cursor.fetchone()
-            
+
             if key:
                 # Update last_used_at
                 cursor.execute("""
                     UPDATE api_keys SET last_used_at = CURRENT_TIMESTAMP WHERE id = %s
                 """, (key['id'],))
                 connection.commit()
-                
+
             cursor.close()
             return key
         except Exception as e:
@@ -1275,7 +1347,7 @@ class ApiKeyService:
         connection = get_db_connection()
         if not connection:
             return False
-            
+
         try:
             cursor = connection.cursor()
             cursor.execute("""

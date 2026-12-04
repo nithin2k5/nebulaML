@@ -9,16 +9,14 @@ Exports dataset annotations in multiple formats:
 """
 
 import json
-import os
-import zipfile
-import tempfile
-from pathlib import Path
-from typing import Dict, List, Any, Optional
-from xml.etree.ElementTree import Element, SubElement, tostring
-from xml.dom import minidom
 import logging
+import os
+import tempfile
+import zipfile
+from xml.dom import minidom
+from xml.etree.ElementTree import Element, SubElement, tostring
 
-from app.services.database import DatasetService, AnnotationService
+from app.services.database import AnnotationService
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +176,7 @@ class ExportService:
         # Zip the directory
         zip_path = tempfile.mktemp(suffix="_voc.zip")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root_dir, dirs, files in os.walk(output_dir):
+            for root_dir, _dirs, files in os.walk(output_dir):
                 for file in files:
                     file_path = os.path.join(root_dir, file)
                     arcname = os.path.relpath(file_path, output_dir)

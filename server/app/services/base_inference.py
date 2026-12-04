@@ -4,7 +4,7 @@ Abstract base class for model inference backends.
 All inference implementations must return detections in a standardized format.
 """
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
 
 class BaseInference(ABC):

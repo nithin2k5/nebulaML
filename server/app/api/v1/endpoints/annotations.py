@@ -1,35 +1,41 @@
-from fastapi import APIRouter, File, UploadFile, HTTPException, Form, Body, Depends, BackgroundTasks, Request
-from fastapi.responses import JSONResponse, FileResponse
-from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, field_validator
-from typing import List, Dict, Optional
+import json
+import logging
 import os
 import re
-import json
 import shutil
-from pathlib import Path, PurePosixPath, PureWindowsPath
 import tempfile
 import uuid
 from datetime import datetime
-import aiofiles
-import zipfile
-import sys
-import logging
-from dataclasses import asdict
-from PIL import Image, ImageOps, ImageFilter
-import random
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Dict, List, Optional
 
+import aiofiles
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+)
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import FileResponse, JSONResponse
+from PIL import Image
+from pydantic import BaseModel, field_validator
+
+from app.api.v1.endpoints.auth import get_current_user
+from app.core.access import require_role
+from app.db.session import db_cursor, get_db_connection
+from app.services import class_manager
+from app.services.class_manager import ClassOperationError
 
 # Add parent directory to path for imports
 # sys.path.append(str(Path(__file__).parent.parent.parent))
-from app.services.database import DatasetService, AnnotationService
+from app.services.database import AnnotationService, DatasetService
 from app.services.dataset_importer import DatasetImporter
-from app.services import class_manager
-from app.services import webhooks as webhook_service
-from app.services.class_manager import ClassOperationError
-from app.api.v1.endpoints.auth import get_current_user
-from app.db.session import get_db_connection, db_cursor
-from app.core.access import require_role, effective_role
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -143,7 +149,7 @@ async def create_dataset(
     Create a new dataset
     """
     dataset_id = str(uuid.uuid4())
-    
+
     # Save to database
     success = DatasetService.create_dataset(
         dataset_id=dataset_id,
@@ -152,10 +158,10 @@ async def create_dataset(
         description=dataset.description or "",
         user_id=current_user["id"]
     )
-    
+
     if not success:
         raise HTTPException(status_code=500, detail="Failed to create dataset in database")
-    
+
     # Also keep in memory for compatibility
     datasets_db[dataset_id] = {
         "id": dataset_id,
@@ -166,17 +172,17 @@ async def create_dataset(
         "created_at": datetime.now().isoformat(),
         "updated_at": datetime.now().isoformat()
     }
-    
+
     # Create dataset directory
     dataset_dir = Path(f"datasets/{dataset_id}")
     dataset_dir.mkdir(parents=True, exist_ok=True)
     (dataset_dir / "images").mkdir(exist_ok=True)
     (dataset_dir / "labels").mkdir(exist_ok=True)
-    
+
     # Get from database to return complete data
     db_dataset = DatasetService.get_dataset(dataset_id)
     dataset_data = db_dataset or datasets_db[dataset_id]
-    
+
     # Convert datetime objects to strings for JSON serialization
     return JSONResponse(content=jsonable_encoder({
         "success": True,
@@ -233,19 +239,19 @@ async def get_datasets_summary(current_user: dict = Depends(get_current_user)):
     connection = get_db_connection()
     if not connection:
         raise HTTPException(status_code=503, detail="Database connection failed")
-        
+
     try:
         cursor = connection.cursor(dictionary=True)
-        
+
         # Get all dataset IDs the user has access to
         cursor.execute("SELECT id FROM datasets WHERE user_id = %s", (current_user["id"],))
         owned_ids = [r["id"] for r in cursor.fetchall()]
-        
+
         cursor.execute("SELECT dataset_id FROM project_members WHERE user_id = %s", (current_user["id"],))
         member_ids = [r["dataset_id"] for r in cursor.fetchall()]
-        
+
         all_dataset_ids = list(set(owned_ids + member_ids))
-        
+
         if not all_dataset_ids:
             return {
                 "total_datasets": 0,
@@ -253,29 +259,29 @@ async def get_datasets_summary(current_user: dict = Depends(get_current_user)):
                 "annotated_images": 0,
                 "reviewed_images": 0
             }
-            
+
         format_strings = ','.join(['%s'] * len(all_dataset_ids))
-        
+
         # Aggregate counts from dataset_images
         cursor.execute(f"""
-            SELECT 
+            SELECT
                 COUNT(id) as total_images,
                 SUM(CASE WHEN annotated = TRUE THEN 1 ELSE 0 END) as annotated_images
             FROM dataset_images
             WHERE dataset_id IN ({format_strings})
         """, tuple(all_dataset_ids))
-        
+
         counts = cursor.fetchone()
-        
+
         # Aggregate reviewed count from annotations table
         cursor.execute(f"""
             SELECT COUNT(DISTINCT image_id) as reviewed_images
             FROM annotations
             WHERE dataset_id IN ({format_strings}) AND status = 'reviewed'
         """, tuple(all_dataset_ids))
-        
+
         reviewed = cursor.fetchone()
-        
+
         return {
             "total_datasets": len(all_dataset_ids),
             "total_images": counts["total_images"] or 0,
@@ -284,7 +290,7 @@ async def get_datasets_summary(current_user: dict = Depends(get_current_user)):
         }
     except Exception as e:
         logger.error(f"Error getting datasets summary: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
     finally:
         cursor.close()
         connection.close()
@@ -299,7 +305,7 @@ async def get_dataset(
     """
     # Get from database
     db_dataset = DatasetService.get_dataset(dataset_id)
-    
+
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
@@ -351,14 +357,14 @@ async def upload_images_to_dataset(
     # Validate files list
     if not files or len(files) == 0:
         raise HTTPException(status_code=400, detail="No files provided")
-    
+
     # Create dataset directory if it doesn't exist
     dataset_dir = Path(f"datasets/{dataset_id}/images")
     dataset_dir.mkdir(parents=True, exist_ok=True)
-    
+
     uploaded_files = []
     errors = []
-    
+
     # Validate and process each file
     for file in files:
         try:
@@ -366,15 +372,15 @@ async def upload_images_to_dataset(
             if not file.filename:
                 errors.append("Unknown file: Missing filename")
                 continue
-            
+
             # Validate file type
             if not file.content_type or not file.content_type.startswith('image/'):
                 errors.append(f"{file.filename}: Not a valid image file (content-type: {file.content_type})")
                 continue
-            
+
             image_id = str(uuid.uuid4())
             file_ext = Path(file.filename).suffix.lower()
-            
+
             # If no extension, try to infer from content type
             if not file_ext:
                 content_type_map = {
@@ -386,37 +392,37 @@ async def upload_images_to_dataset(
                     'image/webp': '.webp'
                 }
                 file_ext = content_type_map.get(file.content_type, '.jpg')
-            
+
             # Ensure valid extension
             if file_ext not in ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp']:
                 errors.append(f"{file.filename}: Unsupported image format ({file_ext})")
                 continue
-            
+
             new_filename = f"{image_id}{file_ext}"
             file_path = dataset_dir / new_filename
-            
+
             # Read and write file (with size check)
             file_content = await file.read()
-            
+
             # Validate file size (max 50MB per file)
             if len(file_content) > 50 * 1024 * 1024:  # 50MB
                 errors.append(f"{file.filename}: File too large (max 50MB, got {len(file_content) / 1024 / 1024:.2f}MB)")
                 continue
-            
+
             # Validate minimum file size (at least 100 bytes)
             if len(file_content) < 100:
                 errors.append(f"{file.filename}: File too small or corrupted")
                 continue
-            
+
             # Write file
             async with aiofiles.open(file_path, 'wb') as out_file:
                 await out_file.write(file_content)
-            
+
             # Verify file was written
             if not file_path.exists() or file_path.stat().st_size == 0:
                 errors.append(f"{file.filename}: Failed to write file")
                 continue
-            
+
             # Pixel-level image validation — confirm the file is actually decodeable
             try:
                 from PIL import Image as PILImage
@@ -429,7 +435,7 @@ async def upload_images_to_dataset(
                     pass
                 errors.append(f"{file.filename}: Image is corrupt or unreadable (failed pixel validation)")
                 continue
-            
+
             # Add to database
             DatasetService.add_image(
                 dataset_id=dataset_id,
@@ -438,7 +444,7 @@ async def upload_images_to_dataset(
                 original_name=file.filename,
                 path=str(file_path)
             )
-            
+
             # Also keep in memory for compatibility
             image_info = {
                 "id": image_id,
@@ -449,39 +455,39 @@ async def upload_images_to_dataset(
                 "split": None,  # train, val, test, or None
                 "uploaded_at": datetime.now().isoformat()
             }
-            
+
             if dataset_id not in datasets_db:
                 datasets_db[dataset_id] = DatasetService.get_dataset(dataset_id) or {
                     "id": dataset_id,
                     "images": []
                 }
-            
+
             if "images" not in datasets_db[dataset_id]:
                 datasets_db[dataset_id]["images"] = []
-            
+
             datasets_db[dataset_id]["images"].append(image_info)
             uploaded_files.append(image_info)
-            
+
         except Exception as e:
             error_msg = f"{file.filename if file.filename else 'Unknown file'}: {str(e)}"
             errors.append(error_msg)
             # logger.exception records the traceback itself; no manual format_exc.
             logger.exception(f"Error uploading file: {error_msg}")
             continue
-    
+
     datasets_db[dataset_id]["updated_at"] = datetime.now().isoformat()
-    
+
     # Return response
     response_data = {
         "success": len(uploaded_files) > 0,
         "uploaded": len(uploaded_files),
         "files": uploaded_files
     }
-    
+
     if errors:
         response_data["errors"] = errors
         response_data["error_count"] = len(errors)
-    
+
     return JSONResponse(content=response_data)
 
 @router.post("/save")
@@ -531,7 +537,7 @@ async def save_annotation(
     # Validate split if provided
     if split and split not in ["train", "val", "test"]:
         raise HTTPException(status_code=400, detail="Split must be 'train', 'val', or 'test'")
-    
+
     # Save to database
     annotation_id = f"{dataset_id}_{image_id}"
     success = AnnotationService.save_annotation(
@@ -546,10 +552,10 @@ async def save_annotation(
         status=status,
         annotation_type=annotation_type
     )
-    
+
     if not success:
         raise HTTPException(status_code=500, detail="Failed to save annotation to database")
-    
+
     # Also keep in memory for compatibility
     annotations_db[annotation_id] = {
         "dataset_id": dataset_id,
@@ -563,12 +569,12 @@ async def save_annotation(
         "annotation_type": annotation_type,
         "updated_at": datetime.now().isoformat()
     }
-    
+
     # Convert to YOLO format and save
     labels_dir = Path(f"datasets/{dataset_id}/labels")
     labels_dir.mkdir(exist_ok=True, parents=True)
     label_file = labels_dir / f"{Path(image_name).stem}.txt"
-    
+
     with open(label_file, 'w') as f:
         if annotation_type == "classification":
             # Classification: store only class_id (whole-image label)
@@ -579,23 +585,23 @@ async def save_annotation(
             for box in boxes:
                 if width <= 0 or height <= 0:
                     continue
-                
+
                 box_type = box.get("type", "box")
-                
+
                 if box_type == "polygon" or box_type == "line":
                     points = box.get("points", [])
                     if len(points) < 2:
                         continue
-                    
+
                     # YOLO Segmentation format: class_id x1 y1 x2 y2 ... (normalized)
                     coords = []
                     for p in points:
                         norm_x = max(0.0, min(1.0, p["x"] / width))
                         norm_y = max(0.0, min(1.0, p["y"] / height))
                         coords.extend([f"{norm_x:.6f}", f"{norm_y:.6f}"])
-                    
+
                     f.write(f"{box['class_id']} {' '.join(coords)}\n")
-                    
+
                 elif box_type == "joint":
                     # For joints/keypoints without bbox, a proxy bbox could be used or just a point format depending on YOLO configuration
                     # Standard YOLO pose format requires a bbox. We'll make a tiny bounding box around the point.
@@ -606,21 +612,21 @@ async def save_annotation(
                     ph = 0.02
                     # simple bounding box fallback
                     f.write(f"{box['class_id']} {center_x:.6f} {center_y:.6f} {pw:.6f} {ph:.6f}\n")
-                    
+
                 else:
                     # Standard Bounding Box
                     center_x = (box["x"] + box["width"] / 2) / width
                     center_y = (box["y"] + box["height"] / 2) / height
                     norm_width = box["width"] / width
                     norm_height = box["height"] / height
-                    
+
                     center_x = max(0.0, min(1.0, center_x))
                     center_y = max(0.0, min(1.0, center_y))
                     norm_width = max(0.0, min(1.0, norm_width))
                     norm_height = max(0.0, min(1.0, norm_height))
-                    
+
                     f.write(f"{box['class_id']} {center_x:.6f} {center_y:.6f} {norm_width:.6f} {norm_height:.6f}\n")
-    
+
     # Update memory cache
     if dataset_id in datasets_db:
         for img in datasets_db[dataset_id].get("images", []):
@@ -629,104 +635,39 @@ async def save_annotation(
                 if split:
                     img["split"] = split
                 break
-    
+
     # ── Auto-retrain trigger ─────────────────────────────────────────────
-    # Runs in the background so annotation save stays fast for the caller
+    # Only the cheap part runs here: count the save and, at the threshold,
+    # reserve a training slot. Preflight and freezing a version read every
+    # image in the dataset, so they run in a background thread — they used to
+    # run inline in this async handler and stall every request on the server.
     try:
+        from app.api.v1.endpoints import training as training_routes
         from app.services.database import AutoRetrainConfigService
+
         new_count = AutoRetrainConfigService.increment_annotation_count(dataset_id)
         if new_count > 0:
             cfg = AutoRetrainConfigService.get_config(dataset_id)
-            if cfg.get("enabled") and new_count >= cfg.get("min_new_annotations", 50):
-                logger.info(
-                    f"Auto-retrain threshold reached for dataset {dataset_id} "
-                    f"({new_count}/{cfg['min_new_annotations']}). Triggering training."
+            threshold = cfg.get("min_new_annotations", 50)
+            if cfg.get("enabled") and new_count >= threshold:
+                # The run belongs to the project owner, not to whichever
+                # annotator's save happened to cross the threshold.
+                job_id = training_routes.start_auto_retrain(
+                    background_tasks, dataset_id, db_dataset["user_id"], new_count
                 )
-                AutoRetrainConfigService.reset_annotation_count(dataset_id)
-                # Fire the export-and-train pipeline via an internal async background task
-                # We defer to the training router's helper rather than duplicating logic
-                import asyncio
-                from app.api.v1.endpoints import training as _training_mod
-                from app.services.trainer import YOLOTrainer
-                # Build a minimal config using defaults; can be customised later via the UI
-                from app.api.v1.endpoints.training import (
-                    ExportAndTrainRequest, TrainingConfig, run_training,
-                    training_jobs, _persist_job, MAX_CONCURRENT_JOBS
-                )
-                from app.services.model_registry import get_backend
-                active_count = sum(
-                    1 for j in training_jobs.values()
-                    if j.get("status") in ("running", "pending")
-                )
-                if active_count < MAX_CONCURRENT_JOBS:
-                    # uuid and datetime are already imported at module level
-                    from app.services.versioning import VersioningEngine
-                    from app.services.database import DatasetVersionService
-                    try:
-                        auto_config = TrainingConfig(
-                            epochs=50, batch_size=16, img_size=640,
-                            model_name="yolov8n.pt", patience=20, strict_epochs=False
-                        )
-                        
-                        from app.services.preflight import PreflightPipeline
-                        preflight_result = PreflightPipeline.run_all(dataset_id)
-                        if not preflight_result.get("can_train"):
-                            logger.warning(f"Auto-retrain for {dataset_id} aborted due to preflight blocking failures.")
-                        else:
-                            engine = VersioningEngine()
-                            versions = DatasetVersionService.list_dataset_versions(dataset_id)
-                            version_num = len(versions) + 1
-                            new_version_id = engine.generate_version(
-                                dataset_id=dataset_id,
-                                name=f"Auto-Retrain v{version_num}",
-                                preprocessing={}, augmentations={}
-                            )
-                            if new_version_id:
-                                version = DatasetVersionService.get_version(new_version_id)
-                                if version and version.get("yaml_path"):
-                                    job_id = str(uuid.uuid4())
-                                    training_jobs[job_id] = {
-                                        "status": "pending",
-                                        "config": auto_config.dict(),
-                                        "progress": 0,
-                                        "dataset_id": dataset_id,
-                                        "version_id": new_version_id,
-                                        "created_at": datetime.now().isoformat(),
-                                        "user_id": current_user["id"],
-                                        "cancel_requested": False,
-                                        "model_type": get_backend(auto_config.model_name)
-                                    }
-                                    _persist_job(job_id)
-                                    background_tasks.add_task(
-                                        run_training, job_id, version["yaml_path"], auto_config
-                                    )
-                                    logger.info(
-                                        f"Auto-retrain job {job_id} queued for dataset {dataset_id}"
-                                    )
-                                    # Auto-retrain fires from somebody else's
-                                    # annotation save, so without this nobody
-                                    # learns a run started until it finishes.
-                                    webhook_service.emit(
-                                        dataset_id,
-                                        "autoretrain.triggered",
-                                        {
-                                            "job_id": job_id,
-                                            "dataset_id": dataset_id,
-                                            "version_id": new_version_id,
-                                            "model_name": auto_config.model_name,
-                                            "triggered_by_annotations": auto_config.min_new_annotations,
-                                        },
-                                    )
-                                else:
-                                    logger.warning(
-                                        f"Auto-retrain for {dataset_id}: version {new_version_id} "
-                                        "has no yaml_path; nothing queued"
-                                    )
-                    except Exception as train_err:
-                        logger.error(f"Auto-retrain setup failed: {train_err}")
+                if job_id:
+                    # Reset only once a run is actually reserved. Resetting
+                    # first meant a full queue silently discarded the count,
+                    # and the retrain it had earned never happened.
+                    AutoRetrainConfigService.reset_annotation_count(dataset_id)
+                    logger.info(
+                        f"Auto-retrain job {job_id} reserved for dataset {dataset_id} "
+                        f"({new_count}/{threshold} new annotations)"
+                    )
                 else:
                     logger.info(
-                        f"Auto-retrain skipped for {dataset_id}: queue full ({active_count}/{MAX_CONCURRENT_JOBS})"
+                        f"Auto-retrain for {dataset_id} deferred: training queue is full. "
+                        "It will start on the next save after a slot frees up."
                     )
     except Exception as ar_err:
         # Never fail the annotation save because of auto-retrain errors
@@ -742,7 +683,7 @@ async def save_annotation(
 
 @router.get("/annotations/{dataset_id}/{image_id}")
 async def get_annotation(
-    dataset_id: str, 
+    dataset_id: str,
     image_id: str,
     current_user: dict = Depends(get_current_user)
 ):
@@ -751,32 +692,33 @@ async def get_annotation(
     """
     # Get from database
     db_annotation = AnnotationService.get_annotation(dataset_id, image_id)
-    
+
     if db_annotation:
         # Sync with memory
         annotations_db[db_annotation['id']] = db_annotation
         return db_annotation
-    
+
     # Fallback to memory
     annotation_id = f"{dataset_id}_{image_id}"
     if annotation_id not in annotations_db:
         return {"boxes": []}
-    
+
     return annotations_db[annotation_id]
 
 
 async def _export_task(job_id: str, dataset_id: str, split_ratio: float, augmentations: dict, dataset: dict, annotated_images: list, images_with_split: list):
     try:
-        from PIL import Image, ImageOps
         import shutil
         import zipfile
         from pathlib import Path
-        
+
+        from PIL import Image, ImageOps
+
         export_jobs[job_id]["status"] = "running"
         export_jobs[job_id]["progress"] = 0
-        
+
         dataset_dir = Path(f"datasets/{dataset_id}")
-        
+
         if images_with_split:
             train_images = [img for img in annotated_images if img.get("split") == "train"]
             val_images = [img for img in annotated_images if img.get("split") == "val"]
@@ -791,7 +733,7 @@ async def _export_task(job_id: str, dataset_id: str, split_ratio: float, augment
             train_images = annotated_images[:split_idx]
             val_images = annotated_images[split_idx:]
             test_images = []
-        
+
         # Rebuild the split tree from scratch.
         #
         # This directory is reused across exports, and the copies below are
@@ -807,13 +749,13 @@ async def _export_task(job_id: str, dataset_id: str, split_ratio: float, augment
         train_dir = split_root / "train"
         val_dir = split_root / "val"
         test_dir = split_root / "test"
-        
+
         splits = [
             (train_dir, train_images, "train"),
             (val_dir, val_images, "val"),
             (test_dir, test_images, "test")
         ]
-        
+
         total_steps = len(annotated_images)
         current_step = 0
 
@@ -838,19 +780,19 @@ async def _export_task(job_id: str, dataset_id: str, split_ratio: float, augment
                         coords[i + 1] = 1.0 - coords[i + 1]
                 return f"{cls} " + " ".join(f"{c:.6f}" for c in coords) + "\n"
             return line
-        
+
         for split_dir, images, split_name in splits:
             if split_name in ["train", "val"] or images:
                 (split_dir / "images").mkdir(parents=True, exist_ok=True)
                 (split_dir / "labels").mkdir(parents=True, exist_ok=True)
-            
+
             if images:
                 for img in images:
                     src_img = dataset_dir / "images" / img["filename"]
                     dst_img = split_dir / "images" / img["filename"]
                     if src_img.exists():
                         shutil.copy2(src_img, dst_img)
-                    
+
                     label_name = f"{Path(img['filename']).stem}.txt"
                     src_label = dataset_dir / "labels" / label_name
                     dst_label = split_dir / "labels" / label_name
@@ -868,28 +810,28 @@ async def _export_task(job_id: str, dataset_id: str, split_ratio: float, augment
                                     aug_label_path = split_dir / "labels" / f"{Path(aug_filename).stem}.txt"
                                     im_flipped = ImageOps.mirror(im)
                                     im_flipped.save(aug_img_path)
-                                    
+
                                     if src_label.exists():
                                         with open(src_label, 'r') as f_src, open(aug_label_path, 'w') as f_dst:
                                             for line in f_src:
                                                 f_dst.write(_transform_label_line(line, True, False))
                                     else:
                                         aug_label_path.write_text("")
-                                                    
+
                                 if augmentations.get("flipVertical"):
                                     aug_filename = f"aug_vflip_{img['filename']}"
                                     aug_img_path = split_dir / "images" / aug_filename
                                     aug_label_path = split_dir / "labels" / f"{Path(aug_filename).stem}.txt"
                                     im_flipped = ImageOps.flip(im)
                                     im_flipped.save(aug_img_path)
-                                    
+
                                     if src_label.exists():
                                         with open(src_label, 'r') as f_src, open(aug_label_path, 'w') as f_dst:
                                             for line in f_src:
                                                 f_dst.write(_transform_label_line(line, False, True))
                                     else:
                                         aug_label_path.write_text("")
-                                                    
+
                                 if augmentations.get("noise"):
                                     aug_filename = f"aug_noise_{img['filename']}"
                                     aug_img_path = split_dir / "images" / aug_filename
@@ -902,10 +844,10 @@ async def _export_task(job_id: str, dataset_id: str, split_ratio: float, augment
                                         aug_label_path.write_text("")
                         except Exception as e:
                             logger.error(f"Augmentation failed for {img['filename']}: {e}")
-                    
+
                     current_step += 1
                     export_jobs[job_id]["progress"] = int((current_step / total_steps) * 80)
-        
+
         split_path = (dataset_dir / 'split').resolve()
         yaml_content = f"""# YOLO Dataset Configuration
 # Generated from dataset: {dataset['name']}
@@ -916,16 +858,16 @@ val: val/images
 """
         if test_images:
             yaml_content += "test: test/images\n"
-        
+
         yaml_content += "\n# Classes\nnames:\n"
         for idx, class_name in enumerate(dataset["classes"]):
             yaml_content += f"  {idx}: {class_name}\n"
         yaml_content += f"\nnc: {len(dataset['classes'])}\n"
-        
+
         yaml_path = dataset_dir / "data.yaml"
         with open(yaml_path, 'w') as f:
             f.write(yaml_content)
-        
+
         zip_path = dataset_dir / f"{safe_name_stem(dataset['name'])}_export.zip"
         with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
             zipf.write(yaml_path, "data.yaml")
@@ -939,12 +881,12 @@ val: val/images
                                 if file.is_file():
                                     arcname = f"{split_name}/{folder}/{file.name}"
                                     zipf.write(file, arcname)
-                                    
+
         export_jobs[job_id]["progress"] = 100
         export_jobs[job_id]["status"] = "completed"
         export_jobs[job_id]["yaml_path"] = str(yaml_path)
         export_jobs[job_id]["zip_path"] = str(zip_path)
-        
+
     except Exception as e:
         logger.error(f"Export task failed: {str(e)}")
         export_jobs[job_id]["status"] = "failed"
@@ -963,13 +905,13 @@ async def split_dataset(
     db_dataset = DatasetService.get_dataset(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
-        
+
     require_role(dataset_id, current_user["id"], db_dataset["user_id"], "admin")
 
     train_ratio = request.get("train", 0.7)
     val_ratio = request.get("val", 0.2)
     test_ratio = request.get("test", 0.1)
-    
+
     # Normalize if they don't sum to 1.0 (with a small tolerance)
     total = train_ratio + val_ratio + test_ratio
     if abs(total - 1.0) > 0.01:
@@ -983,11 +925,11 @@ async def split_dataset(
     # Fetch images and annotations
     images = DatasetService.get_dataset_images(dataset_id)
     annotations = {ann['image_id']: ann['boxes'] for ann in AnnotationService.get_all_dataset_annotations(dataset_id)}
-    
+
     # Merge annotations into images for the splitter
     for img in images:
         img['annotations'] = annotations.get(img['id'], [])
-        
+
     # Perform stratified split
     from utils.dataset_utils import split_dataset_stratified
     splits = split_dataset_stratified(
@@ -996,35 +938,35 @@ async def split_dataset(
         val_ratio=val_ratio,
         test_ratio=test_ratio
     )
-    
+
     # Update DB and memory cache
     from app.services.database import get_db_connection
     connection = get_db_connection()
     if not connection:
         raise HTTPException(status_code=500, detail="Database connection failed")
-        
+
     try:
         cursor = connection.cursor()
-        
+
         # We can optimize this by updating in batches if there are many images
         for split_name, split_imgs in splits.items():
             for img in split_imgs:
                 cursor.execute("""
                     UPDATE dataset_images SET split = %s WHERE id = %s AND dataset_id = %s
                 """, (split_name, img['id'], dataset_id))
-                
+
                 # Update memory cache
                 if dataset_id in datasets_db:
                     for mem_img in datasets_db[dataset_id].get("images", []):
                         if mem_img["id"] == img['id']:
                             mem_img["split"] = split_name
                             break
-                            
+
         connection.commit()
-        
+
         cursor.execute("UPDATE datasets SET updated_at = CURRENT_TIMESTAMP WHERE id = %s", (dataset_id,))
         connection.commit()
-        
+
         cursor.close()
 
         return JSONResponse(content={
@@ -1038,7 +980,7 @@ async def split_dataset(
         })
     except Exception as e:
         logger.error(f"Error splitting dataset: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to apply splits: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to apply splits: {str(e)}") from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -1094,16 +1036,15 @@ async def export_dataset(
     require_role(dataset_id, current_user["id"], db_dataset["user_id"], "admin")
 
     dataset = db_dataset
-    dataset_dir = Path(f"datasets/{dataset_id}")
-    
+
     all_images = DatasetService.get_dataset_images(dataset_id)
     annotated_images = list(all_images or [])
-    
+
     if not annotated_images:
         raise HTTPException(status_code=400, detail="No images in dataset")
-    
+
     images_with_split = [img for img in annotated_images if img.get("split")]
-    
+
     job_id = str(uuid.uuid4())
     _prune_finished_jobs(export_jobs)
     export_jobs[job_id] = {
@@ -1111,12 +1052,12 @@ async def export_dataset(
         "progress": 0,
         "dataset_id": dataset_id
     }
-    
+
     background_tasks.add_task(
-        _export_task, 
+        _export_task,
         job_id, dataset_id, split_ratio, augmentations, dataset, annotated_images, images_with_split
     )
-    
+
     return {
         "success": True,
         "job_id": job_id,
@@ -1140,10 +1081,10 @@ async def download_dataset(
 
     dataset = db_dataset
     zip_path = Path(f"datasets/{dataset_id}/{safe_name_stem(dataset['name'])}_export.zip")
-    
+
     if not zip_path.exists():
         raise HTTPException(status_code=404, detail="Dataset not exported yet. Export first.")
-    
+
     return FileResponse(
         path=str(zip_path),
         filename=f"{dataset['name']}_dataset.zip",
@@ -1211,10 +1152,10 @@ async def import_dataset(
         raise
     except ValueError as e:
         # The importer raises this for "dataset has no classes" and similar.
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("Dataset import failed for %s", dataset_id)
-        raise HTTPException(status_code=500, detail=f"Import failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Import failed: {e}") from e
     finally:
         try:
             os.unlink(tmp_name)
@@ -1241,21 +1182,21 @@ async def delete_image(
     db_dataset = DatasetService.get_dataset(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
-        
+
     require_role(dataset_id, current_user["id"], db_dataset["user_id"], "annotator")
-    
+
     # Find image
     images = db_dataset.get("images", [])
     img_to_delete = next((img for img in images if img["id"] == image_id), None)
-    
+
     if not img_to_delete:
         raise HTTPException(status_code=404, detail="Image not found")
-        
+
     # Delete from database
     success = DatasetService.delete_image(dataset_id, image_id)
     if not success:
         raise HTTPException(status_code=500, detail="Failed to delete image from database")
-        
+
     # Delete file from disk
     image_path = Path(img_to_delete.get("path", f"datasets/{dataset_id}/images/{img_to_delete.get('filename', '')}"))
     if image_path.exists():
@@ -1263,7 +1204,7 @@ async def delete_image(
             image_path.unlink()
         except Exception as e:
             logger.warning(f"Failed to delete image file {image_path}: {e}")
-            
+
     # Delete associated label file if exists
     if img_to_delete.get('filename'):
         label_path = Path(f"datasets/{dataset_id}/labels/{Path(img_to_delete.get('filename')).stem}.txt")
@@ -1272,16 +1213,16 @@ async def delete_image(
                 label_path.unlink()
             except Exception as e:
                 logger.warning(f"Failed to delete label file {label_path}: {e}")
-            
+
     # Remove from memory dict
     if dataset_id in datasets_db:
         datasets_db[dataset_id]["images"] = [img for img in datasets_db[dataset_id].get("images", []) if img["id"] != image_id]
         datasets_db[dataset_id]["updated_at"] = datetime.now().isoformat()
-        
+
     annotation_id = f"{dataset_id}_{image_id}"
     if annotation_id in annotations_db:
         del annotations_db[annotation_id]
-        
+
     return {"success": True, "message": "Image deleted"}
 
 @router.delete("/datasets/{dataset_id}")
@@ -1302,17 +1243,17 @@ async def delete_dataset(
     dataset_dir = Path(f"datasets/{dataset_id}")
     if dataset_dir.exists():
         shutil.rmtree(dataset_dir)
-    
+
     # Remove from database
     DatasetService.delete_dataset(dataset_id)
     if dataset_id in datasets_db:
         del datasets_db[dataset_id]
-    
+
     # Remove annotations
     keys_to_delete = [k for k in annotations_db.keys() if k.startswith(f"{dataset_id}_")]
     for key in keys_to_delete:
         del annotations_db[key]
-    
+
     return {"success": True, "message": "Dataset deleted"}
 
 @router.get("/datasets/{dataset_id}/stats")
@@ -1403,7 +1344,7 @@ def _run_class_plan(dataset_id: str, current_user: dict, action: str, planner, d
     try:
         new_classes, mapping = planner()
     except ClassOperationError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
     stats = class_manager.apply(dataset_id, new_classes, mapping)
     _log_class_activity(
@@ -1538,8 +1479,8 @@ async def delete_dataset_class(
 
 @router.put("/datasets/{dataset_id}/images/{image_id}/split")
 async def update_image_split(
-    dataset_id: str, 
-    image_id: str, 
+    dataset_id: str,
+    image_id: str,
     request: dict,
     current_user: dict = Depends(get_current_user)
 ):
@@ -1556,20 +1497,20 @@ async def update_image_split(
     split = request.get("split")
     if split and split not in ["train", "val", "test"]:
         raise HTTPException(status_code=400, detail="Split must be 'train', 'val', or 'test'")
-    
+
     # Update in database
     success = DatasetService.update_image_split(dataset_id, image_id, split)
-    
+
     if not success:
         raise HTTPException(status_code=500, detail="Failed to update split in database")
-    
+
     # Update memory cache
     if dataset_id in datasets_db:
         for img in datasets_db[dataset_id].get("images", []):
             if img["id"] == image_id:
                 img["split"] = split
                 break
-    
+
     return JSONResponse(content={
         "success": True,
         "image_id": image_id,
@@ -1577,22 +1518,57 @@ async def update_image_split(
     })
 
 
-async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_images: list, model_path: str, confidence: float):
+def _resolve_auto_label_model(model_name: str, job_id: Optional[str], current_user: dict) -> tuple:
+    """Turn the caller's model choice into (weights path, backend).
+
+    Two kinds of choice are valid. A trained run — the modal sends its
+    directory name, `job_<id>`, from the models list — resolves through the
+    same access rule as every other job endpoint, and runs on that run's own
+    backend. A stock checkpoint must be one the model registry knows.
+
+    This used to pass model_name straight to the loader, so a run name was
+    treated as a file path and failed, and any other string was loaded as a
+    path on the server — a .pt file is a pickle. A job_id whose weights were
+    missing silently fell back to COCO yolov8n.
+    """
+    from app.api.v1.endpoints.training import _get_owned_job
+    from app.services.model_registry import get_allowed_model_keys, get_backend
+
+    run_id = job_id or (model_name[len("job_"):] if model_name.startswith("job_") else None)
+    if run_id:
+        job = _get_owned_job(run_id, current_user)
+        weights = _RUNS_BASE / f"job_{run_id}" / "weights" / "best.pt"
+        if not weights.exists():
+            raise HTTPException(status_code=404, detail="That training run has no weights to label with")
+        base = (job.get("config") or {}).get("model_name", "")
+        return str(weights), job.get("model_type") or get_backend(base)
+
+    if model_name not in get_allowed_model_keys():
+        raise HTTPException(status_code=400, detail=f"Unknown model '{model_name}'")
+    return model_name, get_backend(model_name)
+
+
+async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_images: list,
+                           model_path: str, model_type: str, confidence: float):
     try:
-        from app.routes.inference import YOLOInference
-        from PIL import Image
-        import time
+        import asyncio
         from datetime import datetime
-        
+
+        from PIL import Image
+
+        from app.services.trainer_factory import create_inference
+
         auto_label_jobs[job_id]["status"] = "running"
         auto_label_jobs[job_id]["progress"] = 0
-        
-        local_model = YOLOInference(model_path)
-        
+
+        # This imported app.routes.inference, a module that no longer exists,
+        # so every auto-label job failed on its first line.
+        local_model = await asyncio.to_thread(create_inference, model_path, model_type)
+
         count = 0
         total_steps = len(target_images)
         current_step = 0
-        
+
         for img in target_images:
             ann_id = f"{dataset_id}_{img['id']}"
             curr_ann = annotations_db.get(ann_id)
@@ -1600,32 +1576,36 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
                 current_step += 1
                 auto_label_jobs[job_id]["progress"] = int((current_step / total_steps) * 100)
                 continue
-                
+
             image_path = Path(img["path"])
             if not image_path.exists():
                 current_step += 1
                 auto_label_jobs[job_id]["progress"] = int((current_step / total_steps) * 100)
                 continue
-                
-            detections = local_model.predict(str(image_path), conf_threshold=confidence)
-            
+
+            # Off the event loop: a model forward pass per image used to stall
+            # every other request for as long as the job ran.
+            detections = await asyncio.to_thread(
+                local_model.predict, str(image_path), conf_threshold=confidence
+            )
+
             boxes = []
             width = 0
             height = 0
-            
+
             with Image.open(image_path) as pil_img:
                 width, height = pil_img.size
-                
+
             for det in detections:
                 bbox = det["bbox"]
                 w = bbox[2] - bbox[0]
                 h = bbox[3] - bbox[1]
                 x = bbox[0]
                 y = bbox[1]
-                
+
                 class_name = det["class_name"]
                 class_id = -1
-                
+
                 if class_name in dataset["classes"]:
                     class_id = dataset["classes"].index(class_name)
                 else:
@@ -1633,7 +1613,7 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
                         if cls.lower() in class_name.lower():
                             class_id = idx
                             break
-                
+
                 if class_id != -1:
                     boxes.append({
                         "x": x,
@@ -1644,7 +1624,7 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
                         "class_name": dataset["classes"][class_id],
                         "confidence": det["confidence"]
                     })
-            
+
             if boxes:
                 annotation_id = f"{dataset_id}_{img['id']}"
                 AnnotationService.save_annotation(
@@ -1658,7 +1638,7 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
                     split=img.get("split"),
                     status="predicted"
                 )
-                
+
                 annotations_db[annotation_id] = {
                     "dataset_id": dataset_id,
                     "image_id": img['id'],
@@ -1670,17 +1650,17 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
                     "status": "predicted",
                     "updated_at": datetime.now().isoformat()
                 }
-                
+
                 img["annotated"] = True
                 count += 1
-                
+
             current_step += 1
             auto_label_jobs[job_id]["progress"] = int((current_step / total_steps) * 100)
-            
+
         auto_label_jobs[job_id]["status"] = "completed"
         auto_label_jobs[job_id]["progress"] = 100
         auto_label_jobs[job_id]["labeled_count"] = count
-        
+
     except Exception as e:
         logger.error(f"Auto-label task failed: {str(e)}")
         auto_label_jobs[job_id]["status"] = "failed"
@@ -1712,23 +1692,19 @@ async def auto_label_images(
 
     dataset = db_dataset
 
-    model_path = model_name
-    if job_id:
-        weights_path = _RUNS_BASE / f"job_{job_id}" / "weights" / "best.pt"
-        if weights_path.exists():
-            model_path = str(weights_path)
-            
+    model_path, model_type = _resolve_auto_label_model(model_name, job_id, current_user)
+
     target_images = []
-    
+
     if image_ids == "all":
-        target_images = [img for img in dataset.get("images", [])]
+        target_images = list(dataset.get("images", []))
     else:
         ids = image_ids.split(",")
         target_images = [img for img in dataset.get("images", []) if img["id"] in ids]
-        
+
     if not target_images:
         raise HTTPException(status_code=400, detail="No valid images selected for auto-labeling")
-        
+
     task_job_id = str(uuid.uuid4())
     _prune_finished_jobs(auto_label_jobs)
     auto_label_jobs[task_job_id] = {
@@ -1736,12 +1712,12 @@ async def auto_label_images(
         "progress": 0,
         "total": len(target_images)
     }
-    
+
     background_tasks.add_task(
         _auto_label_task,
-        task_job_id, dataset_id, dataset, target_images, model_path, confidence
+        task_job_id, dataset_id, dataset, target_images, model_path, model_type, confidence
     )
-    
+
     return {
         "success": True,
         "job_id": task_job_id,
@@ -1840,7 +1816,7 @@ async def serve_image(
 
     if not image_path.exists():
         raise HTTPException(status_code=404, detail=f"Image not found: {safe_filename}")
-    
+
     # Determine media type based on extension
     ext = image_filename.lower().split('.')[-1]
     media_types = {
@@ -2071,7 +2047,7 @@ async def propagate_annotations_to_all(
         # Determine target dimensions
         target_width: int = img.get("width", 0)
         target_height: int = img.get("height", 0)
-        
+
         img_path = dataset_dir / "images" / img.get("filename", "")
         if not img_path.exists() and img.get("path"):
             img_path = Path(img["path"])

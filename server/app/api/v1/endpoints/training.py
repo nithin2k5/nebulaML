@@ -1,31 +1,38 @@
-from fastapi import APIRouter, File, UploadFile, HTTPException, BackgroundTasks, Form, Depends
-from typing import Optional
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, validator
-from typing import Dict, Any, List
-from datetime import datetime
 import asyncio
 import json
+import logging
 import os
-import yaml
-from pathlib import Path
+import shutil
 import tempfile
 import uuid
-import logging
-import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-import shutil
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, validator
+
+from app.api.v1.endpoints.auth import get_current_user
+from app.services import webhooks as webhook_service
 
 # Import trainer
 from app.services.base_trainer import TrainingCancelledException
-from app.services.trainer_factory import create_trainer
-from app.services.model_registry import get_allowed_model_keys, get_backend, get_model_info, get_registry_for_api, get_task
-from app.services import webhooks as webhook_service
+from app.services.database import (
+    AutoRetrainConfigService,
+    DatasetService,
+    DatasetVersionService,
+    TrainingJobService,
+)
 from app.services.dataset_analyzer import DatasetAnalyzer
-from app.services.database import DatasetService, DatasetVersionService, TrainingJobService, AutoRetrainConfigService
+from app.services.model_registry import (
+    get_allowed_model_keys,
+    get_backend,
+    get_registry_for_api,
+    get_task,
+)
+from app.services.trainer_factory import create_trainer
 from app.services.versioning import VersioningEngine
-from app.api.v1.endpoints.auth import get_current_user
-from utils.dataset_utils import split_dataset_stratified
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -94,15 +101,19 @@ def _persist_job(job_id: str):
         job = training_jobs[job_id]
         # Build an enriched data dict so the DB load can restore all runtime fields
         enriched = dict(job)
-        # Pack extended fields that the base upsert stores in the results JSON blob
-        enriched.setdefault("results", {
+        # Pack extended fields into the results JSON blob. This used to be a
+        # setdefault, so once a completed job carried the trainer's own
+        # `results` the extended fields were skipped — a finished run
+        # reloaded after a restart without its version_id or epoch count.
+        enriched["results"] = {
+            **(job.get("results") or {}),
             "metrics": job.get("metrics", {}),
             "model_path": job.get("model_path", ""),
             "per_class_metrics": job.get("per_class_metrics", []),
             "confusion_matrix_path": job.get("confusion_matrix_path"),
             "current_epoch": job.get("current_epoch", 0),
             "version_id": job.get("version_id"),
-        })
+        }
         TrainingJobService.upsert_job(job_id, enriched)
     except Exception as e:
         logger.warning(f"Could not persist job {job_id}: {e}")
@@ -138,21 +149,41 @@ def _cleanup_job_workspace(job_id: str) -> None:
         logger.warning(f"Could not clean up workspace for job {job_id}: {e}")
 
 
-def _job_owner_ok(job: Dict[str, Any], current_user: dict) -> bool:
-    """Whether the caller may see this job.
+def _job_owner_ok(
+    job: Dict[str, Any],
+    current_user: dict,
+    minimum: str = "viewer",
+    _role_cache: Optional[Dict[str, Optional[str]]] = None,
+) -> bool:
+    """Whether the caller may see (or, with minimum="admin", manage) this job.
 
-    An unowned job used to return True — a fail-open default in an
-    authorization function. Every creation path stamps user_id, so the only
-    rows that reach this with None are legacy ones written before the column
-    existed; those are now admin-only rather than visible to everybody.
+    The creator always may. Otherwise the caller needs *minimum* role on the
+    project the job trained on: a run used to be visible to its creator alone,
+    so an admin's training was invisible to the rest of the team, and an
+    auto-retrain run belonged to whichever annotator's save happened to fire
+    it. A job tied to no project, and with no owner, stays admin-only rather
+    than visible to everybody.
     """
+    from app.core.access import dataset_role, role_at_least
+
     uid = job.get("user_id")
-    if uid is None:
-        return current_user.get("role") == "admin"
-    return uid == current_user.get("id")
+    if uid is not None and uid == current_user.get("id"):
+        return True
+    if uid is None and current_user.get("role") == "admin":
+        return True
+    dataset_id = job.get("dataset_id")
+    if not dataset_id:
+        return False
+    if _role_cache is not None and dataset_id in _role_cache:
+        role = _role_cache[dataset_id]
+    else:
+        role = dataset_role(dataset_id, current_user["id"])
+        if _role_cache is not None:
+            _role_cache[dataset_id] = role
+    return role_at_least(role, minimum)
 
 
-def _get_owned_job(job_id: str, current_user: dict) -> Dict[str, Any]:
+def _get_owned_job(job_id: str, current_user: dict, minimum: str = "viewer") -> Dict[str, Any]:
     """Fetch a job the caller is allowed to see, or raise 404/403.
 
     Also loads persisted jobs first, so a job started before the last restart is
@@ -162,9 +193,20 @@ def _get_owned_job(job_id: str, current_user: dict) -> Dict[str, Any]:
     job = training_jobs.get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    if not _job_owner_ok(job, current_user):
+    if not _job_owner_ok(job, current_user, minimum):
         raise HTTPException(status_code=403, detail="Not authorized to access this job")
     return job
+
+
+def _require_dataset_role(dataset_id: str, current_user: dict, minimum: str) -> dict:
+    """404 for an unknown dataset, 403 below *minimum* role. Returns the dataset."""
+    from app.core.access import require_role
+    dataset = DatasetService.get_dataset(dataset_id)
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    require_role(dataset_id, current_user["id"], dataset["user_id"], minimum)
+    return dataset
+
 
 ALLOWED_MODELS = get_allowed_model_keys()
 
@@ -262,11 +304,6 @@ class DatasetTrainingRequest(BaseModel):
     version_id: str
     config: TrainingConfig
     classes: Optional[List[str]] = None  # Optional list of class names to filter
-    
-class ExportAndTrainRequest(BaseModel):
-    dataset_id: str
-    config: TrainingConfig
-    force: bool = False
 
 class GenerateVersionRequest(BaseModel):
     dataset_id: str
@@ -296,7 +333,7 @@ async def generate_dataset_version(
     current_user: dict = Depends(get_current_user)
 ):
     """
-    Generate an immutable Roboflow-style version of a dataset 
+    Generate an immutable Roboflow-style version of a dataset
     with specific preprocessing and augmentations.
     Requires authentication.
     """
@@ -324,13 +361,13 @@ async def generate_dataset_version(
         )
     except ValueError as e:
         # No polygons for a segment version, or an unsupported task.
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
     if not version_id:
         raise HTTPException(status_code=500, detail="Failed to generate dataset version")
-        
+
     return {
         "success": True,
         "version_id": version_id,
@@ -351,81 +388,10 @@ async def list_dataset_versions(dataset_id: str, current_user: dict = Depends(ge
     versions = DatasetVersionService.list_dataset_versions(dataset_id)
     return {"versions": versions}
 
-@router.post("/start")
-async def start_training(
-    background_tasks: BackgroundTasks,
-    dataset_yaml: UploadFile = File(...),
-    epochs: int = Form(100),
-    batch_size: int = Form(16),
-    img_size: int = Form(640),
-    model_name: str = Form("yolov8n.pt"),
-    learning_rate: Optional[float] = Form(None),
-    patience: Optional[int] = Form(50),
-    device: Optional[str] = Form(None),
-    strict_epochs: bool = Form(False),
-    current_user: dict = Depends(get_current_user)
-):
-    """
-    Start model training job. Requires authentication.
-    """
-    _ensure_jobs_loaded()
-    # Validate YAML content-type
-    if dataset_yaml.content_type and not (
-        dataset_yaml.content_type in ["application/x-yaml", "text/yaml", "text/plain", "application/octet-stream"]
-    ):
-        raise HTTPException(status_code=400, detail="Uploaded file must be a YAML file")
-
-    _assert_capacity()
-
-    try:
-        # Create TrainingConfig from form data
-        config = TrainingConfig(
-            epochs=epochs,
-            batch_size=batch_size,
-            img_size=img_size,
-            model_name=model_name,
-            learning_rate=learning_rate,
-            patience=patience,
-            device=device,
-            strict_epochs=strict_epochs
-        )
-        
-        # Generate job ID
-        job_id = str(uuid.uuid4())
-        
-        # Save dataset config
-        temp_dir = Path(tempfile.gettempdir()) / "yolo_training" / job_id
-        temp_dir.mkdir(parents=True, exist_ok=True)
-        
-        yaml_path = temp_dir / "data.yaml"
-        with open(yaml_path, 'wb') as f:
-            content = await dataset_yaml.read()
-            f.write(content)
-        
-        # Register job
-        training_jobs[job_id] = {
-            "status": "pending",
-            "config": config.dict(),
-            "output": [],
-            "metrics": {},
-            "progress": 0,
-            "dataset_id": None,
-            "created_at": datetime.now().isoformat(),
-            "user_id": current_user["id"],
-            "cancel_requested": False,
-            "model_type": get_backend(config.model_name),
-        }
-        _persist_job(job_id)
-
-        background_tasks.add_task(run_training, job_id, str(yaml_path), config)
-        
-        return {"job_id": job_id, "status": "started"}
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Failed to start training: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+# There was a POST /start here that trained from an uploaded data.yaml. The
+# YAML's `path:` key is resolved on the server, so it could point training at
+# any directory the process can read, under no project's access control.
+# Nothing in the client called it; every real path trains from a version.
 
 @router.post("/start-micro")
 async def start_micro_training(
@@ -466,13 +432,13 @@ async def start_micro_training(
             patience=5, # Short patience
             strict_epochs=False
         )
-        
+
         job_id = str(uuid.uuid4())
-        
+
         yaml_path = Path(f"datasets/{dataset_id}/data.yaml")
         if not yaml_path.exists():
             raise HTTPException(status_code=400, detail="Dataset not exported yet. Please export the dataset before micro-training.")
-            
+
         # Fetch recommendations to improve micro-training accuracy
         try:
             analysis = DatasetAnalyzer.analyze_dataset(dataset_id)
@@ -499,14 +465,14 @@ async def start_micro_training(
         _persist_job(job_id)
 
         background_tasks.add_task(run_training, job_id, str(yaml_path), config)
-        
+
         return {"job_id": job_id, "status": "started"}
 
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Failed to start micro-training: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
@@ -534,14 +500,14 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
             return
 
         logger.info(f"Starting training job {job_id} with {config.epochs} epochs")
-        
+
         # Validate dataset YAML exists
         if not Path(data_yaml).exists():
             raise FileNotFoundError(f"Dataset YAML not found: {data_yaml}")
-        
+
         # Initialize trainer
         trainer = create_trainer(config.model_name)
-        
+
         # Training parameters with strict configuration
         train_params = {
             "data_yaml": data_yaml,
@@ -553,7 +519,7 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
             "exist_ok": True,
             "strict_epochs": config.strict_epochs,  # Pass strict mode to trainer
         }
-        
+
         # Reproducibility and schedule settings always apply.
         train_params.update({
             "seed": config.seed,
@@ -606,11 +572,11 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 epoch = trainer_obj.epoch + 1
                 total_epochs = trainer_obj.epochs
                 progress = (epoch / total_epochs) * 100
-                
+
                 metrics = {}
                 if hasattr(trainer_obj, 'metrics') and isinstance(trainer_obj.metrics, dict):
                     metrics = {k: float(v) for k, v in trainer_obj.metrics.items()}
-                
+
                 if job_id in training_jobs:
                     training_jobs[job_id]["progress"] = progress
                     training_jobs[job_id]["current_epoch"] = epoch
@@ -623,14 +589,14 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 raise
             except Exception as e:
                 logger.error(f"Error in training callback: {e}")
-                
+
         train_params["on_train_epoch_end"] = epoch_end_callback
         train_params["on_train_batch_end"] = batch_end_callback
         train_params["job_info"] = training_jobs[job_id]
-        
+
         logger.info(f"Training parameters: {train_params}")
         results = await asyncio.to_thread(trainer.train, **train_params)
-        
+
         # Task 1: increment weights_version
         training_jobs[job_id]["weights_version"] = training_jobs[job_id].get("weights_version", 0) + 1
 
@@ -654,10 +620,11 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 trainer.model = None
             trainer = None
 
-        import torch
         import gc
+
+        import torch
         gc.collect()
-        
+
         mem_before = 0
         mem_after = 0
         if torch.cuda.is_available():
@@ -668,7 +635,7 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
         elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
             torch.mps.empty_cache()
             logger.info("GPU memory cleanup (MPS) completed")
-            
+
         # Only after cleanup, we update the DB and mark the slot free
         if final_status == "completed":
             training_jobs[job_id].update({
@@ -696,11 +663,11 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 "progress": training_jobs[job_id].get("progress", 0),
                 "failed_at": datetime.now().isoformat(),
             })
-            
+
         _persist_job(job_id)
 
         # The scratch directory this job staged its data.yaml (and, for
-        # export-and-train, a whole filtered copy of the dataset) into was
+        # a class filter, a whole filtered copy of the dataset) into was
         # never removed — /tmp/yolo_training accumulated one per run forever.
         # The trained weights live under runs/detect, not here, so nothing
         # downstream reads this after the run.
@@ -738,6 +705,124 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 },
             )
 
+# ── Auto-retrain ─────────────────────────────────────────────────────────────
+
+AUTO_RETRAIN_MODEL = "yolov8n.pt"
+
+
+def _auto_retrain_config() -> TrainingConfig:
+    return TrainingConfig(
+        epochs=50, batch_size=16, img_size=640,
+        model_name=AUTO_RETRAIN_MODEL, patience=20, strict_epochs=False,
+    )
+
+
+def start_auto_retrain(
+    background_tasks: BackgroundTasks, dataset_id: str, owner_id: int, new_count: int
+) -> Optional[str]:
+    """Reserve a training slot for an auto-retrain and schedule the work.
+
+    Returns the job id, or None when the queue is full. The job is registered
+    as pending straight away so it holds its slot (and shows up for the team)
+    while the slow part — preflight and freezing a version — runs in the
+    background.
+    """
+    _ensure_jobs_loaded()
+    active = sum(1 for j in training_jobs.values() if j.get("status") in ("running", "pending"))
+    if active >= MAX_CONCURRENT_JOBS:
+        return None
+
+    config = _auto_retrain_config()
+    job_id = str(uuid.uuid4())
+    training_jobs[job_id] = {
+        "status": "pending",
+        "config": config.dict(),
+        "progress": 0,
+        "dataset_id": dataset_id,
+        "version_id": None,
+        "auto_retrain": True,
+        "created_at": datetime.now().isoformat(),
+        "user_id": owner_id,
+        "cancel_requested": False,
+        "model_type": get_backend(config.model_name),
+    }
+    _persist_job(job_id)
+    background_tasks.add_task(run_auto_retrain, job_id, dataset_id, config, new_count)
+    return job_id
+
+
+def _freeze_auto_retrain_version(dataset_id: str) -> tuple:
+    """Preflight, then freeze a version. Blocking: call from a worker thread."""
+    from app.services.preflight import PreflightPipeline
+
+    preflight = PreflightPipeline.run_all(dataset_id)
+    if not preflight.get("can_train"):
+        reasons = "; ".join(
+            b.get("message") or b.get("check", "") for b in preflight.get("blockers", [])[:3]
+        )
+        raise ValueError(f"Preflight blocked the auto-retrain: {reasons}")
+
+    versions = DatasetVersionService.list_dataset_versions(dataset_id)
+    version_id = VersioningEngine().generate_version(
+        dataset_id=dataset_id,
+        name=f"Auto-Retrain v{len(versions) + 1}",
+        preprocessing={},
+        augmentations={},
+    )
+    version = DatasetVersionService.get_version(version_id) if version_id else None
+    if not version or not version.get("yaml_path"):
+        raise RuntimeError(f"Version {version_id} was frozen without a data.yaml")
+    return version_id, version["yaml_path"]
+
+
+async def run_auto_retrain(job_id: str, dataset_id: str, config: TrainingConfig, new_count: int):
+    """Background task: freeze a version off the event loop, then train it."""
+    try:
+        version_id, yaml_path = await asyncio.to_thread(_freeze_auto_retrain_version, dataset_id)
+    except Exception as e:
+        logger.warning(f"Auto-retrain {job_id} for {dataset_id} did not start: {e}")
+        job = training_jobs.get(job_id)
+        if job is not None:
+            job.update({"status": "failed", "error": str(e), "failed_at": datetime.now().isoformat()})
+            _persist_job(job_id)
+        webhook_service.emit(
+            dataset_id,
+            "training.failed",
+            {
+                "job_id": job_id,
+                "dataset_id": dataset_id,
+                "version_id": None,
+                "model_name": config.model_name,
+                "error": str(e),
+            },
+        )
+        return
+
+    job = training_jobs.get(job_id)
+    if job is None:
+        return
+    job["version_id"] = version_id
+    _persist_job(job_id)
+
+    # Auto-retrain fires from somebody else's annotation save, so without this
+    # nobody learns a run started until it finishes.
+    webhook_service.emit(
+        dataset_id,
+        "autoretrain.triggered",
+        {
+            "job_id": job_id,
+            "dataset_id": dataset_id,
+            "version_id": version_id,
+            "model_name": config.model_name,
+            # This used to read config.min_new_annotations, which TrainingConfig
+            # does not have: the AttributeError was swallowed after the job was
+            # queued, so the run happened and this event never went out.
+            "triggered_by_annotations": new_count,
+        },
+    )
+    await run_training(job_id, yaml_path, config)
+
+
 @router.get("/status/{job_id}")
 async def get_training_status(job_id: str, current_user: dict = Depends(get_current_user)):
     """
@@ -753,7 +838,7 @@ async def get_training_job_by_id(job_id: str, current_user: dict = Depends(get_c
 @router.get("/job/{job_id}/stream")
 async def stream_job_details(job_id: str, current_user: dict = Depends(get_current_user)):
     from fastapi.responses import StreamingResponse
-    
+
     _get_owned_job(job_id, current_user)
 
     async def event_stream():
@@ -789,7 +874,8 @@ async def stream_job_details(job_id: str, current_user: dict = Depends(get_curre
 
 @router.post("/cancel/{job_id}")
 async def cancel_training_job(job_id: str, current_user: dict = Depends(get_current_user)):
-    job = _get_owned_job(job_id, current_user)
+    # Stopping a run is managing it: its creator or a project admin.
+    job = _get_owned_job(job_id, current_user, minimum="admin")
     status = job.get("status")
     if status not in ("running", "pending"):
         raise HTTPException(status_code=400, detail=f"Cannot cancel job with status '{status}'")
@@ -826,12 +912,14 @@ async def list_training_jobs(current_user: dict = Depends(get_current_user)):
     """
     _ensure_jobs_loaded()
     # Same rule as _job_owner_ok, rather than a second copy of it that drifts:
-    # an unowned legacy job is admin-only, not everyone's.
+    # an unowned legacy job is admin-only, not everyone's. The cache keeps it
+    # to one role lookup per project rather than one per job.
+    roles: Dict[str, Optional[str]] = {}
     return {
         "jobs": [
             {"job_id": job_id, **job_data}
             for job_id, job_data in training_jobs.items()
-            if _job_owner_ok(job_data, current_user)
+            if _job_owner_ok(job_data, current_user, _role_cache=roles)
         ]
     }
 
@@ -840,10 +928,13 @@ async def delete_training_job(job_id: str, current_user: dict = Depends(get_curr
     """
     Remove a finished training job from the list. Use POST /cancel while running.
     """
-    job = _get_owned_job(job_id, current_user)
+    job = _get_owned_job(job_id, current_user, minimum="admin")
     if job.get("status") in ("running", "pending"):
         raise HTTPException(status_code=400, detail="Cancel the job first; training is still in progress")
     del training_jobs[job_id]
+    # Removing it from memory alone meant the row reloaded on the next
+    # restart, so a deleted job came back.
+    TrainingJobService.delete_job(job_id)
     # Belt and braces: the run's finally already removed this, but a job
     # deleted after a crash mid-run would otherwise leave it behind.
     _cleanup_job_workspace(job_id)
@@ -854,28 +945,28 @@ async def get_training_metrics(job_id: str, current_user: dict = Depends(get_cur
     """
     Get training metrics from results.csv
     """
+
     import pandas as pd
-    import io
-    
+
     _get_owned_job(job_id, current_user)
 
     # Must match the project dir run_training passes to the trainer.
     results_path = _RUNS_BASE / f"job_{job_id}" / "results.csv"
-    
+
     if not results_path.exists():
         # If training just started, results might not exist yet
         return {"metrics": []}
-        
+
     try:
         # Read with pandas and standardise column names
         df = pd.read_csv(results_path)
-        
+
         # Clean column names (strip spaces)
         df.columns = [c.strip() for c in df.columns]
-        
+
         # Return as list of dicts
         return {"metrics": df.to_dict(orient="records")}
-        
+
     except Exception as e:
         logger.error(f"Error reading metrics for {job_id}: {e}")
         return {"metrics": [], "error": str(e)}
@@ -885,7 +976,12 @@ async def get_training_metrics(job_id: str, current_user: dict = Depends(get_cur
 async def preflight_check(dataset_id: str, current_user: dict = Depends(get_current_user)):
     """
     Run pre-flight validation before training using the new pipeline stages.
+
+    Admin only: this is not a read. It assigns splits to every unsplit image
+    and records the result that version generation is gated on, and it had no
+    role check at all — any signed-in user could do both to any dataset.
     """
+    _require_dataset_role(dataset_id, current_user, "admin")
     try:
         from app.services.preflight import PreflightPipeline
         return PreflightPipeline.run_all(dataset_id)
@@ -906,7 +1002,7 @@ async def get_confusion_matrix(job_id: str, current_user: dict = Depends(get_cur
     Return the confusion matrix image for a completed training job.
     """
     from fastapi.responses import FileResponse
-    
+
     _get_owned_job(job_id, current_user)
 
     # YOLO saves confusion_matrix.png and confusion_matrix_normalized.png
@@ -914,7 +1010,7 @@ async def get_confusion_matrix(job_id: str, current_user: dict = Depends(get_cur
         cm_path = _RUNS_BASE / f"job_{job_id}" / variant
         if cm_path.exists():
             return FileResponse(str(cm_path), media_type="image/png")
-    
+
     raise HTTPException(status_code=404, detail="Confusion matrix not available yet")
 
 
@@ -943,7 +1039,11 @@ async def get_model_registry(current_user: dict = Depends(get_current_user)):
 async def set_auto_retrain_config(config: AutoRetrainConfig, current_user: dict = Depends(get_current_user)):
     """
     Configure auto-retrain triggers for a dataset. Persisted to MySQL.
+
+    Admin only, the same as starting a run by hand: enabling this is what lets
+    an annotator's saves start training.
     """
+    _require_dataset_role(config.dataset_id, current_user, "admin")
     AutoRetrainConfigService.upsert_config(
         dataset_id=config.dataset_id,
         enabled=config.enabled,
@@ -958,6 +1058,7 @@ async def get_auto_retrain_config(dataset_id: str, current_user: dict = Depends(
     """
     Get auto-retrain configuration for a dataset.
     """
+    _require_dataset_role(dataset_id, current_user, "viewer")
     config = AutoRetrainConfigService.get_config(dataset_id)
     return {"success": True, "config": config}
 
@@ -1026,12 +1127,12 @@ async def start_training_from_dataset(
         version = DatasetVersionService.get_version(request.version_id)
         if not version or not version.get('yaml_path'):
             raise HTTPException(status_code=404, detail="Dataset version or generated YAML not found. Please generate a version first.")
-            
+
         yaml_path = Path(version['yaml_path'])
-        
+
         if not yaml_path.exists():
             raise HTTPException(status_code=404, detail="YAML file missing from disk.")
-            
+
         train_images_dir = yaml_path.parent / 'train' / 'images'
         if not train_images_dir.exists() or not any(train_images_dir.iterdir()):
             raise HTTPException(status_code=400, detail="This dataset version has no training images. Please annotate some images and generate a new version before training.")
@@ -1055,10 +1156,10 @@ async def start_training_from_dataset(
                 ),
             )
 
-        
+
         # Generate job ID
         job_id = str(uuid.uuid4())
-        
+
         # Default config in job init
         training_jobs[job_id] = {
             "status": "pending",
@@ -1071,25 +1172,25 @@ async def start_training_from_dataset(
             "cancel_requested": False,
         }
         _persist_job(job_id)
-        
+
         # Handle Class Filtering
         final_yaml_path = str(yaml_path)
-        
+
         if request.classes:
             try:
                 from utils.dataset_utils import create_filtered_dataset
-                
+
                 dataset_info = DatasetService.get_dataset(request.dataset_id)
                 if dataset_info:
                     all_classes = dataset_info.get("classes", [])
-                    
+
                     # Check if we actually need to filter (unordered set comparison)
                     if set(request.classes) != set(all_classes):
                         logger.info(f"Filtering dataset for classes: {request.classes}")
-                        
+
                         # Create temporary directory for filtered dataset
-                        temp_dir = Path(tempfile.gettempdir()) / "yolo_training" / job_id / "filtered"
-                        
+                        temp_dir = _JOB_WORKSPACE_ROOT / job_id / "filtered"
+
                         filtered_yaml = create_filtered_dataset(
                             original_yaml_path=str(yaml_path),
                             target_dir=str(temp_dir),
@@ -1097,15 +1198,15 @@ async def start_training_from_dataset(
                         )
                         final_yaml_path = filtered_yaml
                         logger.info(f"Created filtered dataset at: {final_yaml_path}")
-                        
+
                         # Update job info to reflect filtering
                         training_jobs[job_id]["filtered_classes"] = request.classes
-                        
+
             except Exception as e:
                 logger.error(f"Failed to create filtered dataset: {e}")
-                raise HTTPException(status_code=500, detail=f"Failed to prepare filtered dataset: {str(e)}")
+                raise HTTPException(status_code=500, detail=f"Failed to prepare filtered dataset: {str(e)}") from e
 
-        
+
         # Add training to background tasks
         background_tasks.add_task(
             run_training,
@@ -1113,123 +1214,18 @@ async def start_training_from_dataset(
             final_yaml_path,
             request.config
         )
-        
+
         return JSONResponse(content={
             "success": True,
             "job_id": job_id,
             "message": "Training job started from dataset"
         })
-        
+
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error starting training from dataset: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
-@router.post("/export-and-train")
-async def export_and_train(
-    background_tasks: BackgroundTasks,
-    request: ExportAndTrainRequest,
-    current_user: dict = Depends(get_current_user)
-):
-    """
-    Export dataset and start training in one operation (strict training mode)
-    """
-    _ensure_jobs_loaded()
-    _assert_capacity()
-    try:
-        from app.core.access import require_role
-        dataset = DatasetService.get_dataset(request.dataset_id)
-        if not dataset:
-            raise HTTPException(status_code=404, detail="Dataset not found")
-        require_role(request.dataset_id, current_user["id"], dataset["user_id"], "admin")
-
-        # Analyze dataset first
-        try:
-            analysis = DatasetAnalyzer.analyze_dataset(request.dataset_id)
-            # Apply recommended augmentations if not manually specified
-            if not request.config.augmentations:
-                request.config.augmentations = analysis.augmentation_recommendations
-                logger.info(f"Applied recommended augmentations: {request.config.augmentations}")
-        except Exception as e:
-            logger.warning(f"Failed to analyze dataset: {e}")
-
-        # Automatically generate a version for training
-        versions = DatasetVersionService.list_dataset_versions(request.dataset_id)
-        version_num = len(versions) + 1
-        name = f"Auto-Train v{version_num}"
-        
-        try:
-            from app.services.versioning import DatasetDriftError
-            engine = VersioningEngine()
-            new_version_id = engine.generate_version(
-                dataset_id=request.dataset_id,
-                name=name,
-                preprocessing={},
-                augmentations=request.config.augmentations or {},
-                force=request.force
-            )
-        except DatasetDriftError as e:
-            from fastapi.responses import JSONResponse
-            return JSONResponse(
-                status_code=409,
-                content={"detail": str(e), "diff_summary": e.diff_summary}
-            )
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to generate dataset version for training: {str(e)}")
-            
-        if not new_version_id:
-            raise HTTPException(status_code=500, detail="Failed to automatically generate version for training.")
-            
-        version = DatasetVersionService.get_version(new_version_id)
-        if not version or not version.get('yaml_path'):
-            raise HTTPException(status_code=404, detail="Dataset version or generated YAML not found.")
-            
-        yaml_path = Path(version['yaml_path'])
-        
-        # Force strict training mode
-        request.config.strict_epochs = True
-        
-        # Generate job ID
-        job_id = str(uuid.uuid4())
-        
-        # Initialize training job
-        training_jobs[job_id] = {
-            "status": "pending",
-            "config": request.config.dict(),
-            "progress": 0,
-            "version_id": new_version_id,
-            "dataset_id": request.dataset_id,
-            "strict_mode": True,
-            "created_at": datetime.now().isoformat(),
-            "user_id": current_user["id"],
-            "cancel_requested": False,
-        }
-        _persist_job(job_id)
-        
-        # Add training to background tasks
-        background_tasks.add_task(
-            run_training,
-            job_id,
-            str(yaml_path),
-            request.config
-        )
-        
-        return JSONResponse(content={
-            "success": True,
-            "job_id": job_id,
-            "message": "Dataset exported and strict training started",
-            "strict_epochs": True,
-            "epochs": request.config.epochs,
-            "augmentations": request.config.augmentations
-        })
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Export and train error: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 class PreviewAugmentationRequest(BaseModel):
     dataset_id: str
@@ -1243,14 +1239,15 @@ async def preview_augmentation(request: PreviewAugmentationRequest, current_user
     Preview augmentation on a random image from the dataset.
     Returns original and augmented images as base64.
     """
-    import cv2
     import base64
     import random
-    import numpy as np
 
-    dataset = DatasetService.get_dataset(request.dataset_id)
-    if not dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found")
+    import cv2
+
+    # Returns a real image from the dataset, so it needs the same read access
+    # as the images themselves; without it any user could page through any
+    # project's images one random pick at a time.
+    _require_dataset_role(request.dataset_id, current_user, "viewer")
 
     images = DatasetService.get_dataset_images(request.dataset_id)
     if not images:

@@ -1,13 +1,14 @@
-import os
-import zipfile
-import tempfile
-import uuid
 import json
 import shutil
+import tempfile
+import uuid
+import zipfile
 from pathlib import Path
-from typing import Dict, List, Tuple
-from app.services.database import DatasetService, AnnotationService
+from typing import Dict, List
+
 from PIL import Image as PILImage
+
+from app.services.database import AnnotationService, DatasetService
 
 # An uploaded archive is attacker-controlled, and extractall() will happily
 # write whatever the central directory claims. Modern Python strips ".."
@@ -60,17 +61,14 @@ class DatasetImporter:
         db_dataset = DatasetService.get_dataset(dataset_id)
         if not db_dataset:
             raise ValueError("Dataset not found")
-        
+
         classes = db_dataset.get("classes", [])
         if not classes:
             raise ValueError("Dataset must have classes defined before importing")
 
         dataset_dir = Path(f"datasets/{dataset_id}/images")
         dataset_dir.mkdir(parents=True, exist_ok=True)
-        
-        extracted_images = 0
-        extracted_annotations = 0
-        errors = []
+
 
         with tempfile.TemporaryDirectory() as tmpdir:
             try:
@@ -83,7 +81,7 @@ class DatasetImporter:
                 return {"success": False, "detail": "That file is not a valid zip archive"}
             except Exception as e:
                 return {"success": False, "detail": f"Failed to extract zip: {str(e)}"}
-            
+
             tmp_path = Path(tmpdir)
 
             # Find all images
@@ -108,7 +106,7 @@ class DatasetImporter:
         json_files = list(root_dir.rglob('*.json'))
         if not json_files:
             return {"success": False, "detail": "COCO format selected but no JSON files found in zip"}
-        
+
         # Parse all jsons (often there's one per split like _annotations.coco.json, train.json, etc)
         coco_data_list = []
         for jf in json_files:
@@ -117,9 +115,9 @@ class DatasetImporter:
                     data = json.load(f)
                     if 'images' in data and 'annotations' in data:
                         coco_data_list.append(data)
-            except:
+            except Exception:
                 pass
-        
+
         if not coco_data_list:
             return {"success": False, "detail": "Found JSON files, but none were valid COCO annotation formats"}
 
@@ -131,7 +129,7 @@ class DatasetImporter:
 
         for coco_data in coco_data_list:
             categories = {cat['id']: cat['name'] for cat in coco_data.get('categories', [])}
-            
+
             # Map COCO categories to Dataset classes
             # If COCO category name matches exactly, use that class_id, else assign to 0 or drop.
             cat_to_class_id = {}
@@ -140,7 +138,7 @@ class DatasetImporter:
                     cat_to_class_id[cat_id] = dataset_classes.index(cat_name)
                 else:
                     cat_to_class_id[cat_id] = -1 # Unmapped
-            
+
             # Group annotations by image_id
             ann_by_image = {}
             for ann in coco_data.get('annotations', []):
@@ -153,7 +151,7 @@ class DatasetImporter:
                 file_name = img_info['file_name'].split('/')[-1] # Handle nested paths in json
                 if file_name not in img_name_to_path:
                     continue
-                
+
                 src_path = img_name_to_path[file_name]
                 img_w = img_info.get('width')
                 img_h = img_info.get('height')
@@ -162,7 +160,7 @@ class DatasetImporter:
                     try:
                         with PILImage.open(src_path) as pil_img:
                             img_w, img_h = pil_img.size
-                    except:
+                    except Exception:
                         continue
 
                 new_id = str(uuid.uuid4())
@@ -170,7 +168,7 @@ class DatasetImporter:
                 dest_path = dest_dir / new_filename
 
                 shutil.copy2(src_path, dest_path)
-                
+
                 DatasetService.add_image(
                     dataset_id=dataset_id,
                     image_id=new_id,
@@ -186,7 +184,7 @@ class DatasetImporter:
                     class_id = cat_to_class_id.get(cat_id, -1)
                     if class_id == -1:
                         continue # Skip unmapped classes
-                    
+
                     bbox = ann.get('bbox') # [x_min, y_min, width, height]
                     if not bbox or len(bbox) != 4:
                         continue
@@ -199,7 +197,7 @@ class DatasetImporter:
                         "class_id": class_id,
                         "class_name": dataset_classes[class_id]
                     })
-                
+
                 if boxes:
                     ann_payload = {
                         "image_id": new_id,
@@ -222,17 +220,17 @@ class DatasetImporter:
     def _import_yolo(dataset_id: str, dest_dir: Path, images: List[Path], root_dir: Path, dataset_classes: List[str]) -> Dict:
         # Find YOLO txt files
         txt_files = {p.stem: p for p in root_dir.rglob('*.txt') if p.name != 'classes.txt'}
-        
+
         total_images_saved = 0
         total_boxes_saved = 0
 
         for src_path in images:
             stem = src_path.stem
-            
+
             try:
                 with PILImage.open(src_path) as pil_img:
                     img_w, img_h = pil_img.size
-            except:
+            except Exception:
                 continue
 
             new_id = str(uuid.uuid4())
@@ -240,7 +238,7 @@ class DatasetImporter:
             dest_path = dest_dir / new_filename
 
             shutil.copy2(src_path, dest_path)
-            
+
             DatasetService.add_image(
                 dataset_id=dataset_id,
                 image_id=new_id,
@@ -261,10 +259,10 @@ class DatasetImporter:
                                 class_id = int(parts[0])
                                 # Standard YOLO: x_center, y_center, width, height (normalized)
                                 cx, cy, w, h = map(float, parts[1:5])
-                                
+
                                 if class_id >= len(dataset_classes):
                                     continue # Skip if class ID doesn't exist in our project
-                                
+
                                 # Convert normalized YOLO back to absolute (x_min, y_min)
                                 abs_w = w * img_w
                                 abs_h = h * img_h
@@ -279,7 +277,7 @@ class DatasetImporter:
                                     "class_id": class_id,
                                     "class_name": dataset_classes[class_id]
                                 })
-                except:
+                except Exception:
                     pass
 
             if boxes:
