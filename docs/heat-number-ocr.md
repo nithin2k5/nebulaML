@@ -94,6 +94,33 @@ As the requirement asks (§3.1 and §5.3), an uncertain reading is reported as
 **unreadable, never as a mismatch**. A reading counts as uncertain if it has
 no text, falls below the threshold, or the frames disagree.
 
+## 5. The operator check list
+
+When a reading needs verification and the request names the project
+(`-F dataset_id=<project id>`), it is kept for a person, together with the
+capture it was read from. The response carries its `review_id`. In the app,
+the list is under **Test → Read text (OCR) → To check**.
+
+For each reading the operator does one of three things:
+
+- **Confirm** it, when the reading was right.
+- **Correct** it, by typing what the marking really says.
+- **Dismiss** it, for a capture of the wrong thing.
+
+With "Add to the project as training data" ticked (the default), a confirmed
+or corrected capture goes into the project as a labelled image. It gets the
+marking's box and the checked text, so the next OCR version trains on exactly
+the cases the model found hard.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/inference/reviews?dataset_id=…&status=pending` | The list (`status=all` for every reading), with counts per status |
+| `GET /api/inference/reviews/{id}/image` | The capture |
+| `POST /api/inference/reviews/{id}/resolve` | `{"action": "accept", "text": "C24-1187", "add_to_dataset": true}` or `{"action": "dismiss"}` |
+
+Annotators and above can resolve; viewers can see the list. A reading that
+someone else has already checked returns 409.
+
 ## What this covers, and what it doesn't
 
 | Requirement | Status |
@@ -102,6 +129,7 @@ no text, falls below the threshold, or the frames disagree.
 | 3.1 Repeated capture for reliability | Multi-frame vote in `/read` |
 | 3.1 / 5.3 Flag uncertain readings instead of accepting them | `unreadable` + `needs_verification`, with a threshold calibrated on val |
 | 3.4 Classify as Match / Mismatch / Unreadable against the expected set | `/read` with `expected` |
+| 5.3 Unreadable or unexpected readings go to an operator | The check list (§5 above). Corrections can feed back as training data |
 | 4.4 Lighting, glare, shadows | Handled by training data and augmentation, not by code. Annotate frames from the real conditions |
 | 3.2 Forward/backward movement and sequence tracking | **Not covered.** This needs plant-side tracking logic and possibly PLC or sensor signals (§4.3) |
 | 3.3 Furnace-entry detection (the four scenarios) | **Not covered.** A detector can be trained to find a bloom at the entry boundary, but deciding "entered" depends on the boundary the client must define (§3.3) and on tracking |

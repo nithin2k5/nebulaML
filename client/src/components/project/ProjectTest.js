@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { showError } from "@/lib/errors";
 import ReadTextPanel from "@/components/project/ReadTextPanel";
+import ReadingReviewList from "@/components/project/ReadingReviewList";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -46,6 +47,10 @@ export default function ProjectTest({ dataset }) {
   // "detect" runs object models on images; "read" reads text (heat numbers)
   // with an OCR run. The switch only appears once the project has one.
   const [mode, setMode]                   = useState("detect");
+  // Inside "read": reading new captures, or the operator's check list.
+  const [readView, setReadView]           = useState("read");
+  const [toCheck, setToCheck]             = useState(null);
+  const [reviewRefresh, setReviewRefresh] = useState(0);
   const [selectedModel, setSelectedModel] = useState(null);
   const [modelOpen, setModelOpen]         = useState(false);
   const [testImages, setTestImages]       = useState([]);
@@ -451,8 +456,35 @@ export default function ProjectTest({ dataset }) {
             Read a heat number from captures of a bloom face, and check it against the expected list
           </p>
         </div>
-        {modeSwitch}
-        <ReadTextPanel dataset={dataset} token={token} jobs={projectJobs} />
+        <div className="flex flex-wrap items-center gap-3">
+          {modeSwitch}
+          <div role="tablist" aria-label="Read text views" className="inline-grid grid-cols-2 border border-white/15 text-sm w-fit">
+            {[["read", "Read"], ["check", `To check${toCheck ? ` (${toCheck})` : ""}`]].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={readView === value}
+                onClick={() => setReadView(value)}
+                className={`px-4 py-1.5 transition-colors ${readView === value ? "bg-white/10 text-white" : "text-gray-400 hover:text-white"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* Both stay mounted so switching views keeps the captures and the result. */}
+        <div className={readView === "read" ? "" : "hidden"}>
+          <ReadTextPanel
+            dataset={dataset}
+            token={token}
+            jobs={projectJobs}
+            onReviewCreated={() => setReviewRefresh(k => k + 1)}
+          />
+        </div>
+        <div className={readView === "check" ? "" : "hidden"}>
+          <ReadingReviewList dataset={dataset} token={token} refreshKey={reviewRefresh} onCountChange={setToCheck} />
+        </div>
       </div>
     );
   }

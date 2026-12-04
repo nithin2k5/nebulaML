@@ -848,6 +848,37 @@ def create_tables():
         """)
         logger.info("✓ Table 'webhooks' ready")
 
+        # Text readings waiting for a person to check (unreadable, or not in
+        # the expected list), with the capture they came from. `image_id` is
+        # set when the operator added the capture back to the project.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS ocr_reviews (
+                id VARCHAR(36) PRIMARY KEY,
+                dataset_id VARCHAR(255) NOT NULL,
+                status VARCHAR(16) NOT NULL DEFAULT 'pending',
+                read_status VARCHAR(16) NOT NULL,
+                reading_text VARCHAR(64),
+                confidence FLOAT DEFAULT 0,
+                agreement FLOAT DEFAULT 0,
+                expected JSON NULL,
+                matched_expected VARCHAR(64) NULL,
+                bbox JSON NULL,
+                class_name VARCHAR(255) NULL,
+                image_path VARCHAR(512) NOT NULL,
+                image_name VARCHAR(255),
+                recognizer_job_id VARCHAR(255),
+                final_text VARCHAR(64) NULL,
+                image_id VARCHAR(36) NULL,
+                created_by INT,
+                reviewed_by INT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                reviewed_at TIMESTAMP NULL,
+                FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE,
+                INDEX idx_ocr_reviews_queue (dataset_id, status, created_at)
+            )
+        """)
+        logger.info("✓ Table 'ocr_reviews' ready")
+
         migrate_evaluations(connection)
 
         # Per-image evaluation detail

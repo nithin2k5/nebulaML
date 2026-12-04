@@ -90,6 +90,9 @@ export const API_ENDPOINTS = {
         PREDICT: `${API_BASE_URL}/api/inference/predict`,
         PREDICT_BATCH: `${API_BASE_URL}/api/inference/predict-batch`,
         READ: `${API_BASE_URL}/api/inference/read`,
+        REVIEWS: `${API_BASE_URL}/api/inference/reviews`,
+        REVIEW_IMAGE: (reviewId) => `${API_BASE_URL}/api/inference/reviews/${reviewId}/image`,
+        REVIEW_RESOLVE: (reviewId) => `${API_BASE_URL}/api/inference/reviews/${reviewId}/resolve`,
         LIST: `${API_BASE_URL}/api/inference/models`,
     },
     AUTH: {

@@ -53,7 +53,7 @@ const isDone = (j) => j.status === "completed" || j.status === "success" || j.st
 const runLabel = (j) =>
     `${j.config?.model_name || "Model"} · ${j.created_at ? new Date(j.created_at).toLocaleDateString() : j.job_id.slice(0, 8)}`;
 
-export default function ReadTextPanel({ dataset, token, jobs }) {
+export default function ReadTextPanel({ dataset, token, jobs, onReviewCreated }) {
     const projectJobs = useMemo(
         () => (jobs || []).filter((j) => j.dataset_id === dataset.id && isDone(j)),
         [jobs, dataset.id]
@@ -148,6 +148,7 @@ export default function ReadTextPanel({ dataset, token, jobs }) {
             const data = await res.json().catch(() => ({}));
             if (!res.ok) return showError(data, "Could not read the images");
             setResult(data);
+            if (data.review_id) onReviewCreated?.();
         } catch (e) {
             showError(e, "Could not read the images");
         } finally {
@@ -314,6 +315,9 @@ export default function ReadTextPanel({ dataset, token, jobs }) {
                                         {result.reading?.text || "—"}
                                     </p>
                                     <p className="text-sm text-foreground/80 mt-1">{status.text}</p>
+                                    {result.review_id && (
+                                        <p className="text-xs mt-1">Saved to the &quot;To check&quot; list for a person to confirm.</p>
+                                    )}
                                     {result.matched_expected && (
                                         <p className="text-xs mt-1">Matched expected entry: <span className="font-mono">{result.matched_expected}</span></p>
                                     )}
