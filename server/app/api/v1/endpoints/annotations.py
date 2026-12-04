@@ -631,102 +631,37 @@ async def save_annotation(
                 break
     
     # ── Auto-retrain trigger ─────────────────────────────────────────────
-    # Runs in the background so annotation save stays fast for the caller
+    # Only the cheap part runs here: count the save and, at the threshold,
+    # reserve a training slot. Preflight and freezing a version read every
+    # image in the dataset, so they run in a background thread — they used to
+    # run inline in this async handler and stall every request on the server.
     try:
         from app.services.database import AutoRetrainConfigService
+        from app.api.v1.endpoints import training as training_routes
+
         new_count = AutoRetrainConfigService.increment_annotation_count(dataset_id)
         if new_count > 0:
             cfg = AutoRetrainConfigService.get_config(dataset_id)
-            if cfg.get("enabled") and new_count >= cfg.get("min_new_annotations", 50):
-                logger.info(
-                    f"Auto-retrain threshold reached for dataset {dataset_id} "
-                    f"({new_count}/{cfg['min_new_annotations']}). Triggering training."
+            threshold = cfg.get("min_new_annotations", 50)
+            if cfg.get("enabled") and new_count >= threshold:
+                # The run belongs to the project owner, not to whichever
+                # annotator's save happened to cross the threshold.
+                job_id = training_routes.start_auto_retrain(
+                    background_tasks, dataset_id, db_dataset["user_id"], new_count
                 )
-                AutoRetrainConfigService.reset_annotation_count(dataset_id)
-                # Fire the export-and-train pipeline via an internal async background task
-                # We defer to the training router's helper rather than duplicating logic
-                import asyncio
-                from app.api.v1.endpoints import training as _training_mod
-                from app.services.trainer import YOLOTrainer
-                # Build a minimal config using defaults; can be customised later via the UI
-                from app.api.v1.endpoints.training import (
-                    ExportAndTrainRequest, TrainingConfig, run_training,
-                    training_jobs, _persist_job, MAX_CONCURRENT_JOBS
-                )
-                from app.services.model_registry import get_backend
-                active_count = sum(
-                    1 for j in training_jobs.values()
-                    if j.get("status") in ("running", "pending")
-                )
-                if active_count < MAX_CONCURRENT_JOBS:
-                    # uuid and datetime are already imported at module level
-                    from app.services.versioning import VersioningEngine
-                    from app.services.database import DatasetVersionService
-                    try:
-                        auto_config = TrainingConfig(
-                            epochs=50, batch_size=16, img_size=640,
-                            model_name="yolov8n.pt", patience=20, strict_epochs=False
-                        )
-                        
-                        from app.services.preflight import PreflightPipeline
-                        preflight_result = PreflightPipeline.run_all(dataset_id)
-                        if not preflight_result.get("can_train"):
-                            logger.warning(f"Auto-retrain for {dataset_id} aborted due to preflight blocking failures.")
-                        else:
-                            engine = VersioningEngine()
-                            versions = DatasetVersionService.list_dataset_versions(dataset_id)
-                            version_num = len(versions) + 1
-                            new_version_id = engine.generate_version(
-                                dataset_id=dataset_id,
-                                name=f"Auto-Retrain v{version_num}",
-                                preprocessing={}, augmentations={}
-                            )
-                            if new_version_id:
-                                version = DatasetVersionService.get_version(new_version_id)
-                                if version and version.get("yaml_path"):
-                                    job_id = str(uuid.uuid4())
-                                    training_jobs[job_id] = {
-                                        "status": "pending",
-                                        "config": auto_config.dict(),
-                                        "progress": 0,
-                                        "dataset_id": dataset_id,
-                                        "version_id": new_version_id,
-                                        "created_at": datetime.now().isoformat(),
-                                        "user_id": current_user["id"],
-                                        "cancel_requested": False,
-                                        "model_type": get_backend(auto_config.model_name)
-                                    }
-                                    _persist_job(job_id)
-                                    background_tasks.add_task(
-                                        run_training, job_id, version["yaml_path"], auto_config
-                                    )
-                                    logger.info(
-                                        f"Auto-retrain job {job_id} queued for dataset {dataset_id}"
-                                    )
-                                    # Auto-retrain fires from somebody else's
-                                    # annotation save, so without this nobody
-                                    # learns a run started until it finishes.
-                                    webhook_service.emit(
-                                        dataset_id,
-                                        "autoretrain.triggered",
-                                        {
-                                            "job_id": job_id,
-                                            "dataset_id": dataset_id,
-                                            "version_id": new_version_id,
-                                            "model_name": auto_config.model_name,
-                                            "triggered_by_annotations": auto_config.min_new_annotations,
-                                        },
-                                    )
-                                else:
-                                    logger.warning(
-                                        f"Auto-retrain for {dataset_id}: version {new_version_id} "
-                                        "has no yaml_path; nothing queued"
-                                    )
-                    except Exception as train_err:
-                        logger.error(f"Auto-retrain setup failed: {train_err}")
+                if job_id:
+                    # Reset only once a run is actually reserved. Resetting
+                    # first meant a full queue silently discarded the count,
+                    # and the retrain it had earned never happened.
+                    AutoRetrainConfigService.reset_annotation_count(dataset_id)
+                    logger.info(
+                        f"Auto-retrain job {job_id} reserved for dataset {dataset_id} "
+                        f"({new_count}/{threshold} new annotations)"
+                    )
                 else:
                     logger.info(
-                        f"Auto-retrain skipped for {dataset_id}: queue full ({active_count}/{MAX_CONCURRENT_JOBS})"
+                        f"Auto-retrain for {dataset_id} deferred: training queue is full. "
+                        "It will start on the next save after a slot frees up."
                     )
     except Exception as ar_err:
         # Never fail the annotation save because of auto-retrain errors

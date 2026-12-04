@@ -702,6 +702,124 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 },
             )
 
+# ── Auto-retrain ─────────────────────────────────────────────────────────────
+
+AUTO_RETRAIN_MODEL = "yolov8n.pt"
+
+
+def _auto_retrain_config() -> TrainingConfig:
+    return TrainingConfig(
+        epochs=50, batch_size=16, img_size=640,
+        model_name=AUTO_RETRAIN_MODEL, patience=20, strict_epochs=False,
+    )
+
+
+def start_auto_retrain(
+    background_tasks: BackgroundTasks, dataset_id: str, owner_id: int, new_count: int
+) -> Optional[str]:
+    """Reserve a training slot for an auto-retrain and schedule the work.
+
+    Returns the job id, or None when the queue is full. The job is registered
+    as pending straight away so it holds its slot (and shows up for the team)
+    while the slow part — preflight and freezing a version — runs in the
+    background.
+    """
+    _ensure_jobs_loaded()
+    active = sum(1 for j in training_jobs.values() if j.get("status") in ("running", "pending"))
+    if active >= MAX_CONCURRENT_JOBS:
+        return None
+
+    config = _auto_retrain_config()
+    job_id = str(uuid.uuid4())
+    training_jobs[job_id] = {
+        "status": "pending",
+        "config": config.dict(),
+        "progress": 0,
+        "dataset_id": dataset_id,
+        "version_id": None,
+        "auto_retrain": True,
+        "created_at": datetime.now().isoformat(),
+        "user_id": owner_id,
+        "cancel_requested": False,
+        "model_type": get_backend(config.model_name),
+    }
+    _persist_job(job_id)
+    background_tasks.add_task(run_auto_retrain, job_id, dataset_id, config, new_count)
+    return job_id
+
+
+def _freeze_auto_retrain_version(dataset_id: str) -> tuple:
+    """Preflight, then freeze a version. Blocking: call from a worker thread."""
+    from app.services.preflight import PreflightPipeline
+
+    preflight = PreflightPipeline.run_all(dataset_id)
+    if not preflight.get("can_train"):
+        reasons = "; ".join(
+            b.get("message") or b.get("check", "") for b in preflight.get("blockers", [])[:3]
+        )
+        raise ValueError(f"Preflight blocked the auto-retrain: {reasons}")
+
+    versions = DatasetVersionService.list_dataset_versions(dataset_id)
+    version_id = VersioningEngine().generate_version(
+        dataset_id=dataset_id,
+        name=f"Auto-Retrain v{len(versions) + 1}",
+        preprocessing={},
+        augmentations={},
+    )
+    version = DatasetVersionService.get_version(version_id) if version_id else None
+    if not version or not version.get("yaml_path"):
+        raise RuntimeError(f"Version {version_id} was frozen without a data.yaml")
+    return version_id, version["yaml_path"]
+
+
+async def run_auto_retrain(job_id: str, dataset_id: str, config: TrainingConfig, new_count: int):
+    """Background task: freeze a version off the event loop, then train it."""
+    try:
+        version_id, yaml_path = await asyncio.to_thread(_freeze_auto_retrain_version, dataset_id)
+    except Exception as e:
+        logger.warning(f"Auto-retrain {job_id} for {dataset_id} did not start: {e}")
+        job = training_jobs.get(job_id)
+        if job is not None:
+            job.update({"status": "failed", "error": str(e), "failed_at": datetime.now().isoformat()})
+            _persist_job(job_id)
+        webhook_service.emit(
+            dataset_id,
+            "training.failed",
+            {
+                "job_id": job_id,
+                "dataset_id": dataset_id,
+                "version_id": None,
+                "model_name": config.model_name,
+                "error": str(e),
+            },
+        )
+        return
+
+    job = training_jobs.get(job_id)
+    if job is None:
+        return
+    job["version_id"] = version_id
+    _persist_job(job_id)
+
+    # Auto-retrain fires from somebody else's annotation save, so without this
+    # nobody learns a run started until it finishes.
+    webhook_service.emit(
+        dataset_id,
+        "autoretrain.triggered",
+        {
+            "job_id": job_id,
+            "dataset_id": dataset_id,
+            "version_id": version_id,
+            "model_name": config.model_name,
+            # This used to read config.min_new_annotations, which TrainingConfig
+            # does not have: the AttributeError was swallowed after the job was
+            # queued, so the run happened and this event never went out.
+            "triggered_by_annotations": new_count,
+        },
+    )
+    await run_training(job_id, yaml_path, config)
+
+
 @router.get("/status/{job_id}")
 async def get_training_status(job_id: str, current_user: dict = Depends(get_current_user)):
     """
