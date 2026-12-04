@@ -94,8 +94,6 @@ def _resolve_job_weights(job_id: str) -> str:
 
     Raises HTTPException 400 if job_id looks malicious, 404 if weights are missing.
     """
-    logger.error(f"DEBUG_RESOLVE: job_id received: {job_id}")
-
     # Reject obvious path-traversal attempts
     if ".." in job_id or "/" in job_id or "\\" in job_id:
         raise HTTPException(status_code=400, detail="Invalid job_id")
@@ -110,10 +108,8 @@ def _resolve_job_weights(job_id: str) -> str:
     pt_path = weights_dir / "best.pt"
     meta_path = weights_dir.parent / "model_meta.json"
 
-    with open("/tmp/inference_debug.log", "a") as f:
-        f.write(f"RESOLVE: job_id={job_id}, weights_dir={weights_dir}, pt={pt_path.exists()}, onnx={onnx_path.exists()}, meta={meta_path.exists()}\n")
-
-    if onnx_path.exists():
+    # ONNX exports exist only for YOLO runs, and only YOLOInference loads them.
+    if onnx_path.exists() and _get_job_model_type(job_id) == "yolo":
         return str(onnx_path)
     if pt_path.exists():
         return str(pt_path)
@@ -124,6 +120,31 @@ def _resolve_job_weights(job_id: str) -> str:
         status_code=404,
         detail=f"Trained model weights not found for this job. Ensure training completed successfully (expected: {weights_dir})"
     )
+
+
+def _resolve_model(job_id: Optional[str], model_name: Optional[str], current_user: dict) -> tuple:
+    """(weights path, backend, cache version) for a predict request.
+
+    A trained run is resolved through the same access rule as every other job
+    endpoint. It used to be loaded for anyone who knew its id, so any signed-in
+    user (or API key) could run inference with another user's model. A stock
+    model must be a registry key: any other string was handed to the loader as
+    a path on the server, and a .pt file is a pickle.
+    """
+    from app.api.v1.endpoints.training import _get_owned_job
+    from app.services.model_registry import get_allowed_model_keys, get_backend
+
+    if job_id:
+        job = _get_owned_job(job_id, current_user)
+        return (
+            _resolve_job_weights(job_id),
+            _get_job_model_type(job_id),
+            str(job.get("weights_version", "")),
+        )
+    name = model_name or "yolov8n.pt"
+    if name not in get_allowed_model_keys():
+        raise HTTPException(status_code=400, detail=f"Unknown model '{name}'")
+    return name, get_backend(name), None
 
 
 @router.post("/predict")
@@ -146,16 +167,7 @@ async def predict_image(
     """
     try:
         # Determine model path and type
-        version = None
-        if job_id:
-            model_path = _resolve_job_weights(job_id)
-            model_type = _get_job_model_type(job_id)
-            job = _get_job_info(job_id)
-            version = str(job.get("weights_version", ""))
-        else:
-            from app.services.model_registry import get_backend
-            model_path = model_name or "yolov8n.pt"
-            model_type = get_backend(model_path)
+        model_path, model_type, version = _resolve_model(job_id, model_name, current_user)
 
         # Get cached model
         inference_model = get_inference_model(model_path, model_type, version)
@@ -189,13 +201,13 @@ async def predict_image(
             "num_detections": len(detections)
         })
 
-    except HTTPException as e:
-        with open("/tmp/inference_debug.log", "a") as f:
-            f.write(f"HTTP Exception in predict: {e.status_code} {e.detail}\n")
+    except HTTPException:
         raise
     except Exception as e:
-        with open("/tmp/inference_debug.log", "a") as f:
-            f.write(f"Generic Exception in predict: {str(e)}\n")
+        # This handler, and the one above, used to append to
+        # /tmp/inference_debug.log. Where /tmp does not exist (Windows) the
+        # open() itself raised, so every 4xx came back as an unhandled error.
+        logger.exception("Inference failed")
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -218,16 +230,7 @@ async def predict_batch(
 
     try:
         # Resolve model path and type (same logic as /predict)
-        version = None
-        if job_id:
-            model_path = _resolve_job_weights(job_id)
-            model_type = _get_job_model_type(job_id)
-            job = _get_job_info(job_id)
-            version = str(job.get("weights_version", ""))
-        else:
-            from app.services.model_registry import get_backend
-            model_path = model_name or "yolov8n.pt"
-            model_type = get_backend(model_path)
+        model_path, model_type, version = _resolve_model(job_id, model_name, current_user)
 
         inference_model = get_inference_model(model_path, model_type, version)
 

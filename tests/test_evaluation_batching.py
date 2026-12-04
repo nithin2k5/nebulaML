@@ -124,7 +124,7 @@ def test_the_module_does_not_import_yolo_inference_directly():
     assert "from app.services.inference import YOLOInference" not in code
 
 
-@pytest.mark.parametrize("backend", ["yolo", "rtdetr", "torchvision"])
+@pytest.mark.parametrize("backend", ["yolo", "transformers", "rtdetr", "torchvision"])
 def test_every_registered_backend_has_an_inference_engine(backend):
     """Resolution is only useful if each backend can actually be built."""
     from app.services.trainer_factory import create_inference
@@ -139,7 +139,7 @@ def test_every_registered_backend_has_an_inference_engine(backend):
 @pytest.mark.parametrize(
     "job,expected",
     [
-        ({"config": {"model_name": "rtdetr-r50"}}, "rtdetr"),
+        ({"config": {"model_name": "rtdetr-r50"}}, "transformers"),
         ({"config": {"model_name": "fasterrcnn-mobilenet"}}, "torchvision"),
         ({"config": {"model_name": "yolov8n.pt"}}, "yolo"),
         # An explicit model_type still wins.
