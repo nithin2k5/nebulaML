@@ -38,7 +38,7 @@ const FAQ_ITEMS = [
   {
     question: "Can I export my datasets and models?",
     answer:
-      "Yes. Export datasets in standard YOLO format and download trained weights (.pt) or export to ONNX and other formats from the Models tab.",
+      "Yes. Export datasets in standard YOLO format and download trained weights (.pt) or export to ONNX and other formats from a project's Deploy tab.",
   },
   {
     question: "How does auto-annotation work?",

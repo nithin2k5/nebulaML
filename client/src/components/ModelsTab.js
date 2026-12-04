@@ -7,8 +7,9 @@ import { cn } from "@/lib/utils";
 import { toast } from 'sonner';
 import {
   Database, Download, Trash2, RefreshCw,
-  Box, Clock, HardDrive, Activity
+  Box, Clock, HardDrive, Activity, ExternalLink
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -17,17 +18,33 @@ import { showError } from "@/lib/errors";
 export default function ModelsTab() {
   const confirm = useConfirm();
   const { token } = useAuth();
+  const router = useRouter();
   const [models, setModels] = useState([]);
+  // job_<id> -> { datasetId, projectName }, so each model can say which
+  // project it came from and open there.
+  const [origins, setOrigins] = useState({});
   const [isLoading, setIsLoading] = useState(false);
 
   const fetchModels = useCallback(async () => {
     setIsLoading(true);
     try {
-      const response = await fetch(API_ENDPOINTS.MODELS.LIST, {
-        headers: { "Authorization": `Bearer ${token}` }
-      });
+      const headers = { "Authorization": `Bearer ${token}` };
+      const [response, jobsRes, dsRes] = await Promise.all([
+        fetch(API_ENDPOINTS.MODELS.LIST, { headers }),
+        fetch(API_ENDPOINTS.TRAINING.JOBS, { headers }).catch(() => null),
+        fetch(API_ENDPOINTS.DATASETS.LIST, { headers }).catch(() => null),
+      ]);
       const data = await response.json();
       setModels(data.models || []);
+      const jobs = jobsRes?.ok ? ((await jobsRes.json()).jobs || []) : [];
+      const dsRaw = dsRes?.ok ? await dsRes.json() : [];
+      const names = {};
+      (Array.isArray(dsRaw) ? dsRaw : (dsRaw.datasets || [])).forEach(d => { names[d.id] = d.name; });
+      const map = {};
+      jobs.forEach(j => {
+        map[`job_${j.job_id}`] = { datasetId: j.dataset_id, projectName: names[j.dataset_id] };
+      });
+      setOrigins(map);
     } catch (error) {
       console.error("Error fetching models:", error);
       setModels([]);
@@ -93,8 +110,10 @@ export default function ModelsTab() {
     <div className="space-y-8 animate-fade-in text-gray-100">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight    bg-clip-text text-transparent">Model Registry</h2>
-          <p className="text-muted-foreground mt-1">Versioning and artifact management for your models.</p>
+          <h2 className="text-3xl font-bold tracking-tight    bg-clip-text text-transparent">Trained models</h2>
+          <p className="text-muted-foreground mt-1">
+            Every model you&apos;ve trained, across all your projects. To train or test one, open its project.
+          </p>
         </div>
         <Button
           onClick={fetchModels}
@@ -130,8 +149,12 @@ export default function ModelsTab() {
                   </Badge>
                 </div>
 
-                <h3 className="font-bold text-lg mb-1 text-white truncate" title={model.name}>{model.name}</h3>
-                <p className="text-sm text-gray-500 font-mono mb-6">v8.0.0 • PyTorch</p>
+                <h3 className="font-bold text-lg mb-1 text-white truncate" title={model.name}>
+                  {origins[model.name]?.projectName || "Model"}
+                </h3>
+                <p className="text-sm text-gray-500 font-mono mb-6 truncate" title={model.name}>
+                  {model.base_model || "Unknown base model"} · {model.name}
+                </p>
 
                 <div className="space-y-3 text-sm text-gray-400">
                   <div className="flex items-center justify-between">
@@ -161,12 +184,22 @@ export default function ModelsTab() {
               </div>
 
               <div className="p-4 bg-white/[0.02] border-t border-white/5 flex items-center gap-3">
+                {origins[model.name]?.datasetId && (
+                  <Button
+                    onClick={() => router.push(`/project/${origins[model.name].datasetId}?tab=versions`)}
+                    className="flex-1 bg-white text-black hover:bg-gray-200"
+                    size="sm"
+                  >
+                    <ExternalLink className="mr-2 w-3.5 h-3.5" /> Open in project
+                  </Button>
+                )}
                 <Button
                   onClick={() => handleDownload(model.name)}
-                  className="flex-1 bg-white text-black hover:bg-gray-200"
+                  variant="outline"
+                  className={origins[model.name]?.datasetId ? "border-white/15" : "flex-1 border-white/15"}
                   size="sm"
                 >
-                  <Download className="mr-2" /> Download
+                  <Download className="mr-2 w-3.5 h-3.5" /> Download
                 </Button>
                 <Button
                   onClick={() => handleDelete(model.name)}

@@ -132,14 +132,14 @@ export default function DashboardStats({ onNavigate }) {
                 <h3 className="text-sm font-bold uppercase tracking-widest text-white">QUICK_INFERENCE</h3>
               </div>
               <p className="text-gray-400 text-xs font-mono uppercase leading-relaxed mb-6">
-                Drag & drop images to test your best model instantly. Supported formats: JPG, PNG, WEBP.
+                Try a trained model on new images: open its project and use the Test tab.
               </p>
             </div>
             <Button
               className="w-full bg-violet-500 hover:bg-violet-400 text-black border-0 shadow-none"
-              onClick={() => onNavigate && onNavigate("test")}
+              onClick={() => onNavigate && onNavigate("datasets")}
             >
-              [ EXECUTE_DETECTION ]
+              Choose a project
               <ArrowRight className="ml-2 w-4 h-4" />
             </Button>
           </CardContent>

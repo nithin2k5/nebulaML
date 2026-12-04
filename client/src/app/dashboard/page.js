@@ -14,8 +14,6 @@ import { cn } from "@/lib/utils";
 const lazyTab = (loader) => dynamic(loader, { loading: () => <PanelSkeleton /> });
 
 const DatasetsTab = lazyTab(() => import("@/components/DatasetsTab"));
-const TrainingTab = lazyTab(() => import("@/components/TrainingTab"));
-const TestTab = lazyTab(() => import("@/components/TestTab"));
 const ModelsTab = lazyTab(() => import("@/components/ModelsTab"));
 const SettingsTab = lazyTab(() => import("@/components/SettingsTab"));
 const ProfileTab = lazyTab(() => import("@/components/ProfileTab"));
@@ -23,7 +21,7 @@ const ChatbotTab = lazyTab(() => import("@/components/ChatbotTab"));
 const HelpContactTab = lazyTab(() => import("@/components/HelpContactTab"));
 const OnboardingTour = dynamic(() => import("@/components/OnboardingTour"), { ssr: false });
 import {
-  Activity, Database, Zap, Cpu, Box,
+  Activity, Database, Box,
   Settings, LogOut, Menu, X, ChevronLeft, ChevronRight, UserCircle, MessageSquare, LifeBuoy
 } from "lucide-react";
 
@@ -54,10 +52,8 @@ export default function DashboardPage() {
   const tabs = [
     { id: "dashboard", label: "OVERVIEW", icon: Activity },
     { id: "datasets", label: "PROJECTS", icon: Database },
-    { id: "training", label: "TRAINING", icon: Cpu },
     { id: "chat", label: "ASSISTANT", icon: MessageSquare },
-    { id: "test", label: "TEST", icon: Zap },
-    { id: "models", label: "MODELS", icon: Box },
+    { id: "models", label: "TRAINED MODELS", icon: Box },
     { id: "settings", label: "SETTINGS", icon: Settings },
     { id: "profile", label: "PROFILE", icon: UserCircle },
     { id: "help", label: "HELP_CONTACT", icon: LifeBuoy },
@@ -193,9 +189,7 @@ export default function DashboardPage() {
               <div className="max-w-7xl mx-auto space-y-8 p-6 md:p-8 relative z-10">
                 {activeTab === "dashboard" && <DashboardStats onNavigate={setActiveTab} />}
                 {activeTab === "datasets" && <DatasetsTab />}
-                {activeTab === "training" && <TrainingTab />}
                 {activeTab === "chat" && <ChatbotTab />}
-                {activeTab === "test" && <TestTab />}
                 {activeTab === "models" && <ModelsTab />}
                 {activeTab === "settings" && <SettingsTab />}
                 {activeTab === "profile" && <ProfileTab />}
