@@ -1,8 +1,8 @@
 # NebulaML Platform
 
 A self-hosted platform for the full object-detection lifecycle: upload, annotate,
-version, train, evaluate, deploy and monitor — with YOLO, RT-DETR and torchvision
-backends behind one workflow.
+version, train, evaluate, deploy and monitor — with YOLO, Hugging Face transformer
+detectors (RT-DETR, D-FINE, DETR and more) and torchvision backends behind one workflow.
 
 ## 🚀 Features
 
@@ -12,8 +12,30 @@ backends behind one workflow.
   zero-shot and segment-assisted tools, and propagation across images
 - **Dataset versioning**: Immutable snapshots with their own preprocessing and
   augmentation settings, so a training run is reproducible
-- **Training**: YOLO, RT-DETR and torchvision backends, with preflight checks,
+- **Training**: YOLO, transformer and torchvision backends, with preflight checks,
   a job queue, live metrics, confusion matrices and per-class breakdowns
+- **Model catalogue**: Picking a model fills in its recommended learning rate,
+  epochs and batch size. The catalogue:
+
+  | Family | Licence | Backend |
+  |---|---|---|
+  | YOLOv8 / v9 / v10 / 11 (detect, segment) | AGPL-3.0 | ultralytics |
+  | RT-DETR, RT-DETRv2, D-FINE | Apache-2.0 | transformers |
+  | DETR, Conditional DETR, Deformable DETR, YOLOS | Apache-2.0 | transformers |
+  | Faster R-CNN, RetinaNet, FCOS, SSD | BSD-3-Clause | torchvision |
+
+  Every transformer detector trains and serves through one
+  `AutoModelForObjectDetection` path. A model whose architecture the installed
+  `transformers` doesn't support (D-FINE and RT-DETRv2 are recent additions)
+  is greyed out and refused up front, instead of failing mid-run.
+- **Commercial-safe projects**: A project admin can switch a project to
+  *commercial-safe models only* (`license_policy: "permissive"`). AGPL models
+  are then hidden and refused for training, testing, deployment, export,
+  auto-labelling and active learning. Auto-retrain switches to RT-DETR R18,
+  or to Faster R-CNN if `transformers` is missing. Runs trained before the
+  switch are kept and can still be evaluated. The check uses the base model a
+  run was fine-tuned from, since the weights inherit its licence. Licence data
+  comes from each model's published licence. It is not legal advice
 - **Instance segmentation**: Freeze a version as `detect` or `segment`. A
   segment version writes polygon labels and trains on YOLO `-seg` checkpoints,
   reporting mask metrics alongside box metrics. A model and a version that
@@ -61,7 +83,8 @@ backends behind one workflow.
 - Python 3.9+
 - FastAPI
 - MySQL 8 (via mysql-connector, pooled)
-- Ultralytics YOLO (detection and segmentation), RT-DETR, torchvision
+- Ultralytics YOLO (detection and segmentation), Hugging Face transformers
+  (RT-DETR, RT-DETRv2, D-FINE, DETR family, YOLOS), torchvision
 - PyTorch
 - OpenCV, albumentations
 
