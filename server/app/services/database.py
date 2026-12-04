@@ -650,6 +650,17 @@ class DatasetVersionService:
                     pass
 
     @staticmethod
+    def delete_version(version_id: str) -> bool:
+        """Remove a version row; its snapshot images go with it (ON DELETE CASCADE)."""
+        try:
+            with db_cursor(commit=True) as cursor:
+                cursor.execute("DELETE FROM dataset_versions WHERE id = %s", (version_id,))
+            return True
+        except (Error, RuntimeError) as e:
+            logger.error(f"Error deleting dataset version {version_id}: {e}")
+            return False
+
+    @staticmethod
     def add_version_image(image_id: str, version_id: str, original_image_id: str, 
                           filename: str, path: str, width: int, height: int, split: str = "train", boxes: List[Dict] = None) -> bool:
         """Add an immutable processed image to a specific version"""

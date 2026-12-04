@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 import albumentations as A
 import shutil
+import threading
 
 from app.services.database import DatasetService, DatasetVersionService, AnnotationService
 from app.services import segmentation_labels as seglabels
@@ -22,6 +23,12 @@ class DatasetDriftError(Exception):
         self.diff_summary = diff_summary
 
 PREFLIGHT_TTL_SECONDS = 3600  # 1 hour
+
+# Serialises version-number allocation. Numbers were len(existing) + 1, read and
+# inserted with nothing in between, so two versions frozen at once (a manual
+# one racing an auto-retrain) could both become "v3". The API is single-process
+# by design (see training.py), so a process lock is enough.
+_VERSION_NUMBER_LOCK = threading.Lock()
 
 class VersioningEngine:
     """
@@ -161,22 +168,48 @@ class VersioningEngine:
             augmentations["_exported_without_current_preflight"] = True
 
         # 1. Register Version in DB
-        versions_list = DatasetVersionService.list_dataset_versions(dataset_id)
-        version_num = len(versions_list) + 1
         version_id = str(uuid.uuid4())
-        
-        DatasetVersionService.create_version(
-            version_id=version_id, 
-            dataset_id=dataset_id, 
-            version_number=version_num, 
-            name=name, 
-            preprocessing=preprocessing, 
-            augmentations=augmentations,
-            task=task
-        )
-        
-        # 2. Setup Version Output Directory (YOLO format)
+        with _VERSION_NUMBER_LOCK:
+            versions_list = DatasetVersionService.list_dataset_versions(dataset_id)
+            # max + 1 rather than count + 1, so a removed version's number is
+            # never handed out a second time.
+            version_num = max((v.get('version_number') or 0 for v in versions_list), default=0) + 1
+            created = DatasetVersionService.create_version(
+                version_id=version_id,
+                dataset_id=dataset_id,
+                version_number=version_num,
+                name=name,
+                preprocessing=preprocessing,
+                augmentations=augmentations,
+                task=task
+            )
+        if not created:
+            # The return value used to be ignored: generation carried on, every
+            # snapshot insert failed its foreign key, and the caller got back
+            # the id of a version that did not exist.
+            raise RuntimeError("Could not register the dataset version in the database")
+
         version_dir = self.versions_dir / version_id
+        try:
+            self._build_version(
+                dataset_id, dataset, version_id, version_dir, preprocessing, augmentations, task
+            )
+        except BaseException:
+            # The row was written before any image was processed, so a failure
+            # partway (a degenerate box after augmentation, a disk error) used
+            # to leave a version with no data.yaml that still held a version
+            # number and showed up in every list. Nothing references it yet.
+            logger.warning(f"Version {version_id} failed to build; removing it")
+            DatasetVersionService.delete_version(version_id)
+            shutil.rmtree(version_dir, ignore_errors=True)
+            raise
+
+        return version_id
+
+    def _build_version(self, dataset_id: str, dataset: Dict, version_id: str, version_dir: Path,
+                       preprocessing: Dict, augmentations: Dict, task: str) -> None:
+        """Write the snapshot's images, labels and data.yaml. Raises on failure."""
+        # 2. Setup Version Output Directory (YOLO format)
         for split in ['train', 'val', 'test']:
             (version_dir / split / 'images').mkdir(parents=True, exist_ok=True)
             (version_dir / split / 'labels').mkdir(parents=True, exist_ok=True)
@@ -398,16 +431,8 @@ class VersioningEngine:
         with open(yaml_path, 'w') as f:
             yaml.dump(yaml_data, f, sort_keys=False)
             
-        # Register yaml path
-        from app.db.session import get_db_connection
-        conn = get_db_connection()
-        try:
-            cur = conn.cursor()
+        # Register yaml path. Without it the version cannot be trained, so a
+        # failure here fails the build instead of leaving it half-registered.
+        from app.db.session import db_cursor
+        with db_cursor(commit=True) as cur:
             cur.execute("UPDATE dataset_versions SET yaml_path = %s WHERE id = %s", (str(yaml_path), version_id))
-            conn.commit()
-        except Exception as e:
-            logger.warning(f"Failed to update yaml_path in DB for version {version_id}: {e}")
-        finally:
-            if conn: conn.close()
-
-        return version_id
