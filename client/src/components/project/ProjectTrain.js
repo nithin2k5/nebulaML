@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -184,11 +184,6 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
         }
     }, [versionTask, modelRegistry, config.model_name, permissiveOnly]);
 
-    useEffect(() => {
-        if (!dataset?.id) return;
-        runPreflight();
-        fetchQueueStatus();
-    }, [dataset?.id]);
 
     const fetchActiveJobs = async () => {
         try {
@@ -236,16 +231,16 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
         } catch(e) { showError(e); }
     };
 
-    const fetchQueueStatus = async () => {
+    const fetchQueueStatus = useCallback(async () => {
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.QUEUE_STATUS, {
                 headers: { "Authorization": `Bearer ${token}` }
             });
             if (res.ok) setQueueStatus(await res.json());
         } catch(e) { /* non-critical */ }
-    };
+    }, [token]);
 
-    const runPreflight = async () => {
+    const runPreflight = useCallback(async () => {
         setPreflightLoading(true);
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.PREFLIGHT(dataset.id), {
@@ -257,7 +252,13 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
             }
         } catch(e) { console.error("Preflight failed:", e); }
         finally { setPreflightLoading(false); }
-    };
+    }, [token, dataset?.id]);
+
+    useEffect(() => {
+        if (!dataset?.id) return;
+        runPreflight();
+        fetchQueueStatus();
+    }, [dataset?.id, runPreflight, fetchQueueStatus]);
 
     const toggleClass = (cls) => {
         if (selectedClasses.includes(cls)) {

@@ -2,7 +2,7 @@
 
 import { useAuth } from "@/context/AuthContext";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -31,9 +31,6 @@ export default function DatasetsTab() {
   const router = useRouter();
   const { token } = useAuth();
 
-  useEffect(() => {
-    if (token) fetchDatasets();
-  }, [token]);
 
   useEffect(() => {
     return () => {
@@ -41,7 +38,7 @@ export default function DatasetsTab() {
     };
   }, []);
 
-  const fetchDatasets = async () => {
+  const fetchDatasets = useCallback(async () => {
     setLoading(true);
     try {
       const headers = { "Authorization": `Bearer ${token}` };
@@ -70,7 +67,11 @@ export default function DatasetsTab() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
+
+  useEffect(() => {
+    if (token) fetchDatasets();
+  }, [token, fetchDatasets]);
 
   const handleCreateDataset = async () => {
     if (!newDataset.name.trim()) {

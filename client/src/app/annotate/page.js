@@ -133,6 +133,7 @@ function AnnotationToolContent() {
   // Box texts typed or loaded this session, offered as suggestions.
   const [knownTexts, setKnownTexts] = useState([]);
   const pendingTextFocusRef = useRef(false);
+  const drawCanvasRef = useRef(null);
   const rememberBoxTexts = useCallback((texts) => {
     const fresh = texts.map(t => (t || '').trim()).filter(Boolean);
     if (!fresh.length) return;
@@ -748,7 +749,6 @@ function AnnotationToolContent() {
       aiRequestIdRef.current = 0;
       aiMetadataRef.current = null;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTool, currentImageIndex]);
 
   const callSmartSegment = useCallback(async (explicitSnapshot = null) => {
@@ -933,7 +933,7 @@ function AnnotationToolContent() {
     setAiSubTool('polygon');
     setAiViewMode('mask');
     setAiStateVersion(v => v + 1);
-    drawCanvas();
+    drawCanvasRef.current?.();
   }, []);
 
   const handleZeroShot = async () => {
@@ -1548,7 +1548,7 @@ function AnnotationToolContent() {
         currentPointsRef.current = [];
         setCurrentPoints([]);
         cursorPosRef.current = null;
-        drawCanvas();
+        drawCanvasRef.current?.();
       }
     };
     const canvas = canvasRef.current;
@@ -1870,6 +1870,10 @@ function AnnotationToolContent() {
       console.error("Error drawing canvas:", error);
     }
   }, [currentBox, isDrawing, getClassColor]);
+  // Handlers created before drawCanvas exists (or kept across renders) call
+  // it through this ref, so they always draw with the current state rather
+  // than the drawCanvas of the render they were made in.
+  useEffect(() => { drawCanvasRef.current = drawCanvas; }, [drawCanvas]);
 
   useEffect(() => {
     if (canvasRef.current && imageRef.current?.complete) drawCanvas();

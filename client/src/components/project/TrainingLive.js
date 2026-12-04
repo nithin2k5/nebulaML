@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +40,43 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
     const canvasRef = useRef(null);
     // Keep blob URL alive for gc cleanup
     const blobUrlRef = useRef(null);
+
+    const fetchConfusionMatrix = useCallback(async () => {
+        setConfusionMatrixLoading(true);
+        try {
+            const res = await fetch(API_ENDPOINTS.TRAINING.CONFUSION_MATRIX(jobId), {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) {
+                const blob = await res.blob();
+                // Revoke old blob URL to avoid memory leaks
+                if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+                const url = URL.createObjectURL(blob);
+                blobUrlRef.current = url;
+                setConfusionMatrixUrl(url);
+            }
+        } catch (e) {
+            console.warn("Confusion matrix not available:", e);
+        } finally {
+            setConfusionMatrixLoading(false);
+        }
+    }, [jobId, token]);
+
+    const fetchPostTraining = useCallback(async () => {
+        try {
+            // Per-class metrics
+            const pcRes = await fetch(API_ENDPOINTS.TRAINING.PER_CLASS_METRICS(jobId), {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (pcRes.ok) {
+                const data = await pcRes.json();
+                if (data.per_class_metrics?.length > 0) setPerClass(data.per_class_metrics);
+            }
+
+            // Confusion matrix — fetch with auth and create a blob URL
+            await fetchConfusionMatrix();
+        } catch(e) { console.error(e); }
+    }, [jobId, token, fetchConfusionMatrix]);
 
     // SSE Live Training Stream
     useEffect(() => {
@@ -120,7 +157,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
             active = false;
             if (reader) reader.cancel().catch(() => {});
         };
-    }, [jobId, token]);
+    }, [jobId, token, fetchPostTraining]);
 
     // Cleanup blob URL on unmount
     useEffect(() => {
@@ -154,42 +191,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
         }
     };
 
-    const fetchPostTraining = async () => {
-        try {
-            // Per-class metrics
-            const pcRes = await fetch(API_ENDPOINTS.TRAINING.PER_CLASS_METRICS(jobId), {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (pcRes.ok) {
-                const data = await pcRes.json();
-                if (data.per_class_metrics?.length > 0) setPerClass(data.per_class_metrics);
-            }
 
-            // Confusion matrix — fetch with auth and create a blob URL
-            await fetchConfusionMatrix();
-        } catch(e) { console.error(e); }
-    };
-
-    const fetchConfusionMatrix = async () => {
-        setConfusionMatrixLoading(true);
-        try {
-            const res = await fetch(API_ENDPOINTS.TRAINING.CONFUSION_MATRIX(jobId), {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (res.ok) {
-                const blob = await res.blob();
-                // Revoke old blob URL to avoid memory leaks
-                if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
-                const url = URL.createObjectURL(blob);
-                blobUrlRef.current = url;
-                setConfusionMatrixUrl(url);
-            }
-        } catch (e) {
-            console.warn("Confusion matrix not available:", e);
-        } finally {
-            setConfusionMatrixLoading(false);
-        }
-    };
 
     // Draw live charts on canvas
     useEffect(() => {

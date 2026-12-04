@@ -84,7 +84,6 @@ function ReviewCard({ review, token, canResolve, onDone }) {
             <CardContent className="p-4 grid sm:grid-cols-[220px_1fr] gap-4">
                 <div className="bg-black/30 border border-border flex items-center justify-center min-h-32">
                     {url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
                         <img src={url} alt={`Capture read as ${review.reading_text || "nothing"}`} className="max-h-48 w-full object-contain" />
                     ) : (
                         <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />

@@ -5,7 +5,7 @@ import { Zap, Cpu, Database, TrendingUp, Activity, Clock, Check, ArrowRight } fr
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
 
@@ -19,13 +19,8 @@ export default function DashboardStats({ onNavigate }) {
   });
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchLiveStats();
-    const interval = setInterval(fetchLiveStats, 15000);
-    return () => clearInterval(interval);
-  }, []);
 
-  const fetchLiveStats = async () => {
+  const fetchLiveStats = useCallback(async () => {
     try {
       const headers = { "Authorization": `Bearer ${token}` };
       const [summaryRes, modelsRes] = await Promise.allSettled([
@@ -54,7 +49,13 @@ export default function DashboardStats({ onNavigate }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
+
+  useEffect(() => {
+    fetchLiveStats();
+    const interval = setInterval(fetchLiveStats, 15000);
+    return () => clearInterval(interval);
+  }, [fetchLiveStats]);
 
   const annotationPercent = liveStats.totalImages > 0
     ? Math.round((liveStats.totalAnnotated / liveStats.totalImages) * 100) : 0;

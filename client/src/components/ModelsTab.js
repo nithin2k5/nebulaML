@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -20,7 +20,7 @@ export default function ModelsTab() {
   const [models, setModels] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  const fetchModels = async () => {
+  const fetchModels = useCallback(async () => {
     setIsLoading(true);
     try {
       const response = await fetch(API_ENDPOINTS.MODELS.LIST, {
@@ -34,11 +34,11 @@ export default function ModelsTab() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     fetchModels();
-  }, []);
+  }, [fetchModels]);
 
   const handleDownload = async (modelName) => {
     try {

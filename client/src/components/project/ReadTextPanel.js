@@ -282,7 +282,6 @@ export default function ReadTextPanel({ dataset, token, jobs, onReviewCreated })
                             <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                                 {frames.map((f, i) => (
                                     <div key={f.url} className="relative group border border-border">
-                                        {/* eslint-disable-next-line @next/next/no-img-element */}
                                         <img src={f.url} alt={`Capture ${i + 1}`} className="w-full h-20 object-cover" />
                                         <button
                                             type="button"

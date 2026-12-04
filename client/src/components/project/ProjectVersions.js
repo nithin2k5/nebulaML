@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Fragment } from "react";
+import { useState, useEffect, Fragment, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -75,7 +75,7 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
         }).then(r => r.ok ? r.json() : null).then(d => {
             if (d) setModelInfo(d);
         }).catch(() => {});
-    }, [job.job_id, isCompleted]);
+    }, [job.job_id, isCompleted, modelName, token]);
 
     const downloadPt = () => {
         fetch(API_ENDPOINTS.MODELS.DOWNLOAD(modelName), {
@@ -375,7 +375,7 @@ export default function ProjectVersions({ dataset, onDeploy }) {
         }
     };
 
-    const fetchVersions = async () => {
+    const fetchVersions = useCallback(async () => {
         if (!token || !dataset?.id) return;
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.VERSIONS_LIST(dataset.id), {
@@ -386,11 +386,11 @@ export default function ProjectVersions({ dataset, onDeploy }) {
                 setVersions(data.versions || []);
             }
         } catch {}
-    };
+    }, [token, dataset?.id]);
 
     useEffect(() => {
         fetchVersions();
-    }, [token, dataset?.id]);
+    }, [fetchVersions]);
 
     usePolling(fetchJobs, {
         intervalMs: 3000,

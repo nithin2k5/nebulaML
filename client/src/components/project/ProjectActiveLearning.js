@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +33,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
     // role is treated the same way the sidebar treats it — shown, not hidden.
     const canConfigureRetrain = !dataset.your_role || roleAtLeast(dataset.your_role, "admin");
 
-    const fetchRetrainConfig = async () => {
+    const fetchRetrainConfig = useCallback(async () => {
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.AUTO_RETRAIN_CONFIG_GET(dataset.id), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -46,7 +46,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
         } catch (e) {
             console.error(e);
         }
-    };
+    }, [token, dataset.id]);
 
     const saveRetrainConfig = async (enabled, threshold) => {
         const value = Math.round(Number(threshold));
@@ -84,7 +84,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
         }
     };
 
-    const fetchCompletedJobs = async () => {
+    const fetchCompletedJobs = useCallback(async () => {
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.JOBS, {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -100,9 +100,9 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
         } catch (e) {
             console.error(e);
         }
-    };
+    }, [token, dataset.id]);
 
-    const fetchUncertain = async () => {
+    const fetchUncertain = useCallback(async () => {
         try {
             const res = await fetch(API_ENDPOINTS.ACTIVE_LEARNING.UNCERTAIN(dataset.id), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -114,13 +114,13 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
         } catch (e) {
             console.error(e);
         }
-    };
+    }, [token, dataset.id]);
 
     useEffect(() => {
         fetchCompletedJobs();
         fetchUncertain();
         fetchRetrainConfig();
-    }, [dataset.id]);
+    }, [fetchCompletedJobs, fetchUncertain, fetchRetrainConfig]);
 
     const handleCollect = async () => {
         if (!jobId) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/context/AuthContext";
 import {
     Dialog,
@@ -33,13 +33,8 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
     const [confidence, setConfidence] = useState(0.25);
     const [target, setTarget] = useState("all"); // 'all' or 'unlabeled' (though currently backend supports 'all' or 'ids')
 
-    useEffect(() => {
-        if (isOpen) {
-            fetchModels();
-        }
-    }, [isOpen]);
 
-    const fetchModels = async () => {
+    const fetchModels = useCallback(async () => {
         try {
             const res = await fetch(API_ENDPOINTS.MODELS.LIST, {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -51,7 +46,13 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
         } catch (error) {
             console.error("Failed to fetch models:", error);
         }
-    };
+    }, [token]);
+
+    useEffect(() => {
+        if (isOpen) {
+            fetchModels();
+        }
+    }, [isOpen, fetchModels]);
 
     const handleAutoLabel = async () => {
         setLoading(true);

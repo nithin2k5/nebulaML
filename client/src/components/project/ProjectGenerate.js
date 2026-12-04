@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -37,11 +37,8 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
     const [splitRatios, setSplitRatios] = useState({ train: 70, val: 20, test: 10 });
     const [isSplitting, setIsSplitting] = useState(false);
 
-    useEffect(() => {
-        if (dataset?.id) fetchQualityCheck();
-    }, [dataset?.id]);
 
-    const fetchQualityCheck = async () => {
+    const fetchQualityCheck = useCallback(async () => {
         setQualityLoading(true);
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.PREFLIGHT(dataset.id), {
@@ -50,7 +47,11 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
             if (res.ok) setQualityCheck(await res.json());
         } catch(e) { /* non-critical */ }
         finally { setQualityLoading(false); }
-    };
+    }, [token, dataset?.id]);
+
+    useEffect(() => {
+        if (dataset?.id) fetchQualityCheck();
+    }, [dataset?.id, fetchQualityCheck]);
 
     useEffect(() => {
         if (!dataset?.id || !token) return;

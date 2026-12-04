@@ -40,7 +40,9 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
         setIsDragging(false);
     }, []);
 
-    const handleDrop = useCallback(async (e, isImport = false) => {
+    // Not memoised: it goes straight onto a div, and as a useCallback it kept
+    // the token and project from when it was first created.
+    const handleDrop = async (e, isImport = false) => {
         e.preventDefault();
         setIsDragging(false);
         const files = Array.from(e.dataTransfer.files);
@@ -48,7 +50,7 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
             if (isImport) await handleImportZip(files[0]);
             else await handleFiles(files);
         }
-    }, [frameInterval, importFormat]);
+    };
 
     const handleFiles = async (files) => {
         const videos = files.filter(isVideoFile);

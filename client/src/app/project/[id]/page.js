@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -56,28 +56,15 @@ export default function ProjectPage() {
     };
 
     // Update tab if URL changes (external navigation)
+    // Setting the same tab again is a no-op, so this needs no comparison with
+    // the current one (which also made it read a stale activeTab).
     useEffect(() => {
         const tab = searchParams.get('tab');
-        if (tab && tab !== activeTab) {
-            setActiveTab(tab);
-        }
+        if (tab) setActiveTab(tab);
     }, [searchParams]);
 
-    useEffect(() => {
-        if (params?.id && !authLoading) {
-            if (token) {
-                fetchDataset(params.id);
-                fetchStats(params.id);
-                fetchTrainingJobs(params.id);
-                fetchMonitoringStats(params.id);
-                fetchVersionCount(params.id);
-            } else {
-                setLoading(false);
-            }
-        }
-    }, [params?.id, token, authLoading]);
 
-    const fetchDataset = async (id) => {
+    const fetchDataset = useCallback(async (id) => {
         try {
             const res = await fetch(API_ENDPOINTS.DATASETS.GET(id), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -91,18 +78,18 @@ export default function ProjectPage() {
         } finally {
             setLoading(false);
         }
-    };
+    }, [token]);
 
-    const fetchStats = async (id) => {
+    const fetchStats = useCallback(async (id) => {
         try {
             const res = await fetch(API_ENDPOINTS.DATASETS.STATS(id), {
                 headers: { "Authorization": `Bearer ${token}` }
             });
             if (res.ok) setStats(await res.json());
         } catch (e) { console.error(e); }
-    };
+    }, [token]);
 
-    const fetchTrainingJobs = async (datasetId) => {
+    const fetchTrainingJobs = useCallback(async (datasetId) => {
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.JOBS, {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -124,11 +111,11 @@ export default function ProjectPage() {
                 prevRunningCountRef.current = running.length;
             }
         } catch (e) { console.error(e); }
-    };
+    }, [token]);
 
     // Whether a frozen version exists is what separates "you can train" from
     // "training would fail", so the gate model needs it on this page.
-    const fetchVersionCount = async (datasetId) => {
+    const fetchVersionCount = useCallback(async (datasetId) => {
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.VERSIONS_LIST(datasetId), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -138,9 +125,9 @@ export default function ProjectPage() {
                 setVersionCount((data.versions || []).length);
             }
         } catch (e) { /* non-critical */ }
-    };
+    }, [token]);
 
-    const fetchMonitoringStats = async (datasetId) => {
+    const fetchMonitoringStats = useCallback(async (datasetId) => {
         try {
             const res = await fetch(API_ENDPOINTS.MONITORING.STATS(datasetId), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -150,7 +137,21 @@ export default function ProjectPage() {
                 setMonitoringTotal(data.total_inferences || 0);
             }
         } catch (e) { /* non-critical */ }
-    };
+    }, [token]);
+
+    useEffect(() => {
+        if (params?.id && !authLoading) {
+            if (token) {
+                fetchDataset(params.id);
+                fetchStats(params.id);
+                fetchTrainingJobs(params.id);
+                fetchMonitoringStats(params.id);
+                fetchVersionCount(params.id);
+            } else {
+                setLoading(false);
+            }
+        }
+    }, [params?.id, token, authLoading, fetchDataset, fetchStats, fetchTrainingJobs, fetchMonitoringStats, fetchVersionCount]);
 
     // Keep the pipeline bar live while something is actually running. This used
     // to poll every 8s unconditionally, on every tab and behind a hidden

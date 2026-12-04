@@ -75,7 +75,6 @@ export default function ProjectTest({ dataset }) {
     };
   }, []);
 
-  useEffect(() => { fetchModels(); }, []);
 
   // ── close model dropdown on outside click ──
   useEffect(() => {
@@ -88,7 +87,7 @@ export default function ProjectTest({ dataset }) {
   }, [modelOpen]);
 
   // ── fetch models ──
-  const fetchModels = async () => {
+  const fetchModels = useCallback(async () => {
     try {
       const [modelsRes, jobsRes] = await Promise.all([
         fetch(API_ENDPOINTS.MODELS.LIST, { headers: { Authorization: `Bearer ${token}` } }),
@@ -125,7 +124,9 @@ export default function ProjectTest({ dataset }) {
       console.error(error);
       toast.error("Failed to load models");
     }
-  };
+  }, [token, dataset.id]);
+
+  useEffect(() => { fetchModels(); }, [fetchModels]);
 
   // ── file handling ──
   const processFiles = useCallback(async (files) => {
