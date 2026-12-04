@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "🚀 Starting YOLO Generator Platform..."
+echo "🚀 Starting NebulaML..."
 
 BACKEND_PID=""
 FRONTEND_PID=""
@@ -86,7 +86,7 @@ else
 fi
 
 echo ""
-echo "🎉 YOLO Generator is ready!"
+echo "🎉 NebulaML is ready!"
 echo "📱 Frontend: http://localhost:3000"
 echo "🔧 Backend API: http://localhost:8000"
 echo "📚 API Docs: http://localhost:8000/docs"
