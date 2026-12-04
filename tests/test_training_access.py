@@ -82,6 +82,34 @@ def test_every_start_path_enforces_the_queue_cap(endpoint):
     assert "_assert_capacity()" in source
 
 
+# ── Dataset-scoped helpers ───────────────────────────────────────────────────
+
+@pytest.mark.parametrize(
+    "endpoint,minimum",
+    [
+        # Preflight writes splits and the result versioning is gated on.
+        ("preflight_check", "admin"),
+        ("set_auto_retrain_config", "admin"),
+        ("get_auto_retrain_config", "viewer"),
+        # Returns a real image from the dataset.
+        ("preview_augmentation", "viewer"),
+    ],
+)
+def test_dataset_scoped_endpoints_check_the_role(endpoint, minimum):
+    source = inspect.getsource(getattr(training, endpoint))
+    assert f'_require_dataset_role(' in source and f'"{minimum}"' in source, (
+        f"{endpoint} touches a dataset without a {minimum} role check"
+    )
+
+
+def test_dataset_role_helper_refuses_an_unknown_dataset(monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.setattr(training.DatasetService, "get_dataset", staticmethod(lambda _id: None))
+    with pytest.raises(HTTPException) as exc:
+        training._require_dataset_role("nope", ALICE, "viewer")
+    assert exc.value.status_code == 404
+
+
 # ── Per-job endpoints ────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(

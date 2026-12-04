@@ -170,6 +170,16 @@ def _get_owned_job(job_id: str, current_user: dict) -> Dict[str, Any]:
         raise HTTPException(status_code=403, detail="Not authorized to access this job")
     return job
 
+def _require_dataset_role(dataset_id: str, current_user: dict, minimum: str) -> dict:
+    """404 for an unknown dataset, 403 below *minimum* role. Returns the dataset."""
+    from app.core.access import require_role
+    dataset = DatasetService.get_dataset(dataset_id)
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    require_role(dataset_id, current_user["id"], dataset["user_id"], minimum)
+    return dataset
+
+
 ALLOWED_MODELS = get_allowed_model_keys()
 
 ALLOWED_OPTIMIZERS = {"auto", "SGD", "Adam", "AdamW", "NAdam", "RAdam", "RMSProp"}
@@ -889,7 +899,12 @@ async def get_training_metrics(job_id: str, current_user: dict = Depends(get_cur
 async def preflight_check(dataset_id: str, current_user: dict = Depends(get_current_user)):
     """
     Run pre-flight validation before training using the new pipeline stages.
+
+    Admin only: this is not a read. It assigns splits to every unsplit image
+    and records the result that version generation is gated on, and it had no
+    role check at all — any signed-in user could do both to any dataset.
     """
+    _require_dataset_role(dataset_id, current_user, "admin")
     try:
         from app.services.preflight import PreflightPipeline
         return PreflightPipeline.run_all(dataset_id)
@@ -947,7 +962,11 @@ async def get_model_registry(current_user: dict = Depends(get_current_user)):
 async def set_auto_retrain_config(config: AutoRetrainConfig, current_user: dict = Depends(get_current_user)):
     """
     Configure auto-retrain triggers for a dataset. Persisted to MySQL.
+
+    Admin only, the same as starting a run by hand: enabling this is what lets
+    an annotator's saves start training.
     """
+    _require_dataset_role(config.dataset_id, current_user, "admin")
     AutoRetrainConfigService.upsert_config(
         dataset_id=config.dataset_id,
         enabled=config.enabled,
@@ -962,6 +981,7 @@ async def get_auto_retrain_config(dataset_id: str, current_user: dict = Depends(
     """
     Get auto-retrain configuration for a dataset.
     """
+    _require_dataset_role(dataset_id, current_user, "viewer")
     config = AutoRetrainConfigService.get_config(dataset_id)
     return {"success": True, "config": config}
 
@@ -1252,9 +1272,10 @@ async def preview_augmentation(request: PreviewAugmentationRequest, current_user
     import random
     import numpy as np
 
-    dataset = DatasetService.get_dataset(request.dataset_id)
-    if not dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found")
+    # Returns a real image from the dataset, so it needs the same read access
+    # as the images themselves; without it any user could page through any
+    # project's images one random pick at a time.
+    _require_dataset_role(request.dataset_id, current_user, "viewer")
 
     images = DatasetService.get_dataset_images(request.dataset_id)
     if not images:
