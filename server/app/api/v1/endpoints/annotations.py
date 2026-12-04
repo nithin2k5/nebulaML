@@ -1519,17 +1519,52 @@ async def update_image_split(
     })
 
 
-async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_images: list, model_path: str, confidence: float):
+def _resolve_auto_label_model(model_name: str, job_id: Optional[str], current_user: dict) -> tuple:
+    """Turn the caller's model choice into (weights path, backend).
+
+    Two kinds of choice are valid. A trained run — the modal sends its
+    directory name, `job_<id>`, from the models list — resolves through the
+    same access rule as every other job endpoint, and runs on that run's own
+    backend. A stock checkpoint must be one the model registry knows.
+
+    This used to pass model_name straight to the loader, so a run name was
+    treated as a file path and failed, and any other string was loaded as a
+    path on the server — a .pt file is a pickle. A job_id whose weights were
+    missing silently fell back to COCO yolov8n.
+    """
+    from app.api.v1.endpoints.training import _get_owned_job
+    from app.services.model_registry import get_allowed_model_keys, get_backend
+
+    run_id = job_id or (model_name[len("job_"):] if model_name.startswith("job_") else None)
+    if run_id:
+        job = _get_owned_job(run_id, current_user)
+        weights = _RUNS_BASE / f"job_{run_id}" / "weights" / "best.pt"
+        if not weights.exists():
+            raise HTTPException(status_code=404, detail="That training run has no weights to label with")
+        base = (job.get("config") or {}).get("model_name", "")
+        return str(weights), job.get("model_type") or get_backend(base)
+
+    if model_name not in get_allowed_model_keys():
+        raise HTTPException(status_code=400, detail=f"Unknown model '{model_name}'")
+    return model_name, get_backend(model_name)
+
+
+async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_images: list,
+                           model_path: str, model_type: str, confidence: float):
     try:
+        import asyncio
         from datetime import datetime
 
-        from app.routes.inference import YOLOInference
         from PIL import Image
+
+        from app.services.trainer_factory import create_inference
 
         auto_label_jobs[job_id]["status"] = "running"
         auto_label_jobs[job_id]["progress"] = 0
 
-        local_model = YOLOInference(model_path)
+        # This imported app.routes.inference, a module that no longer exists,
+        # so every auto-label job failed on its first line.
+        local_model = await asyncio.to_thread(create_inference, model_path, model_type)
 
         count = 0
         total_steps = len(target_images)
@@ -1549,7 +1584,11 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
                 auto_label_jobs[job_id]["progress"] = int((current_step / total_steps) * 100)
                 continue
 
-            detections = local_model.predict(str(image_path), conf_threshold=confidence)
+            # Off the event loop: a model forward pass per image used to stall
+            # every other request for as long as the job ran.
+            detections = await asyncio.to_thread(
+                local_model.predict, str(image_path), conf_threshold=confidence
+            )
 
             boxes = []
             width = 0
@@ -1654,11 +1693,7 @@ async def auto_label_images(
 
     dataset = db_dataset
 
-    model_path = model_name
-    if job_id:
-        weights_path = _RUNS_BASE / f"job_{job_id}" / "weights" / "best.pt"
-        if weights_path.exists():
-            model_path = str(weights_path)
+    model_path, model_type = _resolve_auto_label_model(model_name, job_id, current_user)
 
     target_images = []
 
@@ -1681,7 +1716,7 @@ async def auto_label_images(
 
     background_tasks.add_task(
         _auto_label_task,
-        task_job_id, dataset_id, dataset, target_images, model_path, confidence
+        task_job_id, dataset_id, dataset, target_images, model_path, model_type, confidence
     )
 
     return {
