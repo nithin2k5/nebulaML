@@ -5,6 +5,7 @@ export const API_ENDPOINTS = {
         LIST: `${API_BASE_URL}/api/annotations/datasets/list`,
         SUMMARY: `${API_BASE_URL}/api/annotations/datasets/summary`,
         CREATE: `${API_BASE_URL}/api/annotations/datasets/create`,
+        SAMPLE: `${API_BASE_URL}/api/annotations/datasets/sample`,
         GET: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}`,
         GET_UNANNOTATED_IMAGES: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}/unannotated-images`,
         DELETE: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}`,

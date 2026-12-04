@@ -152,6 +152,11 @@ Sign-in is passwordless: enter your email and the server sends a one-time code.
 Work happens inside a **project** (`/project/<id>`), whose tabs follow the
 pipeline left to right. Each is also reachable directly via `?tab=<name>`.
 
+New to it? **Try the sample project** on the Projects page. It creates a
+project of generated pictures of circles, squares and triangles, mostly
+labelled already, so you can create a version, train and test within
+minutes. Nothing is downloaded.
+
 1. **Upload** — drag in images, import a ZIP, or extract frames from a video
 2. **Images** — browse, filter and delete what you uploaded
 3. **Annotate** — draw boxes by hand, or auto-label from an existing model and

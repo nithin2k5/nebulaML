@@ -17,7 +17,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Plus, Image, Box, Trash2, Download, Cpu,
   Database, ChevronRight, Upload, Folder, Check,
-  FolderKanban
+  FolderKanban, Sparkles
 } from "lucide-react";
 import { showError } from "@/lib/errors";
 
@@ -72,6 +72,26 @@ export default function DatasetsTab() {
   useEffect(() => {
     if (token) fetchDatasets();
   }, [token, fetchDatasets]);
+
+  // A generated practice project (pre-labelled shapes), opened straight away.
+  const [creatingSample, setCreatingSample] = useState(false);
+  const createSample = async () => {
+    setCreatingSample(true);
+    try {
+      const res = await fetch(API_ENDPOINTS.DATASETS.SAMPLE, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showError(data, "Could not create the sample project");
+      toast.success("Sample project ready", { description: "Next: open Create Version, then Train." });
+      router.push(`/project/${data.dataset_id}`);
+    } catch (e) {
+      showError(e, "Could not create the sample project");
+    } finally {
+      setCreatingSample(false);
+    }
+  };
 
   const handleCreateDataset = async () => {
     if (!newDataset.name.trim()) {
@@ -220,13 +240,19 @@ export default function DatasetsTab() {
     <div className="space-y-8 animate-fade-in text-white font-sans">
       <div className="flex items-center justify-between border-b border-white/20 pb-6">
         <div>
-          <h2 className="text-xl font-bold tracking-widest uppercase text-white">PROJECTS_DB</h2>
-          <p className="text-xs font-mono text-gray-500 uppercase mt-1">Manage and annotate object detection schemas.</p>
+          <h2 className="text-xl font-bold tracking-widest uppercase text-white">Projects</h2>
+          <p className="text-xs font-mono text-gray-500 uppercase mt-1">Each project holds your images, labels and trained models.</p>
         </div>
+        <div className="flex items-center gap-2">
+        {datasets.length > 0 && (
+          <Button variant="outline" onClick={createSample} disabled={creatingSample} className="border-white/20">
+            <Sparkles className="mr-2 w-4 h-4" /> {creatingSample ? "Creating…" : "Sample project"}
+          </Button>
+        )}
         <Dialog open={showCreate} onOpenChange={setShowCreate}>
           <DialogTrigger asChild>
             <Button>
-              <Plus className="mr-2 w-4 h-4" /> [ ALLOCATE_PROJECT ]
+              <Plus className="mr-2 w-4 h-4" /> New project
             </Button>
           </DialogTrigger>
           <DialogContent>
@@ -266,6 +292,7 @@ export default function DatasetsTab() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       {loading ? (
@@ -280,32 +307,38 @@ export default function DatasetsTab() {
             <div className="w-16 h-16 border border-violet-500/30 bg-violet-500/10 flex items-center justify-center mb-6 text-violet-400">
               <Folder className="w-8 h-8" />
             </div>
-            <h3 className="text-lg font-bold mb-3 uppercase tracking-widest text-white">DB_EMPTY // NO_PROJECTS_FOUND</h3>
-            <p className="text-xs font-mono text-gray-500 mb-8 max-w-md mx-auto uppercase">
-              No datasets allocated. Initialize a new project schema to commence ML pipeline.
+            <h3 className="text-lg font-bold mb-3 uppercase tracking-widest text-white">No projects yet</h3>
+            <p className="text-sm text-gray-400 mb-8 max-w-md mx-auto">
+              New here? Start with the sample project: it comes with labelled pictures, so you can create a
+              version, train a model and test it in a few minutes. Or make your own project.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-left max-w-xl mx-auto mb-10 w-full">
               <div className="p-4 bg-black border border-white/20">
                 <div className="text-xs font-mono font-bold text-violet-400 mb-2">SEQ_01</div>
-                <h4 className="font-bold text-xs uppercase mb-1">ALLOCATE</h4>
-                <p className="text-[10px] font-mono text-gray-500 uppercase">Define classes & metadata</p>
+                <h4 className="font-bold text-xs uppercase mb-1">Create</h4>
+                <p className="text-[10px] font-mono text-gray-500 uppercase">Name it and list what to detect</p>
               </div>
               <div className="p-4 bg-black border border-white/20 opacity-70">
                 <div className="text-xs font-mono font-bold text-emerald-400 mb-2">SEQ_02</div>
-                <h4 className="font-bold text-xs uppercase mb-1">INGEST</h4>
-                <p className="text-[10px] font-mono text-gray-500 uppercase">Upload imagery & labels</p>
+                <h4 className="font-bold text-xs uppercase mb-1">Label</h4>
+                <p className="text-[10px] font-mono text-gray-500 uppercase">Upload images and draw boxes</p>
               </div>
               <div className="p-4 bg-black border border-white/20 opacity-70">
                 <div className="text-xs font-mono font-bold text-amber-400 mb-2">SEQ_03</div>
-                <h4 className="font-bold text-xs uppercase mb-1">TRAIN</h4>
-                <p className="text-[10px] font-mono text-gray-500 uppercase">Execute YOLO training</p>
+                <h4 className="font-bold text-xs uppercase mb-1">Train</h4>
+                <p className="text-[10px] font-mono text-gray-500 uppercase">Teach a model, then test it</p>
               </div>
             </div>
 
-            <Button onClick={() => setShowCreate(true)}>
-              <Plus className="mr-2 w-4 h-4" /> [ INIT_FIRST_PROJECT ]
-            </Button>
+            <div className="flex flex-wrap justify-center gap-3">
+              <Button onClick={createSample} disabled={creatingSample} className="bg-violet-600 hover:bg-violet-500">
+                <Sparkles className="mr-2 w-4 h-4" /> {creatingSample ? "Creating sample…" : "Try the sample project"}
+              </Button>
+              <Button variant="outline" onClick={() => setShowCreate(true)} className="border-white/20">
+                <Plus className="mr-2 w-4 h-4" /> Create my own project
+              </Button>
+            </div>
           </CardContent>
         </Card>
       ) : (
