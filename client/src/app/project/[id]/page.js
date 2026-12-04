@@ -32,6 +32,7 @@ import ProjectClasses from "@/components/project/ProjectClasses";
 import ProjectWebhooks from "@/components/project/ProjectWebhooks";
 import ProjectTeam from "@/components/project/ProjectTeam";
 import { showError } from "@/lib/errors";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 export default function ProjectPage() {
     const params = useParams();
@@ -183,8 +184,19 @@ export default function ProjectPage() {
         return () => clearTimeout(timer);
     }, [loading]);
 
-    if (loading) return <div className="p-8">Loading project...</div>;
-    if (!dataset) return <div className="p-8">Project not found</div>;
+    if (loading) return <div className="p-6"><PanelSkeleton /></div>;
+    if (!dataset) {
+        return (
+            <div className="p-12 flex flex-col items-center justify-center text-center gap-3">
+                <h2 className="text-lg font-semibold">Project not found</h2>
+                <p className="text-sm text-muted-foreground max-w-sm">
+                    It may have been deleted, or you may not have access to it. Ask the project owner to invite
+                    you, or go back to your projects.
+                </p>
+                <Button onClick={() => router.push("/dashboard")}>Back to my projects</Button>
+            </div>
+        );
+    }
 
     // Derived training job counts for pipeline
     const completedJobs = trainingJobs.filter(j => j.status === 'completed' || j.status === 'success');

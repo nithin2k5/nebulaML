@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { showError } from "@/lib/errors";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 const EVENT_LABELS = {
     "training.completed": "Training finished",
@@ -172,7 +173,7 @@ export default function ProjectWebhooks({ dataset }) {
     };
 
     if (loading) {
-        return <div className="text-sm text-muted-foreground">Loading webhooks…</div>;
+        return <PanelSkeleton />;
     }
 
     return (

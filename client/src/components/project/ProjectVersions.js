@@ -15,6 +15,7 @@ import { formatMetricValue } from "@/lib/utils";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { showError } from "@/lib/errors";
 import { MetricHint, ModelVerdict } from "@/components/ModelVerdict";
+import { Skeleton } from "@/components/ui/skeleton";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -346,6 +347,7 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
 export default function ProjectVersions({ dataset, onDeploy }) {
     const confirm = useConfirm();
     const [jobs, setJobs] = useState([]);
+    const [jobsLoaded, setJobsLoaded] = useState(false);
     const [versions, setVersions] = useState([]);
     const [selectedJob, setSelectedJob] = useState(null);
     const { token } = useAuth();
@@ -372,6 +374,8 @@ export default function ProjectVersions({ dataset, onDeploy }) {
             }
         } catch (e) {
             showError(e, "Error loading jobs");
+        } finally {
+            setJobsLoaded(true);
         }
     };
 
@@ -490,7 +494,13 @@ export default function ProjectVersions({ dataset, onDeploy }) {
                     <CardDescription>All training runs for this dataset — click a card to view full details</CardDescription>
                 </CardHeader>
                 <CardContent>
-                    {sortedJobs.length === 0 ? (
+                    {!jobsLoaded ? (
+                        <div className="space-y-3" role="status" aria-label="Loading training runs">
+                            <Skeleton className="h-20" />
+                            <Skeleton className="h-20" />
+                            <Skeleton className="h-20" />
+                        </div>
+                    ) : sortedJobs.length === 0 ? (
                         <div className="text-center py-14 text-muted-foreground bg-muted/20 rounded-none border border-dashed">
                             <Cpu className="mx-auto h-12 w-12 mb-4 opacity-40" />
                             <h3 className="text-base font-medium text-foreground mb-1">No Versions Yet</h3>

@@ -14,6 +14,7 @@ import {
 import { showError } from "@/lib/errors";
 import ReadTextPanel from "@/components/project/ReadTextPanel";
 import ReadingReviewList from "@/components/project/ReadingReviewList";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -43,6 +44,7 @@ function StatPill({ label, value, color = "indigo" }) {
 export default function ProjectTest({ dataset }) {
   const { token } = useAuth();
   const [models, setModels]               = useState([]);
+  const [modelsLoaded, setModelsLoaded]   = useState(false);
   const [projectJobs, setProjectJobs]     = useState([]);
   // "detect" runs object models on images; "read" reads text (heat numbers)
   // with an OCR run. The switch only appears once the project has one.
@@ -123,6 +125,8 @@ export default function ProjectTest({ dataset }) {
     } catch (error) {
       console.error(error);
       toast.error("Failed to load models");
+    } finally {
+      setModelsLoaded(true);
     }
   }, [token, dataset.id]);
 
@@ -401,6 +405,9 @@ export default function ProjectTest({ dataset }) {
     : 0;
 
   const modelInfo = models.find(m => m.name === selectedModel);
+
+  // Until the first load answers, "No Models Available" would be a false alarm.
+  if (!modelsLoaded) return <PanelSkeleton />;
 
   // ── no models state ──
   if (models.length === 0) {

@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { showError } from "@/lib/errors";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -218,7 +219,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
     const effectiveSources = mergeSources.filter((i) => i !== Number(mergeTarget));
 
     if (loading) {
-        return <div className="text-sm text-muted-foreground">Loading classes…</div>;
+        return <PanelSkeleton />;
     }
 
     return (

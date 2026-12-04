@@ -8,6 +8,7 @@ import { Activity, TrendingUp, TrendingDown, AlertTriangle, BarChart3, Clock, Tr
 import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 export default function ProjectMonitoring({ dataset }) {
     const { token } = useAuth();
@@ -41,7 +42,7 @@ export default function ProjectMonitoring({ dataset }) {
         Promise.all([fetchStats(), fetchDrift()]).finally(() => setLoading(false));
     }, [fetchStats, fetchDrift]);
 
-    if (loading) return <div className="p-8 text-center text-muted-foreground">Loading monitoring data...</div>;
+    if (loading) return <PanelSkeleton />;
 
     const hasData = stats && stats.total_inferences > 0;
 

@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { showError } from "@/lib/errors";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 export default function ProjectDeploy({ dataset }) {
     const confirm = useConfirm();
@@ -23,6 +24,7 @@ export default function ProjectDeploy({ dataset }) {
     const [previewUrl, setPreviewUrl] = useState(null);
     const [confidence, setConfidence] = useState(0.25);
     const [isLoading, setIsLoading] = useState(false);
+    const [jobsLoaded, setJobsLoaded] = useState(false);
     const [results, setResults] = useState(null);
     const [apiKeys, setApiKeys] = useState([]);
     const [generatingKey, setGeneratingKey] = useState(false);
@@ -74,6 +76,8 @@ export default function ProjectDeploy({ dataset }) {
             }
         } catch (e) {
             showError(e, "Error loading models");
+        } finally {
+            setJobsLoaded(true);
         }
     }, [dataset?.id, dataset?.license_policy, token]);
 
@@ -314,6 +318,8 @@ export default function ProjectDeploy({ dataset }) {
             setIsLoading(false);
         }
     };
+
+    if (!jobsLoaded) return <PanelSkeleton />;
 
     if (jobs.length === 0) {
         return (

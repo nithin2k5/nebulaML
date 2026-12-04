@@ -18,6 +18,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { roleAtLeast } from "@/lib/pipeline";
 import { showError } from "@/lib/errors";
+import { Skeleton } from "@/components/ui/skeleton";
 
 // An OCR version also holds box labels, so both its stages train on it: the
 // detector that finds the text and the recognizer that reads it.
@@ -39,6 +40,7 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
     const confirm = useConfirm();
     const { token } = useAuth();
     const [versions, setVersions] = useState([]);
+    const [versionsLoaded, setVersionsLoaded] = useState(false);
     const [selectedVersionIds, setSelectedVersionIds] = useState([]);
     const [activePreset, setActivePreset] = useState("balanced");
     const [config, setConfig] = useState({
@@ -135,6 +137,7 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                     if (data.versions?.length > 0) setSelectedVersionIds([data.versions[0].id.toString()]);
                 }
             } catch(e) { console.error("Failed to fetch versions:", e); }
+            finally { setVersionsLoaded(true); }
         };
         fetchVersions();
     }, [dataset.id, token, versionRefreshKey]);
@@ -550,7 +553,9 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                                         </span>
                                     </div>
                                 )}
-                                {versions.length === 0 ? (
+                                {!versionsLoaded ? (
+                                    <Skeleton className="h-10" />
+                                ) : versions.length === 0 ? (
                                     <div className="flex items-center text-amber-500 text-sm mt-2">
                                         <AlertCircle className="w-4 h-4 mr-2" />
                                         No dataset versions yet. Create one on the Create Version tab first: it freezes your labelled images so training always runs on a fixed snapshot.

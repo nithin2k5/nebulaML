@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { showError } from "@/lib/errors";
 import { MetricHint, ModelVerdict } from "@/components/ModelVerdict";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 // The five failure kinds the server reports, with the reading each one implies.
 // Keeping the explanation next to the label is the difference between a
@@ -74,6 +75,7 @@ export default function ProjectEvaluate({ dataset }) {
     const [runningId, setRunningId] = useState(null);
     const [progress, setProgress] = useState(null);
     const [loading, setLoading] = useState(false);
+    const [jobsLoaded, setJobsLoaded] = useState(false);
 
     // Error browser
     const [kind, setKind] = useState("");
@@ -107,6 +109,8 @@ export default function ProjectEvaluate({ dataset }) {
             setSelectedJob((current) => current || completed[0]?.id || "");
         } catch {
             // The run picker is empty rather than broken; the panel below says so.
+        } finally {
+            setJobsLoaded(true);
         }
     }, [token, authHeaders, dataset?.id]);
 
@@ -279,6 +283,7 @@ export default function ProjectEvaluate({ dataset }) {
     };
 
     // --- render -----------------------------------------------------------
+    if (!jobsLoaded) return <PanelSkeleton />;
     if (jobs.length === 0) {
         return (
             <div className="flex flex-col items-center justify-center p-12 text-center border rounded-none bg-card text-card-foreground">

@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { showError } from "@/lib/errors";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 function formatDistanceToNow(isoOrDate) {
     const diffSec = (new Date(isoOrDate).getTime() - Date.now()) / 1000;
@@ -155,7 +156,7 @@ export default function ProjectTeam({ dataset }) {
         }
     };
 
-    if (loading) return <div className="p-8">Loading team data...</div>;
+    if (loading) return <PanelSkeleton />;
 
     return (
         <div className="h-full grid grid-cols-1 lg:grid-cols-3 gap-6">
