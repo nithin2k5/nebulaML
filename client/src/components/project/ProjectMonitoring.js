@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +8,7 @@ import { Activity, TrendingUp, TrendingDown, AlertTriangle, BarChart3, Clock, Tr
 import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 export default function ProjectMonitoring({ dataset }) {
     const { token } = useAuth();
@@ -15,7 +16,7 @@ export default function ProjectMonitoring({ dataset }) {
     const [drift, setDrift] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    const fetchStats = async () => {
+    const fetchStats = useCallback(async () => {
         try {
             const res = await fetch(API_ENDPOINTS.MONITORING.STATS(dataset.id), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -24,9 +25,9 @@ export default function ProjectMonitoring({ dataset }) {
         } catch (e) {
             console.error(e);
         }
-    };
+    }, [token, dataset.id]);
 
-    const fetchDrift = async () => {
+    const fetchDrift = useCallback(async () => {
         try {
             const res = await fetch(API_ENDPOINTS.MONITORING.DRIFT(dataset.id), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -35,13 +36,13 @@ export default function ProjectMonitoring({ dataset }) {
         } catch (e) {
             console.error(e);
         }
-    };
+    }, [token, dataset.id]);
 
     useEffect(() => {
         Promise.all([fetchStats(), fetchDrift()]).finally(() => setLoading(false));
-    }, [dataset.id]);
+    }, [fetchStats, fetchDrift]);
 
-    if (loading) return <div className="p-8 text-center text-muted-foreground">Loading monitoring data...</div>;
+    if (loading) return <PanelSkeleton />;
 
     const hasData = stats && stats.total_inferences > 0;
 

@@ -11,6 +11,10 @@ import {
   Loader2, RefreshCw, Image as ImageIcon, Cpu, ChevronDown, Target,
   Zap, BarChart2, Eye, Trash2, FlaskConical, SlidersHorizontal, ArrowLeft
 } from "lucide-react";
+import { showError } from "@/lib/errors";
+import ReadTextPanel from "@/components/project/ReadTextPanel";
+import ReadingReviewList from "@/components/project/ReadingReviewList";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -40,6 +44,16 @@ function StatPill({ label, value, color = "indigo" }) {
 export default function ProjectTest({ dataset }) {
   const { token } = useAuth();
   const [models, setModels]               = useState([]);
+  const [modelsLoaded, setModelsLoaded]   = useState(false);
+  const [loadError, setLoadError]         = useState(false);
+  const [projectJobs, setProjectJobs]     = useState([]);
+  // "detect" runs object models on images; "read" reads text (heat numbers)
+  // with an OCR run. The switch only appears once the project has one.
+  const [mode, setMode]                   = useState("detect");
+  // Inside "read": reading new captures, or the operator's check list.
+  const [readView, setReadView]           = useState("read");
+  const [toCheck, setToCheck]             = useState(null);
+  const [reviewRefresh, setReviewRefresh] = useState(0);
   const [selectedModel, setSelectedModel] = useState(null);
   const [modelOpen, setModelOpen]         = useState(false);
   const [testImages, setTestImages]       = useState([]);
@@ -64,7 +78,6 @@ export default function ProjectTest({ dataset }) {
     };
   }, []);
 
-  useEffect(() => { fetchModels(); }, []);
 
   // ── close model dropdown on outside click ──
   useEffect(() => {
@@ -77,13 +90,17 @@ export default function ProjectTest({ dataset }) {
   }, [modelOpen]);
 
   // ── fetch models ──
-  const fetchModels = async () => {
+  const fetchModels = useCallback(async () => {
+    setLoadError(false);
     try {
       const [modelsRes, jobsRes] = await Promise.all([
         fetch(API_ENDPOINTS.MODELS.LIST, { headers: { Authorization: `Bearer ${token}` } }),
         fetch(API_ENDPOINTS.TRAINING.JOBS, { headers: { Authorization: `Bearer ${token}` } }),
       ]);
       if (!modelsRes.ok) throw new Error("Failed to fetch models");
+      // The runs say which models belong to this project; without them the
+      // list can't be filtered, so that's a load failure, not "no models".
+      if (!jobsRes.ok) throw new Error("Failed to fetch training runs");
 
       const modelsData = await modelsRes.json();
       const allModels  = modelsData.models || [];
@@ -91,6 +108,7 @@ export default function ProjectTest({ dataset }) {
       let datasetJobIds = new Set();
       if (jobsRes.ok) {
         const jobsData = await jobsRes.json();
+        setProjectJobs(jobsData.jobs || []);
         (jobsData.jobs || []).forEach(j => {
           if (
             j.dataset_id === dataset.id &&
@@ -101,9 +119,10 @@ export default function ProjectTest({ dataset }) {
         });
       }
 
-      const datasetModels = datasetJobIds.size > 0
-        ? allModels.filter(m => datasetJobIds.has(m.name))
-        : allModels;
+      // Only this project's runs. A project with none used to get every
+      // model the user had, from all their projects, instead of the
+      // "train one first" message.
+      const datasetModels = allModels.filter(m => datasetJobIds.has(m.name));
 
       setModels(datasetModels);
       // A run the project's licence policy blocks would only fail at predict.
@@ -111,9 +130,14 @@ export default function ProjectTest({ dataset }) {
       if (usable) setSelectedModel(usable.name);
     } catch (error) {
       console.error(error);
-      toast.error("Failed to load models");
+      setLoadError(true);
+      showError(error, "Couldn't load models");
+    } finally {
+      setModelsLoaded(true);
     }
-  };
+  }, [token, dataset.id]);
+
+  useEffect(() => { fetchModels(); }, [fetchModels]);
 
   // ── file handling ──
   const processFiles = useCallback(async (files) => {
@@ -189,7 +213,7 @@ export default function ProjectTest({ dataset }) {
       toast.success(`${normalised.predictions.length} detection${normalised.predictions.length !== 1 ? "s" : ""} found`);
     } catch (err) {
       console.error(err);
-      toast.error("Inference failed: " + err.message);
+      showError(err, "Inference failed");
       setTestImages(prev => { const u = [...prev]; u[idx] = { ...u[idx], loading: false }; return u; });
     }
   };
@@ -256,7 +280,7 @@ export default function ProjectTest({ dataset }) {
         setBatchProgress(Math.round((done / pending.length) * 100));
       } catch (err) {
         console.error(err);
-        toast.error(err.message);
+        showError(err);
         setTestImages(prev => prev.map(img => chunk.some(c => c.id === img.id) ? { ...img, loading: false } : img));
       }
     }
@@ -389,6 +413,21 @@ export default function ProjectTest({ dataset }) {
 
   const modelInfo = models.find(m => m.name === selectedModel);
 
+  // Until the first load answers, "No Models Available" would be a false alarm.
+  if (!modelsLoaded) return <PanelSkeleton />;
+
+  if (loadError && models.length === 0) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center text-center gap-4 p-12">
+        <h3 className="text-xl font-semibold">Couldn&apos;t load your models</h3>
+        <p className="text-sm text-muted-foreground max-w-sm">
+          The server didn&apos;t answer. Check that it&apos;s running, then try again.
+        </p>
+        <Button variant="outline" onClick={() => { setModelsLoaded(false); fetchModels(); }}>Retry</Button>
+      </div>
+    );
+  }
+
   // ── no models state ──
   if (models.length === 0) {
     return (
@@ -399,7 +438,7 @@ export default function ProjectTest({ dataset }) {
         <div>
           <h3 className="text-xl font-semibold">No Models Available</h3>
           <p className="text-sm text-muted-foreground mt-2 max-w-sm">
-            Train a model on this dataset first, then come back to test it against new images.
+            This project has no trained models yet. Train one, then come back to test it on new images.
           </p>
         </div>
         <Button
@@ -408,6 +447,71 @@ export default function ProjectTest({ dataset }) {
         >
           <Cpu className="w-4 h-4 mr-2" /> Go to Train
         </Button>
+      </div>
+    );
+  }
+
+  const hasOcrRuns = projectJobs.some(j =>
+    j.dataset_id === dataset.id && (j.model_type === "ocr" || (j.config?.model_name || "").startsWith("trocr"))
+  );
+  const modeSwitch = hasOcrRuns && (
+    <div role="radiogroup" aria-label="What to test" className="inline-grid grid-cols-2 border border-white/15 text-sm w-fit">
+      {[["detect", "Detect objects"], ["read", "Read text (OCR)"]].map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          role="radio"
+          aria-checked={mode === value}
+          onClick={() => setMode(value)}
+          className={`px-4 py-1.5 transition-colors ${mode === value ? "bg-violet-500/20 text-violet-200" : "text-gray-400 hover:text-white"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (mode === "read" && hasOcrRuns) {
+    return (
+      <div className="flex flex-col gap-6 h-full">
+        <div>
+          <h2 className="text-xl font-semibold flex items-center gap-2">
+            <FlaskConical className="w-5 h-5 text-violet-400" />
+            Read text
+          </h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Read a heat number from captures of a bloom face, and check it against the expected list
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          {modeSwitch}
+          <div role="tablist" aria-label="Read text views" className="inline-grid grid-cols-2 border border-white/15 text-sm w-fit">
+            {[["read", "Read"], ["check", `To check${toCheck ? ` (${toCheck})` : ""}`]].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={readView === value}
+                onClick={() => setReadView(value)}
+                className={`px-4 py-1.5 transition-colors ${readView === value ? "bg-white/10 text-white" : "text-gray-400 hover:text-white"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* Both stay mounted so switching views keeps the captures and the result. */}
+        <div className={readView === "read" ? "" : "hidden"}>
+          <ReadTextPanel
+            dataset={dataset}
+            token={token}
+            jobs={projectJobs}
+            onReviewCreated={() => setReviewRefresh(k => k + 1)}
+          />
+        </div>
+        <div className={readView === "check" ? "" : "hidden"}>
+          <ReadingReviewList dataset={dataset} token={token} refreshKey={reviewRefresh} onCountChange={setToCheck} />
+        </div>
       </div>
     );
   }
@@ -440,6 +544,8 @@ export default function ProjectTest({ dataset }) {
           )}
         </div>
       </div>
+
+      {modeSwitch}
 
       {/* ── Body: 3-column layout ── */}
       <div className="grid grid-cols-[260px_1fr] gap-5 flex-1 min-h-0">

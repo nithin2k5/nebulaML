@@ -12,6 +12,8 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 export default function ProjectDeploy({ dataset }) {
     const confirm = useConfirm();
@@ -22,6 +24,7 @@ export default function ProjectDeploy({ dataset }) {
     const [previewUrl, setPreviewUrl] = useState(null);
     const [confidence, setConfidence] = useState(0.25);
     const [isLoading, setIsLoading] = useState(false);
+    const [jobsLoaded, setJobsLoaded] = useState(false);
     const [results, setResults] = useState(null);
     const [apiKeys, setApiKeys] = useState([]);
     const [generatingKey, setGeneratingKey] = useState(false);
@@ -72,7 +75,9 @@ export default function ProjectDeploy({ dataset }) {
                 toast.error("Failed to load trained models");
             }
         } catch (e) {
-            toast.error("Error loading models: " + e.message);
+            showError(e, "Error loading models");
+        } finally {
+            setJobsLoaded(true);
         }
     }, [dataset?.id, dataset?.license_policy, token]);
 
@@ -110,7 +115,7 @@ export default function ProjectDeploy({ dataset }) {
                 toast.error("Failed to generate key");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setGeneratingKey(false);
         }
@@ -252,7 +257,7 @@ export default function ProjectDeploy({ dataset }) {
             
             toast.success(`Exported ${format} successfully`);
         } catch (error) {
-            toast.error(error.message);
+            showError(error);
         } finally {
             setExportingFormat(null);
         }
@@ -308,11 +313,13 @@ export default function ProjectDeploy({ dataset }) {
             }).catch(() => {});
         } catch (error) {
             console.error("Inference error:", error);
-            toast.error("Inference failed: " + error.message);
+            showError(error, "Inference failed");
         } finally {
             setIsLoading(false);
         }
     };
+
+    if (!jobsLoaded) return <PanelSkeleton />;
 
     if (jobs.length === 0) {
         return (

@@ -18,6 +18,7 @@ import {
   Download, ZoomIn, ZoomOut, RotateCcw, Maximize, Check, Copy, Clipboard, Sparkles, Cpu,
   MousePointer2, Square, Hexagon, GitCommit, Wand2, Eraser, CopyPlus, Layers, AlertTriangle
 } from "lucide-react";
+import { showError } from "@/lib/errors";
 
 // --- Real-time annotation validation ---
 const BOX_VALIDATION = {
@@ -37,6 +38,12 @@ const THUMB_OVERSCAN = 8;
 
 // A stable signature of what was last persisted for an image. Auto-save
 // compares against this rather than trying to infer intent from saveStatus.
+// Focus (and select) the text field of the index-th box in the sidebar list.
+function focusBoxText(index) {
+  const el = document.querySelector(`[data-box-text="${index}"]`);
+  if (el) { el.focus(); el.select(); }
+}
+
 const annotationSignature = (boxList, status) =>
   JSON.stringify({ status, boxes: boxList });
 
@@ -123,6 +130,18 @@ function AnnotationToolContent() {
   const [currentBox, setCurrentBox] = useState(null);
   const [selectedSplit, setSelectedSplit] = useState(null);
   const [stats, setStats] = useState(null);
+  // Box texts typed or loaded this session, offered as suggestions.
+  const [knownTexts, setKnownTexts] = useState([]);
+  const pendingTextFocusRef = useRef(false);
+  const drawCanvasRef = useRef(null);
+  const rememberBoxTexts = useCallback((texts) => {
+    const fresh = texts.map(t => (t || '').trim()).filter(Boolean);
+    if (!fresh.length) return;
+    setKnownTexts(prev => {
+      const merged = [...new Set([...fresh, ...prev])];
+      return merged.length === prev.length && merged.every((t, i) => t === prev[i]) ? prev : merged.slice(0, 500);
+    });
+  }, []);
   const [zoom, setZoom] = useState(1);
   const [saveStatus, setSaveStatus] = useState(null); // 'saving' | 'saved' | 'error' | null
   const [reviewStatus, setReviewStatus] = useState('annotated'); // 'unlabeled' | 'predicted' | 'annotated' | 'reviewed'
@@ -621,6 +640,7 @@ function AnnotationToolContent() {
       if (response.ok) {
         const data = await response.json();
         const fetchedBoxes = data.boxes || [];
+        rememberBoxTexts(fetchedBoxes.map(b => b.text));
         boxesRef.current = fetchedBoxes;
         setBoxes(fetchedBoxes);
         setReviewStatus(data.status || 'annotated');
@@ -642,10 +662,16 @@ function AnnotationToolContent() {
     } finally {
       if (latestImageIndexRequested.current === index) {
         isImageLoadingRef.current = false;
+        // Arrived here by pressing Enter on the last text field of the
+        // previous image: carry on typing in this image's first box.
+        if (pendingTextFocusRef.current) {
+          pendingTextFocusRef.current = false;
+          setTimeout(() => focusBoxText(0), 50);
+        }
       }
     }
     setSelectedSplit(img.split || null);
-  }, [datasetId, images, token, dataset?.type]);
+  }, [datasetId, images, token, dataset?.type, rememberBoxTexts]);
 
   const handleUploadImages = async (e) => {
     const files = Array.from(e.target.files);
@@ -723,7 +749,6 @@ function AnnotationToolContent() {
       aiRequestIdRef.current = 0;
       aiMetadataRef.current = null;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTool, currentImageIndex]);
 
   const callSmartSegment = useCallback(async (explicitSnapshot = null) => {
@@ -908,7 +933,7 @@ function AnnotationToolContent() {
     setAiSubTool('polygon');
     setAiViewMode('mask');
     setAiStateVersion(v => v + 1);
-    drawCanvas();
+    drawCanvasRef.current?.();
   }, []);
 
   const handleZeroShot = async () => {
@@ -959,7 +984,7 @@ function AnnotationToolContent() {
         }
       }
     } catch (err) {
-      toast.error(err.message || 'Zero-shot failed');
+      showError(err, "Zero-shot failed");
     } finally {
       setIsZeroShotLoading(false);
     }
@@ -1523,7 +1548,7 @@ function AnnotationToolContent() {
         currentPointsRef.current = [];
         setCurrentPoints([]);
         cursorPosRef.current = null;
-        drawCanvas();
+        drawCanvasRef.current?.();
       }
     };
     const canvas = canvasRef.current;
@@ -1845,6 +1870,10 @@ function AnnotationToolContent() {
       console.error("Error drawing canvas:", error);
     }
   }, [currentBox, isDrawing, getClassColor]);
+  // Handlers created before drawCanvas exists (or kept across renders) call
+  // it through this ref, so they always draw with the current state rather
+  // than the drawCanvas of the render they were made in.
+  useEffect(() => { drawCanvasRef.current = drawCanvas; }, [drawCanvas]);
 
   useEffect(() => {
     if (canvasRef.current && imageRef.current?.complete) drawCanvas();
@@ -2006,7 +2035,7 @@ function AnnotationToolContent() {
       if (e.name === 'AbortError') {
         toast.error('Request timed out. Please try again.');
       } else {
-        toast.error(`Error: ${e.message}`);
+        showError(e);
       }
     } finally {
       setIsPropagating(false);
@@ -2037,6 +2066,34 @@ function AnnotationToolContent() {
 
     return () => clearTimeout(timeoutId);
   }, [boxes, reviewStatus, datasetId, images, currentImageIndex, handleSaveAnnotations]);
+
+  // "Done annotating": save the open image only if it changed (saving an
+  // untouched empty image would change its status), then go straight to
+  // freezing a version, the step that comes after labelling.
+  const goCreateVersion = useCallback(async () => {
+    if (!datasetId) return;
+    if (images[currentImageIndex] && annotationSignature(boxes, reviewStatus) !== savedSnapshotRef.current) {
+      await handleSaveAnnotations();
+    }
+    router.push(`/project/${datasetId}?tab=generate`);
+  }, [datasetId, images, currentImageIndex, boxes, reviewStatus, handleSaveAnnotations, router]);
+
+  // When the last image gets its labels, say what comes next, once.
+  const prevAnnotatedRef = useRef(null);
+  useEffect(() => {
+    if (!stats) return;
+    const done = stats.annotated_images || 0;
+    const total = stats.total_images || 0;
+    const prev = prevAnnotatedRef.current;
+    prevAnnotatedRef.current = done;
+    if (prev !== null && prev < total && done >= total && total > 0) {
+      toast.success("Every image is labelled", {
+        description: "Next: create a version, which freezes these labels for training.",
+        action: { label: "Create version", onClick: goCreateVersion },
+        duration: 10000,
+      });
+    }
+  }, [stats, goCreateVersion]);
 
   const handleNavigation = async (direction) => {
     await handleSaveAnnotations();
@@ -2072,6 +2129,30 @@ function AnnotationToolContent() {
 
   // The transcription of what is written in the box (a heat number, say).
   // Boxes with text become training samples in an OCR version.
+  // Typing heat numbers box after box: Enter moves to the next box's text
+  // (Shift+Enter to the previous); Enter on the last one saves and opens the
+  // next image. Numbers already typed are offered as suggestions, since the
+  // same heat number appears on many captures.
+  const handleBoxTextKeyDown = (e, index) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    rememberBoxTexts([e.currentTarget.value]);
+    if (e.shiftKey) {
+      if (index > 0) focusBoxText(index - 1);
+      return;
+    }
+    if (index < boxesRef.current.length - 1) {
+      focusBoxText(index + 1);
+    } else {
+      pendingTextFocusRef.current = true;
+      // On the last image there is no next one to land in; don't let a later,
+      // unrelated image load grab the focus.
+      setTimeout(() => { pendingTextFocusRef.current = false; }, 3000);
+      e.currentTarget.blur();
+      handleNavigation('next');
+    }
+  };
+
   const handleBoxTextChange = (index, text) => {
     const newBoxes = boxesRef.current.map((b, i) => {
       if (i !== index) return b;
@@ -2188,6 +2269,19 @@ function AnnotationToolContent() {
                 <Badge variant="outline" className="border-white/10 text-xs">
                   {stats.annotated_images || 0}/{stats.total_images || 0} done
                 </Badge>
+              )}
+              {datasetId && stats && (
+                <Button
+                  size="sm"
+                  onClick={goCreateVersion}
+                  disabled={!stats.annotated_images}
+                  title={stats.annotated_images ? "Save and create a version to train on" : "Label at least one image first"}
+                  className={`h-7 text-xs ${stats.total_images > 0 && stats.annotated_images >= stats.total_images
+                    ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+                    : "bg-white/10 hover:bg-white/15 text-gray-200"}`}
+                >
+                  Done annotating <ChevronRight className="w-3.5 h-3.5 ml-1" /> Create version
+                </Button>
               )}
               <Badge className="bg-indigo-500/20 text-indigo-300 border-indigo-500/30 text-xs">
                 {boxesRef.current.length} box{boxesRef.current.length !== 1 ? 'es' : ''}
@@ -2968,15 +3062,12 @@ function AnnotationToolContent() {
                 <Sparkles className="mr-2 w-3.5 h-3.5" /> Auto Label
               </Button>
               <Button
-                onClick={async () => {
-                  if (!datasetId) return;
-                  await handleSaveAnnotations();
-                  router.push(`/project/${datasetId}?tab=generate`);
-                }}
+                onClick={goCreateVersion}
+                disabled={!datasetId}
                 variant="outline"
                 className="w-full border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 h-9 text-sm"
               >
-                <Cpu className="mr-2 w-3.5 h-3.5" /> Train Model
+                <GitCommit className="mr-2 w-3.5 h-3.5" /> Done: Create Version
               </Button>
               {boxes.length > 0 && (
                 <Button
@@ -3010,6 +3101,14 @@ function AnnotationToolContent() {
                 <Badge variant="outline" className="text-[10px] h-5 border-white/10">{boxes.length}</Badge>
               </div>
 
+              <datalist id="box-text-suggestions">
+                {knownTexts.map(t => <option key={t} value={t} />)}
+              </datalist>
+              {boxes.some(b => b.text) && (
+                <p className="text-[10px] text-gray-500 mb-1.5">
+                  Enter jumps to the next box, then the next image.
+                </p>
+              )}
               <div className="space-y-1.5">
                 {boxes.length > 0 ? (
                   boxes.map((box, index) => {
@@ -3030,6 +3129,12 @@ function AnnotationToolContent() {
                             maxLength={64}
                             onFocus={() => setBoxHistory(prev => [...prev, boxesRef.current])}
                             onChange={e => handleBoxTextChange(index, e.target.value)}
+                            onKeyDown={e => handleBoxTextKeyDown(e, index)}
+                            onBlur={e => rememberBoxTexts([e.target.value])}
+                            data-box-text={index}
+                            list="box-text-suggestions"
+                            autoComplete="off"
+                            title="Enter: next box (or next image after the last). Shift+Enter: previous box."
                             placeholder="Text in box (optional)"
                             aria-label={`Text written in ${box.class_name} box`}
                             className="mt-1 ml-4 w-[calc(100%-1rem)] bg-black/30 border border-white/10 px-1.5 py-0.5 text-[11px] font-mono text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-indigo-400/60"

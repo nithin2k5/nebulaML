@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
+import { showError } from "@/lib/errors";
 
 export default function ProjectUpload({ dataset, onUploadComplete, onNavigate }) {
     const { token } = useAuth();
@@ -39,7 +40,9 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
         setIsDragging(false);
     }, []);
 
-    const handleDrop = useCallback(async (e, isImport = false) => {
+    // Not memoised: it goes straight onto a div, and as a useCallback it kept
+    // the token and project from when it was first created.
+    const handleDrop = async (e, isImport = false) => {
         e.preventDefault();
         setIsDragging(false);
         const files = Array.from(e.dataTransfer.files);
@@ -47,7 +50,7 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
             if (isImport) await handleImportZip(files[0]);
             else await handleFiles(files);
         }
-    }, [frameInterval, importFormat]);
+    };
 
     const handleFiles = async (files) => {
         const videos = files.filter(isVideoFile);
@@ -101,10 +104,10 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                 }
                 if (onUploadComplete) onUploadComplete();
             } else {
-                toast.error(data.detail || "Upload failed");
+                showError(data, "Upload failed");
             }
         } catch (error) {
-            toast.error("Upload error: " + error.message);
+            showError(error, "Upload error");
         } finally {
             setUploading(false);
             setUploadProgress("");
@@ -145,10 +148,10 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                 );
                 if (onUploadComplete) onUploadComplete();
             } else {
-                toast.error(data.detail || "Frame extraction failed");
+                showError(data, "Frame extraction failed");
             }
         } catch (error) {
-            toast.error("Video extraction error: " + error.message);
+            showError(error, "Video extraction error");
         } finally {
             setUploading(false);
             setUploadProgress("");
@@ -187,10 +190,10 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                 });
                 if (onUploadComplete) onUploadComplete();
             } else {
-                toast.error(data.detail || "Import failed");
+                showError(data, "Import failed");
             }
         } catch (error) {
-            toast.error("Import error: " + error.message);
+            showError(error, "Import error");
         } finally {
             setUploading(false);
             setUploadProgress("");

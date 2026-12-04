@@ -38,12 +38,12 @@ const FAQ_ITEMS = [
   {
     question: "Can I export my datasets and models?",
     answer:
-      "Yes. Export datasets in standard YOLO format and download trained weights (.pt) or export to ONNX and other formats from the Models tab.",
+      "Yes. Export datasets in standard YOLO format and download trained weights (.pt) or export to ONNX and other formats from a project's Deploy tab.",
   },
   {
-    question: "How does au work?",
+    question: "How does auto-annotation work?",
     answer:
-      "Upload images to a project and use au tools in the annotate view. Proposed boxes and masks can be accepted or adjusted before training.",
+      "Upload images to a project and use auto-labelling tools in the annotate view. Proposed boxes and masks can be accepted or adjusted before training.",
   },
   {
     question: "Where can I check if the platform is online?",

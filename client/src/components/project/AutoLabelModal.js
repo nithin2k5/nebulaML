@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/context/AuthContext";
 import {
     Dialog,
@@ -33,13 +33,8 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
     const [confidence, setConfidence] = useState(0.25);
     const [target, setTarget] = useState("all"); // 'all' or 'unlabeled' (though currently backend supports 'all' or 'ids')
 
-    useEffect(() => {
-        if (isOpen) {
-            fetchModels();
-        }
-    }, [isOpen]);
 
-    const fetchModels = async () => {
+    const fetchModels = useCallback(async () => {
         try {
             const res = await fetch(API_ENDPOINTS.MODELS.LIST, {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -51,7 +46,13 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
         } catch (error) {
             console.error("Failed to fetch models:", error);
         }
-    };
+    }, [token]);
+
+    useEffect(() => {
+        if (isOpen) {
+            fetchModels();
+        }
+    }, [isOpen, fetchModels]);
 
     const handleAutoLabel = async () => {
         setLoading(true);
@@ -68,7 +69,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                 body: formData,
             });
 
-            if (!res.ok) throw new Error("Au failed");
+            if (!res.ok) throw new Error("Auto-labelling failed");
 
             const data = await res.json();
             if (data.job_id) {
@@ -81,7 +82,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                             const statusData = await statusRes.json();
                             if (statusData.status === "completed") {
                                 clearInterval(interval);
-                                toast.success(`Successfully au ${statusData.labeled_count} images!`, {
+                                toast.success(`Auto-labelled ${statusData.labeled_count} images`, {
                                     description: "Review them and approve to finalize.",
                                     icon: <Sparkles className="h-4 w-4 text-amber-500" />,
                                 });
@@ -91,7 +92,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                                 onClose();
                             } else if (statusData.status === "failed") {
                                 clearInterval(interval);
-                                toast.error("Au failed", { description: statusData.error });
+                                toast.error("Auto-labelling failed", { description: statusData.error });
                                 setLoading(false);
                                 setProgress(0);
                             } else {
@@ -103,13 +104,13 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                     }
                 }, 1000);
             } else {
-                toast.success(`Successfully au ${data.labeled_count} images!`);
+                toast.success(`Auto-labelled ${data.labeled_count} images`);
                 setLoading(false);
                 onComplete?.();
                 onClose();
             }
         } catch (error) {
-            toast.error("Failed to start au", {
+            toast.error("Could not start auto-labelling", {
                 description: error.message
             });
             setLoading(false);
@@ -122,7 +123,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <Sparkles className="h-5 w-5 text-violet-400" />
-                        AI Au
+                        AI Auto-Label
                     </DialogTitle>
                     <DialogDescription>
                         Use a pre-trained model to automatically generate bounding boxes for your images.
@@ -164,7 +165,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                     <div className="bg-amber-500/10 border border-amber-500/20 rounded-none p-3 text-sm flex gap-2 text-amber-200/90">
                         <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
                         <p>
-                            Au boxes will be marked as &quot;Predicted&quot;. You should review and approve them.
+                            Auto-labelled boxes will be marked as &quot;Predicted&quot;. You should review and approve them.
                         </p>
                     </div>
                 </div>
@@ -192,7 +193,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                         ) : (
                             <>
                                 <Sparkles className="h-4 w-4" />
-                                Start Au
+                                Start Auto-Labelling
                             </>
                         )}
                     </Button>

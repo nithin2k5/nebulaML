@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import { ArrowRight, Check, ChevronDown, ChevronUp, Lock, Loader2, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PHASES, STEPS, STATE, nextStep } from "@/lib/pipeline";
+import { PHASES, STEPS, STATE, nextStep, stepsForMode } from "@/lib/pipeline";
+import { useUiMode } from "@/lib/uiMode";
 
 // Collapsing the rail stores a preference. It deliberately does NOT store
 // "never show me this again": the banner this replaces was gated on a
@@ -16,6 +17,10 @@ const PIPELINE_PHASES = PHASES.filter((p) => !p.ambient);
 
 export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
     const [collapsed, setCollapsed] = useState(false);
+    const [uiMode] = useUiMode();
+    // In Simple mode the guide only counts and suggests the steps on show,
+    // so it never sends someone to a tab the sidebar has hidden.
+    const guideSteps = stepsForMode(STEPS, uiMode, activeTab);
 
     useEffect(() => {
         try {
@@ -36,7 +41,7 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
 
     if (!stepStates) return null;
 
-    const next = nextStep(stepStates);
+    const next = nextStep(stepStates, guideSteps);
     const onNextStep = next && activeTab === next.id;
 
     const StateIcon = !next
@@ -57,8 +62,8 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
         : "Every step that can be done has been.";
 
     return (
-        <div className="px-6 py-3 bg-violet-500/10 border-b border-violet-500/30">
-            <div className="max-w-7xl mx-auto flex items-center gap-5">
+        <div className="px-3 md:px-6 py-3 bg-violet-500/10 border-b border-violet-500/30">
+            <div className="max-w-7xl mx-auto flex items-center gap-3 md:gap-5">
 
                 <div className="flex items-center gap-2 shrink-0">
                     <StateIcon
@@ -77,7 +82,8 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
                     {!collapsed && (
                         <div className="flex items-center gap-4 flex-wrap pt-1">
                             {PIPELINE_PHASES.map((phase) => {
-                                const inPhase = STEPS.filter((s) => s.phase === phase.id);
+                                const inPhase = guideSteps.filter((s) => s.phase === phase.id);
+                                if (inPhase.length === 0) return null;
                                 const done = inPhase.filter(
                                     (s) => stepStates[s.id]?.state === STATE.DONE
                                 ).length;
@@ -118,7 +124,7 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
 
                 {next && !onNextStep && (
                     <Button size="sm" className="shrink-0" onClick={() => onNavigate?.(next.id)}>
-                        Go to {next.label}
+                        <span className="hidden sm:inline">Go to&nbsp;</span>{next.label}
                     </Button>
                 )}
 

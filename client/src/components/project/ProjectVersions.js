@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Fragment } from "react";
+import { useState, useEffect, Fragment, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,9 @@ import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { formatMetricValue } from "@/lib/utils";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
+import { MetricHint, ModelVerdict } from "@/components/ModelVerdict";
+import { Skeleton } from "@/components/ui/skeleton";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -73,7 +76,7 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
         }).then(r => r.ok ? r.json() : null).then(d => {
             if (d) setModelInfo(d);
         }).catch(() => {});
-    }, [job.job_id, isCompleted]);
+    }, [job.job_id, isCompleted, modelName, token]);
 
     const downloadPt = () => {
         fetch(API_ENDPOINTS.MODELS.DOWNLOAD(modelName), {
@@ -89,16 +92,20 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
             a.click();
             URL.revokeObjectURL(url);
             toast.success("Model downloaded");
-        }).catch(err => toast.error(err.message));
+        }).catch(err => showError(err));
     };
 
     const usedVersion = versions.find(v => v.id?.toString() === job.version_id?.toString());
 
+    // [label, value, glossary key]. OCR runs report accuracy and character
+    // error rate instead of mAP, and showed no metrics here at all before.
     const finalMetrics = [
-        ["mAP50",    job.metrics?.map50    ?? job.metrics?.["map50"]],
-        ["mAP50-95", job.metrics?.["map50-95"] ?? job.metrics?.["map50_95"]],
-        ["Precision", job.metrics?.precision],
-        ["Recall",   job.metrics?.recall],
+        ["mAP50",    job.metrics?.map50    ?? job.metrics?.["map50"], "map50"],
+        ["mAP50-95", job.metrics?.["map50-95"] ?? job.metrics?.["map50_95"], "map50-95"],
+        ["Precision", job.metrics?.precision, "precision"],
+        ["Recall",   job.metrics?.recall, "recall"],
+        ["Accuracy", job.metrics?.accuracy, "accuracy"],
+        ["Char error rate", job.metrics?.cer, "cer"],
     ].filter(([, v]) => v != null);
 
     return (
@@ -184,12 +191,15 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
             </div>
 
             {/* ── Metrics banner (always at top when completed) ── */}
+            {isCompleted && (
+                <ModelVerdict metrics={job.metrics} valIsTrain={!!usedVersion?.augmentations?._val_is_train} />
+            )}
             {isCompleted && finalMetrics.length > 0 && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {finalMetrics.map(([label, val]) => (
+                    {finalMetrics.map(([label, val, hint]) => (
                         <div key={label}
                             className="rounded-none border border-emerald-500/20    px-4 py-3.5 flex flex-col gap-1.5">
-                            <span className="text-xs font-medium text-emerald-400/70 uppercase tracking-wide">{label}</span>
+                            <span className="text-xs font-medium text-emerald-400/70 uppercase tracking-wide flex items-center gap-1">{label} <MetricHint metric={hint} /></span>
                             <span className="text-2xl font-bold font-mono tabular-nums text-emerald-400 leading-none">
                                 {formatMetricValue(val)}
                             </span>
@@ -337,6 +347,7 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
 export default function ProjectVersions({ dataset, onDeploy }) {
     const confirm = useConfirm();
     const [jobs, setJobs] = useState([]);
+    const [jobsLoaded, setJobsLoaded] = useState(false);
     const [versions, setVersions] = useState([]);
     const [selectedJob, setSelectedJob] = useState(null);
     const { token } = useAuth();
@@ -362,11 +373,13 @@ export default function ProjectVersions({ dataset, onDeploy }) {
                 toast.error("Failed to load training jobs");
             }
         } catch (e) {
-            toast.error("Error loading jobs: " + e.message);
+            showError(e, "Error loading jobs");
+        } finally {
+            setJobsLoaded(true);
         }
     };
 
-    const fetchVersions = async () => {
+    const fetchVersions = useCallback(async () => {
         if (!token || !dataset?.id) return;
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.VERSIONS_LIST(dataset.id), {
@@ -377,11 +390,11 @@ export default function ProjectVersions({ dataset, onDeploy }) {
                 setVersions(data.versions || []);
             }
         } catch {}
-    };
+    }, [token, dataset?.id]);
 
     useEffect(() => {
         fetchVersions();
-    }, [token, dataset?.id]);
+    }, [fetchVersions]);
 
     usePolling(fetchJobs, {
         intervalMs: 3000,
@@ -406,10 +419,10 @@ export default function ProjectVersions({ dataset, onDeploy }) {
                 toast.success(data.message || "Cancellation requested");
                 fetchJobs();
             } else {
-                toast.error(data.detail || "Failed to cancel");
+                showError(data, "Failed to cancel");
             }
         } catch (e) {
-            toast.error(e.message || "Cancel failed");
+            showError(e, "Cancel failed");
         }
     };
 
@@ -430,10 +443,10 @@ export default function ProjectVersions({ dataset, onDeploy }) {
                 fetchJobs();
             } else {
                 const err = await res.json().catch(() => ({}));
-                toast.error(err.detail || "Failed to delete job");
+                showError(err, "Failed to delete job");
             }
         } catch (e) {
-            toast.error("Failed to delete job: " + e.message);
+            showError(e, "Failed to delete job");
         }
     };
 
@@ -464,8 +477,8 @@ export default function ProjectVersions({ dataset, onDeploy }) {
         <div className="h-full flex flex-col gap-6 overflow-y-auto pb-10 custom-scrollbar pr-2">
             <div className="flex justify-between items-center">
                 <div>
-                    <h2 className="text-xl font-semibold">Model Registry</h2>
-                    <p className="text-muted-foreground text-sm mt-0.5">Click a run to inspect details, metrics, and download weights.</p>
+                    <h2 className="text-xl font-semibold">Trained Models</h2>
+                    <p className="text-muted-foreground text-sm mt-0.5">Every training run in this project. Click one to see how good it is and download the model.</p>
                 </div>
                 <Button variant="outline" size="sm" onClick={fetchJobs} className="gap-2">
                     <RefreshCw className="h-4 w-4" /> Refresh
@@ -481,7 +494,13 @@ export default function ProjectVersions({ dataset, onDeploy }) {
                     <CardDescription>All training runs for this dataset — click a card to view full details</CardDescription>
                 </CardHeader>
                 <CardContent>
-                    {sortedJobs.length === 0 ? (
+                    {!jobsLoaded ? (
+                        <div className="space-y-3" role="status" aria-label="Loading training runs">
+                            <Skeleton className="h-20" />
+                            <Skeleton className="h-20" />
+                            <Skeleton className="h-20" />
+                        </div>
+                    ) : sortedJobs.length === 0 ? (
                         <div className="text-center py-14 text-muted-foreground bg-muted/20 rounded-none border border-dashed">
                             <Cpu className="mx-auto h-12 w-12 mb-4 opacity-40" />
                             <h3 className="text-base font-medium text-foreground mb-1">No Versions Yet</h3>

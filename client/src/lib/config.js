@@ -5,6 +5,7 @@ export const API_ENDPOINTS = {
         LIST: `${API_BASE_URL}/api/annotations/datasets/list`,
         SUMMARY: `${API_BASE_URL}/api/annotations/datasets/summary`,
         CREATE: `${API_BASE_URL}/api/annotations/datasets/create`,
+        SAMPLE: `${API_BASE_URL}/api/annotations/datasets/sample`,
         GET: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}`,
         GET_UNANNOTATED_IMAGES: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}/unannotated-images`,
         DELETE: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}`,
@@ -60,10 +61,7 @@ export const API_ENDPOINTS = {
         JOB: (id) => `${API_BASE_URL}/api/training/job/${id}`,
         CANCEL: (id) => `${API_BASE_URL}/api/training/cancel/${id}`,
         JOB_METRICS: (id) => `${API_BASE_URL}/api/training/job/${id}/metrics`,
-        // TrainingTab has always called TRAINING.STREAM, which was never
-        // defined here — so it threw on every running job and the catch logged
-        // it, leaving the dashboard's live progress permanently blank. The
-        // server route exists (GET /job/{job_id}/stream).
+        // Live training progress (server-sent events, GET /job/{job_id}/stream).
         STREAM: (id) => `${API_BASE_URL}/api/training/job/${id}/stream`,
         TERMINATE: (id) => `${API_BASE_URL}/api/training/job/${id}`,
         PREVIEW_AUGMENTATION: `${API_BASE_URL}/api/training/preview-augmentation`,
@@ -89,6 +87,10 @@ export const API_ENDPOINTS = {
     INFERENCE: {
         PREDICT: `${API_BASE_URL}/api/inference/predict`,
         PREDICT_BATCH: `${API_BASE_URL}/api/inference/predict-batch`,
+        READ: `${API_BASE_URL}/api/inference/read`,
+        REVIEWS: `${API_BASE_URL}/api/inference/reviews`,
+        REVIEW_IMAGE: (reviewId) => `${API_BASE_URL}/api/inference/reviews/${reviewId}/image`,
+        REVIEW_RESOLVE: (reviewId) => `${API_BASE_URL}/api/inference/reviews/${reviewId}/resolve`,
         LIST: `${API_BASE_URL}/api/inference/models`,
     },
     AUTH: {

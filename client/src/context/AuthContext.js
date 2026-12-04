@@ -32,6 +32,9 @@ export function AuthProvider({ children }) {
     if (authCheckStarted.current) return;
     authCheckStarted.current = true;
     checkAuth();
+    // Once per app load by design (guarded above); checkAuth reads the token
+    // from storage, not from render state, so it cannot be stale.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const getJwtExpSeconds = (jwt) => {
@@ -262,6 +265,10 @@ export function AuthProvider({ children }) {
     }, pollMs);
 
     return () => clearInterval(interval);
+    // The timer is rebuilt whenever the token changes, so the session helpers
+    // it holds always see the current token; they are recreated on every
+    // render and listing them would restart the 30s timer each time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, loading, router, confirm]);
 
   const login = async (email) => {

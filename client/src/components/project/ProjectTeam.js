@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +12,8 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 function formatDistanceToNow(isoOrDate) {
     const diffSec = (new Date(isoOrDate).getTime() - Date.now()) / 1000;
@@ -42,7 +44,7 @@ export default function ProjectTeam({ dataset }) {
     const [newMemberRole, setNewMemberRole] = useState("annotator");
     const [addingMember, setAddingMember] = useState(false);
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         try {
             const [memRes, actRes] = await Promise.all([
                 fetch(API_ENDPOINTS.DATASETS.MEMBERS(dataset.id), { headers: { "Authorization": `Bearer ${token}` } }),
@@ -63,11 +65,11 @@ export default function ProjectTeam({ dataset }) {
         } finally {
             setLoading(false);
         }
-    };
+    }, [token, dataset.id]);
 
     useEffect(() => {
         fetchData();
-    }, [dataset.id]);
+    }, [fetchData]);
 
     const handleAddMember = async (e) => {
         e.preventDefault();
@@ -90,10 +92,10 @@ export default function ProjectTeam({ dataset }) {
                 fetchData();
             } else {
                 const err = await res.json();
-                toast.error(err.detail || "Failed to add member");
+                showError(err, "Failed to add member");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setAddingMember(false);
         }
@@ -117,10 +119,10 @@ export default function ProjectTeam({ dataset }) {
                 fetchData();
             } else {
                 const err = await res.json();
-                toast.error(err.detail || "Failed to remove member");
+                showError(err, "Failed to remove member");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         }
     };
 
@@ -154,7 +156,7 @@ export default function ProjectTeam({ dataset }) {
         }
     };
 
-    if (loading) return <div className="p-8">Loading team data...</div>;
+    if (loading) return <PanelSkeleton />;
 
     return (
         <div className="h-full grid grid-cols-1 lg:grid-cols-3 gap-6">

@@ -429,7 +429,7 @@ export default function ProfileTab() {
                         <div className="space-y-3">
                             {[
                                 { icon: Clock,        text: "OTP codes expire after 10 minutes" },
-                                { icon: Zap,          text: "Sessions au while active" },
+                                { icon: Zap,          text: "Sessions auto-extend while active" },
                                 { icon: Lock,         text: "Rate limited to 5 attempts per minute" },
                                 { icon: CheckCircle2, text: "Tokens never stored in plain text" },
                             ].map(({ icon: Icon, text }) => (

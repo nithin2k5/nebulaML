@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { API_BASE_URL, API_ENDPOINTS } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
 
 export default function ProjectGenerate({ dataset, stats, onGenerate }) {
     const confirm = useConfirm();
@@ -36,11 +37,8 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
     const [splitRatios, setSplitRatios] = useState({ train: 70, val: 20, test: 10 });
     const [isSplitting, setIsSplitting] = useState(false);
 
-    useEffect(() => {
-        if (dataset?.id) fetchQualityCheck();
-    }, [dataset?.id]);
 
-    const fetchQualityCheck = async () => {
+    const fetchQualityCheck = useCallback(async () => {
         setQualityLoading(true);
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.PREFLIGHT(dataset.id), {
@@ -49,7 +47,11 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
             if (res.ok) setQualityCheck(await res.json());
         } catch(e) { /* non-critical */ }
         finally { setQualityLoading(false); }
-    };
+    }, [token, dataset?.id]);
+
+    useEffect(() => {
+        if (dataset?.id) fetchQualityCheck();
+    }, [dataset?.id, fetchQualityCheck]);
 
     useEffect(() => {
         if (!dataset?.id || !token) return;
@@ -114,10 +116,10 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                 toast.success(data.message);
                 if (onGenerate) onGenerate(); // Refreshes stats
             } else {
-                toast.error(data.detail || "Failed to split dataset");
+                showError(data, "Failed to split dataset");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setIsSplitting(false);
         }
@@ -173,10 +175,10 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                 // The server explains a refused segment version ("no polygon
                 // annotations"), which is the whole content of the error.
                 const err = await response.json().catch(() => ({}));
-                toast.error(err.detail || "Failed to generate version");
+                showError(err, "Failed to generate version");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setGenerating(false);
         }
@@ -205,7 +207,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                 toast.error("Preview failed");
             }
         } catch (e) {
-            toast.error("Preview error: " + e.message);
+            showError(e, "Preview error");
         } finally {
             setPreviewLoading(false);
         }
@@ -228,7 +230,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
             link.click();
             URL.revokeObjectURL(link.href);
         } catch (e) {
-            toast.error("Download error: " + e.message);
+            showError(e, "Download error");
         }
     };
 
@@ -244,7 +246,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
         <div className="h-full flex flex-col gap-6">
             <div className="flex justify-between items-center">
                 <div>
-                    <h2 className="text-xl font-semibold">Generate Version</h2>
+                    <h2 className="text-xl font-semibold">Create Version</h2>
                     <p className="text-muted-foreground text-sm">Apply augmentations, preview, and freeze your dataset for training.</p>
                 </div>
                 <div className="flex gap-2">
@@ -254,7 +256,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                     </Button>
                     <Button onClick={handleGenerate} disabled={generating || (qualityCheck?.blockers?.length > 0)}>
                         {generating ? <RefreshCw className="mr-2 animate-spin w-4 h-4" /> : <Layers className="mr-2 w-4 h-4" />}
-                        {generating ? "Generating..." : "Generate Version"}
+                        {generating ? "Creating…" : "Create Version"}
                     </Button>
                 </div>
             </div>
@@ -383,7 +385,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                     </CardHeader>
                     <CardContent className="space-y-4">
                         <div className="flex items-center justify-between">
-                            <Label>Au</Label>
+                            <Label>Auto-Orient</Label>
                             <Badge variant="secondary">Applied</Badge>
                         </div>
                         <div className="flex items-center justify-between">

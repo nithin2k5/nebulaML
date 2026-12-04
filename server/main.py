@@ -30,6 +30,7 @@ from app.api.v1.endpoints import (
     evaluation,
     inference,
     monitoring,
+    ocr_reviews,
     publishing,
     search,
     smart_annotation,
@@ -89,6 +90,7 @@ datasets_dir.mkdir(exist_ok=True)
 
 # Include routers
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
+app.include_router(ocr_reviews.router, prefix="/api/inference/reviews", tags=["Inference"])
 app.include_router(inference.router, prefix="/api/inference", tags=["Inference"])
 app.include_router(training.router, prefix="/api/training", tags=["Training"])
 app.include_router(model_routes.router, prefix="/api/models", tags=["models"])

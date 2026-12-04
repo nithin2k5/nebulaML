@@ -214,6 +214,25 @@ async def create_dataset(
         "dataset": dataset_data
     }))
 
+@router.post("/datasets/sample")
+async def create_sample_dataset(current_user: dict = Depends(get_current_user)):
+    """Create a ready-made practice project (generated, pre-labelled shapes) for the caller."""
+    from fastapi.concurrency import run_in_threadpool
+
+    from app.services import sample_dataset
+
+    try:
+        dataset_id = await run_in_threadpool(sample_dataset.create_sample_dataset, current_user["id"])
+    except Exception as exc:
+        logger.exception("Could not create the sample project")
+        raise HTTPException(status_code=500, detail="Could not create the sample project. Try again.") from exc
+    return JSONResponse(content=jsonable_encoder({
+        "success": True,
+        "dataset_id": dataset_id,
+        "dataset": DatasetService.get_dataset(dataset_id),
+    }))
+
+
 @router.get("/datasets/list")
 async def list_datasets(current_user: dict = Depends(get_current_user)):
     """

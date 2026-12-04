@@ -161,7 +161,6 @@ export default function PublicDatasetPage() {
                         <h2 className="text-sm uppercase tracking-widest text-gray-300">Samples</h2>
                         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mt-3">
                             {Array.from({ length: summary.preview_count }, (_, index) => (
-                                // eslint-disable-next-line @next/next/no-img-element
                                 <img
                                     key={index}
                                     src={API_ENDPOINTS.PUBLIC.IMAGE(slug, index)}

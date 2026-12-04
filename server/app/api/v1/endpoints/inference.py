@@ -11,6 +11,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.api.v1.endpoints.auth import get_current_user
+from app.core.access import dataset_role
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -429,8 +430,10 @@ async def read_text(
 
     frames = []
     best_per_frame = []
+    images = []
     for file in files:
         image = await _read_upload(file)
+        images.append(image)
         regions = text_regions(image, detector, detector_conf, class_name)
         readings = recognizer.read([r["crop"] for r in regions]) if regions else []
         frame_regions = [
@@ -451,12 +454,42 @@ async def read_text(
     expected_list = parse_expected(expected)
     verdict = classify_reading(reading["text"], reading["confidence"], expected_list, threshold,
                                agreement=reading["agreement"])
+    needs_verification = verdict["status"] != "match"
+
+    # Anything a person has to check is kept for them, when the reading was
+    # made for a project: otherwise it is gone with this response.
+    review_id = None
+    if needs_verification and dataset_id and dataset_role(dataset_id, current_user["id"]) is not None:
+        from app.services import ocr_reviews
+
+        index = ocr_reviews.pick_review_frame(best_per_frame, reading["text"])
+        region = frames[index]["regions"][0] if frames[index]["regions"] else None
+        try:
+            review_id = ocr_reviews.create_review(
+                dataset_id=dataset_id,
+                image=images[index],
+                image_name=frames[index]["image_name"],
+                read_status=verdict["status"],
+                reading=reading,
+                expected=expected_list,
+                matched=verdict["matched"],
+                bbox=region["bbox"] if region and detector is not None else None,
+                class_name=class_name,
+                recognizer_job_id=recognizer_job_id,
+                user_id=current_user["id"],
+            )
+        except Exception:
+            # The reading itself is still valid; the operator just won't
+            # find it in the list.
+            logger.exception("Could not store reading %r for review", reading["text"])
+
     return JSONResponse(content={
         "success": True,
         "reading": reading,
         "status": verdict["status"],
         "matched_expected": verdict["matched"],
-        "needs_verification": verdict["status"] != "match",
+        "needs_verification": needs_verification,
+        "review_id": review_id,
         "threshold": threshold,
         "frames": frames,
     })

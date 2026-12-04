@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +9,8 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
+import { MetricHint, ModelVerdict } from "@/components/ModelVerdict";
 
 // results.csv columns the chart draws, matched by substring. Each backend
 // writes only some of them: ultralytics the three losses and mAP, the
@@ -38,6 +40,43 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
     const canvasRef = useRef(null);
     // Keep blob URL alive for gc cleanup
     const blobUrlRef = useRef(null);
+
+    const fetchConfusionMatrix = useCallback(async () => {
+        setConfusionMatrixLoading(true);
+        try {
+            const res = await fetch(API_ENDPOINTS.TRAINING.CONFUSION_MATRIX(jobId), {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) {
+                const blob = await res.blob();
+                // Revoke old blob URL to avoid memory leaks
+                if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+                const url = URL.createObjectURL(blob);
+                blobUrlRef.current = url;
+                setConfusionMatrixUrl(url);
+            }
+        } catch (e) {
+            console.warn("Confusion matrix not available:", e);
+        } finally {
+            setConfusionMatrixLoading(false);
+        }
+    }, [jobId, token]);
+
+    const fetchPostTraining = useCallback(async () => {
+        try {
+            // Per-class metrics
+            const pcRes = await fetch(API_ENDPOINTS.TRAINING.PER_CLASS_METRICS(jobId), {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (pcRes.ok) {
+                const data = await pcRes.json();
+                if (data.per_class_metrics?.length > 0) setPerClass(data.per_class_metrics);
+            }
+
+            // Confusion matrix — fetch with auth and create a blob URL
+            await fetchConfusionMatrix();
+        } catch(e) { console.error(e); }
+    }, [jobId, token, fetchConfusionMatrix]);
 
     // SSE Live Training Stream
     useEffect(() => {
@@ -118,7 +157,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
             active = false;
             if (reader) reader.cancel().catch(() => {});
         };
-    }, [jobId, token]);
+    }, [jobId, token, fetchPostTraining]);
 
     // Cleanup blob URL on unmount
     useEffect(() => {
@@ -143,51 +182,16 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
             if (res.ok) {
                 toast.success(data.message || "Cancellation requested");
             } else {
-                toast.error(data.detail || "Could not cancel");
+                showError(data, "Could not cancel");
             }
         } catch (e) {
-            toast.error(e.message || "Cancel failed");
+            showError(e, "Cancel failed");
         } finally {
             setCancelling(false);
         }
     };
 
-    const fetchPostTraining = async () => {
-        try {
-            // Per-class metrics
-            const pcRes = await fetch(API_ENDPOINTS.TRAINING.PER_CLASS_METRICS(jobId), {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (pcRes.ok) {
-                const data = await pcRes.json();
-                if (data.per_class_metrics?.length > 0) setPerClass(data.per_class_metrics);
-            }
 
-            // Confusion matrix — fetch with auth and create a blob URL
-            await fetchConfusionMatrix();
-        } catch(e) { console.error(e); }
-    };
-
-    const fetchConfusionMatrix = async () => {
-        setConfusionMatrixLoading(true);
-        try {
-            const res = await fetch(API_ENDPOINTS.TRAINING.CONFUSION_MATRIX(jobId), {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (res.ok) {
-                const blob = await res.blob();
-                // Revoke old blob URL to avoid memory leaks
-                if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
-                const url = URL.createObjectURL(blob);
-                blobUrlRef.current = url;
-                setConfusionMatrixUrl(url);
-            }
-        } catch (e) {
-            console.warn("Confusion matrix not available:", e);
-        } finally {
-            setConfusionMatrixLoading(false);
-        }
-    };
 
     // Draw live charts on canvas
     useEffect(() => {
@@ -320,18 +324,19 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                             ? `Training epoch ${currentEpoch} of ${totalEpochs}, ${progress.toFixed(0)} percent complete.`
                             : `Training ${job?.status || "status unknown"}.`}
                     </p>
+                    {hasResults && flatMetrics && <ModelVerdict metrics={flatMetrics} className="mt-4" />}
                     {flatMetrics && flatMetrics.accuracy !== undefined && (
                         <div className="grid grid-cols-3 gap-3 mt-4 text-center">
                             <div>
-                                <p className="text-xs text-muted-foreground">Exact-match accuracy</p>
+                                <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">Exact-match accuracy <MetricHint metric="accuracy" /></p>
                                 <p className="font-semibold text-sm">{pct(flatMetrics.accuracy)}</p>
                             </div>
                             <div>
-                                <p className="text-xs text-muted-foreground">Character error rate</p>
+                                <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">Character error rate <MetricHint metric="cer" /></p>
                                 <p className="font-semibold text-sm">{pct(flatMetrics.cer)}</p>
                             </div>
                             <div title="Readings below this confidence should be treated as unreadable">
-                                <p className="text-xs text-muted-foreground">Unreadable below</p>
+                                <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">Unreadable below <MetricHint metric="threshold" /></p>
                                 <p className="font-semibold text-sm">
                                     {typeof flatMetrics.suggested_threshold === "number"
                                         ? flatMetrics.suggested_threshold.toFixed(2)
@@ -343,19 +348,19 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                     {flatMetrics && flatMetrics.accuracy === undefined && (
                         <div className="grid grid-cols-4 gap-3 mt-4 text-center">
                             <div>
-                                <p className="text-xs text-muted-foreground">mAP50</p>
+                                <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">mAP50 <MetricHint metric="map50" /></p>
                                 <p className="font-semibold text-sm">{((typeof flatMetrics.map50 === "number" ? flatMetrics.map50 : Number(flatMetrics.map50) || 0) * 100).toFixed(1)}%</p>
                             </div>
                             <div>
-                                <p className="text-xs text-muted-foreground">mAP50-95</p>
+                                <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">mAP50-95 <MetricHint metric="map50-95" /></p>
                                 <p className="font-semibold text-sm">{((typeof flatMetrics["map50-95"] === "number" ? flatMetrics["map50-95"] : typeof flatMetrics.map50_95 === "number" ? flatMetrics.map50_95 : 0) * 100).toFixed(1)}%</p>
                             </div>
                             <div>
-                                <p className="text-xs text-muted-foreground">Precision</p>
+                                <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">Precision <MetricHint metric="precision" /></p>
                                 <p className="font-semibold text-sm">{(typeof flatMetrics.precision === "number" ? flatMetrics.precision * 100 : 0).toFixed(1)}%</p>
                             </div>
                             <div>
-                                <p className="text-xs text-muted-foreground">Recall</p>
+                                <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">Recall <MetricHint metric="recall" /></p>
                                 <p className="font-semibold text-sm">{(typeof flatMetrics.recall === "number" ? flatMetrics.recall * 100 : 0).toFixed(1)}%</p>
                             </div>
                         </div>

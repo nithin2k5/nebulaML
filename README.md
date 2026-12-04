@@ -152,6 +152,11 @@ Sign-in is passwordless: enter your email and the server sends a one-time code.
 Work happens inside a **project** (`/project/<id>`), whose tabs follow the
 pipeline left to right. Each is also reachable directly via `?tab=<name>`.
 
+New to it? **Try the sample project** on the Projects page. It creates a
+project of generated pictures of circles, squares and triangles, mostly
+labelled already, so you can create a version, train and test within
+minutes. Nothing is downloaded.
+
 1. **Upload** — drag in images, import a ZIP, or extract frames from a video
 2. **Images** — browse, filter and delete what you uploaded
 3. **Annotate** — draw boxes by hand, or auto-label from an existing model and
@@ -162,7 +167,7 @@ pipeline left to right. Each is also reachable directly via `?tab=<name>`.
    problems: perceptual hash catches a re-saved or re-cropped file, embedding
    similarity catches the same subject photographed twice. The second needs the
    search index built from the Images tab
-5. **Generate** — freeze a version with its own preprocessing and augmentation
+5. **Create Version** — freeze a version with its own preprocessing and augmentation
    settings; training always runs against a version, not the live dataset.
    Pick the task here: detection freezes box labels, segmentation freezes
    polygon labels drawn from your polygons (a box comes through as its four
@@ -173,7 +178,7 @@ pipeline left to right. Each is also reachable directly via `?tab=<name>`.
    The model list is filtered to the selected version's task, since a
    segmentation checkpoint trained on box labels does not fail — it quietly
    learns rectangles
-7. **Registry** — every version and run, with its metrics
+7. **Trained Models** — every training run, with its metrics and weights
 8. **Evaluate** — score a finished model and browse what it got wrong. Every
    prediction is classed as hallucinated, wrong-class, loose-box, duplicate or
    missed, because the fixes differ; a confidence sweep says where to set the

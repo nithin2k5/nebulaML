@@ -18,6 +18,7 @@ import JSZip from "jszip";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
 
 export default function ProjectImages({ dataset, onRefresh }) {
     const confirm = useConfirm();
@@ -93,7 +94,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
             });
             const data = await res.json();
             if (!res.ok) {
-                toast.error(data.detail || "Could not start indexing");
+                showError(data, "Could not start indexing");
                 return;
             }
             if (!data.job_id) {
@@ -125,7 +126,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
             });
             const data = await res.json();
             if (!res.ok) {
-                toast.error(data.detail || "Search failed");
+                showError(data, "Search failed");
                 return;
             }
             setSearchHits(data.results || []);
@@ -151,7 +152,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
             });
             const data = await res.json();
             if (!res.ok) {
-                toast.error(data.detail || "Similarity search failed");
+                showError(data, "Similarity search failed");
                 return;
             }
             setSearchHits(data.results || []);
@@ -245,7 +246,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
                 if (onRefresh) onRefresh();
             } else {
                 const data = await res.json();
-                toast.error(data.detail || "Failed to delete image");
+                showError(data, "Failed to delete image");
             }
         } catch (err) {
             toast.error("Error deleting image");

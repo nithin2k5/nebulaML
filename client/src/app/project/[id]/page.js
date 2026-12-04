@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,8 @@ import ProjectPublish from "@/components/project/ProjectPublish";
 import ProjectClasses from "@/components/project/ProjectClasses";
 import ProjectWebhooks from "@/components/project/ProjectWebhooks";
 import ProjectTeam from "@/components/project/ProjectTeam";
+import { showError } from "@/lib/errors";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 
 export default function ProjectPage() {
     const params = useParams();
@@ -55,28 +57,15 @@ export default function ProjectPage() {
     };
 
     // Update tab if URL changes (external navigation)
+    // Setting the same tab again is a no-op, so this needs no comparison with
+    // the current one (which also made it read a stale activeTab).
     useEffect(() => {
         const tab = searchParams.get('tab');
-        if (tab && tab !== activeTab) {
-            setActiveTab(tab);
-        }
+        if (tab) setActiveTab(tab);
     }, [searchParams]);
 
-    useEffect(() => {
-        if (params?.id && !authLoading) {
-            if (token) {
-                fetchDataset(params.id);
-                fetchStats(params.id);
-                fetchTrainingJobs(params.id);
-                fetchMonitoringStats(params.id);
-                fetchVersionCount(params.id);
-            } else {
-                setLoading(false);
-            }
-        }
-    }, [params?.id, token, authLoading]);
 
-    const fetchDataset = async (id) => {
+    const fetchDataset = useCallback(async (id) => {
         try {
             const res = await fetch(API_ENDPOINTS.DATASETS.GET(id), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -86,22 +75,22 @@ export default function ProjectPage() {
             setDataset(data);
         } catch (error) {
             console.error(error);
-            toast.error("Failed to load project: " + error.message);
+            showError(error, "Failed to load project");
         } finally {
             setLoading(false);
         }
-    };
+    }, [token]);
 
-    const fetchStats = async (id) => {
+    const fetchStats = useCallback(async (id) => {
         try {
             const res = await fetch(API_ENDPOINTS.DATASETS.STATS(id), {
                 headers: { "Authorization": `Bearer ${token}` }
             });
             if (res.ok) setStats(await res.json());
         } catch (e) { console.error(e); }
-    };
+    }, [token]);
 
-    const fetchTrainingJobs = async (datasetId) => {
+    const fetchTrainingJobs = useCallback(async (datasetId) => {
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.JOBS, {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -123,11 +112,11 @@ export default function ProjectPage() {
                 prevRunningCountRef.current = running.length;
             }
         } catch (e) { console.error(e); }
-    };
+    }, [token]);
 
     // Whether a frozen version exists is what separates "you can train" from
     // "training would fail", so the gate model needs it on this page.
-    const fetchVersionCount = async (datasetId) => {
+    const fetchVersionCount = useCallback(async (datasetId) => {
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.VERSIONS_LIST(datasetId), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -137,9 +126,9 @@ export default function ProjectPage() {
                 setVersionCount((data.versions || []).length);
             }
         } catch (e) { /* non-critical */ }
-    };
+    }, [token]);
 
-    const fetchMonitoringStats = async (datasetId) => {
+    const fetchMonitoringStats = useCallback(async (datasetId) => {
         try {
             const res = await fetch(API_ENDPOINTS.MONITORING.STATS(datasetId), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -149,7 +138,21 @@ export default function ProjectPage() {
                 setMonitoringTotal(data.total_inferences || 0);
             }
         } catch (e) { /* non-critical */ }
-    };
+    }, [token]);
+
+    useEffect(() => {
+        if (params?.id && !authLoading) {
+            if (token) {
+                fetchDataset(params.id);
+                fetchStats(params.id);
+                fetchTrainingJobs(params.id);
+                fetchMonitoringStats(params.id);
+                fetchVersionCount(params.id);
+            } else {
+                setLoading(false);
+            }
+        }
+    }, [params?.id, token, authLoading, fetchDataset, fetchStats, fetchTrainingJobs, fetchMonitoringStats, fetchVersionCount]);
 
     // Keep the pipeline bar live while something is actually running. This used
     // to poll every 8s unconditionally, on every tab and behind a hidden
@@ -181,8 +184,19 @@ export default function ProjectPage() {
         return () => clearTimeout(timer);
     }, [loading]);
 
-    if (loading) return <div className="p-8">Loading project...</div>;
-    if (!dataset) return <div className="p-8">Project not found</div>;
+    if (loading) return <div className="p-6"><PanelSkeleton /></div>;
+    if (!dataset) {
+        return (
+            <div className="p-12 flex flex-col items-center justify-center text-center gap-3">
+                <h2 className="text-lg font-semibold">Project not found</h2>
+                <p className="text-sm text-muted-foreground max-w-sm">
+                    It may have been deleted, or you may not have access to it. Ask the project owner to invite
+                    you, or go back to your projects.
+                </p>
+                <Button onClick={() => router.push("/dashboard")}>Back to my projects</Button>
+            </div>
+        );
+    }
 
     // Derived training job counts for pipeline
     const completedJobs = trainingJobs.filter(j => j.status === 'completed' || j.status === 'success');
@@ -204,25 +218,25 @@ export default function ProjectPage() {
     });
 
     return (
-        <div className="flex flex-col h-screen overflow-hidden bg-black text-white font-sans">
+        <div className="flex flex-col h-[calc(100dvh-3rem)] md:h-screen overflow-hidden bg-black text-white font-sans">
             {/* Project Header */}
-            <header className="h-12 border-b border-white/20 bg-black/80 backdrop-blur-md flex items-center justify-between px-6 shrink-0">
-                <div className="flex items-center gap-4">
+            <header className="h-12 border-b border-white/20 bg-black/80 backdrop-blur-md flex items-center justify-between gap-2 px-3 md:px-6 shrink-0">
+                <div className="flex items-center gap-2 md:gap-4 min-w-0">
                     <Button variant="ghost" size="icon" aria-label="Back to dashboard" onClick={() => router.push("/dashboard")} className="border border-white/20 hover:border-white/50 rounded-none h-8 w-8">
                         <ArrowLeft className="w-4 h-4" />
                     </Button>
-                    <div className="flex items-center gap-3">
-                        <h1 className="font-bold text-sm uppercase tracking-widest flex items-center gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <h1 className="font-bold text-sm uppercase tracking-widest truncate" title={dataset.name}>
                             {dataset.name}
                         </h1>
-                        <Badge variant="outline" className="text-[10px]">{dataset.type || "DETECTION"}</Badge>
+                        <Badge variant="outline" className="text-[10px] hidden sm:inline-flex">{dataset.type || "DETECTION"}</Badge>
                         <span className="text-[10px] font-mono text-gray-500 ml-4 hidden md:inline">
                             {stats?.total_images || 0} images {"·"} {dataset.classes?.length || 0} classes
                         </span>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 md:gap-3 shrink-0">
                     {isTraining && (
                         <div 
                             className="flex items-center gap-2 px-3 py-1 bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-medium cursor-pointer hover:bg-amber-500/20 transition-colors"
@@ -239,7 +253,8 @@ export default function ProjectPage() {
                         </div>
                     )}
                     <Button size="sm" onClick={() => router.push(`/annotate?dataset=${dataset.id}`)}>
-                        Open annotator
+                        <span className="hidden sm:inline">Open annotator</span>
+                        <span className="sm:hidden">Annotate</span>
                     </Button>
                 </div>
             </header>
@@ -251,7 +266,7 @@ export default function ProjectPage() {
             {/* Tabs Navigation similar to Roboflow */}
             <Tabs value={activeTab} onValueChange={handleTabChange} className="flex-1 flex flex-col min-h-0">
                 {isTraining && (
-                    <div className="px-6 py-3 bg-amber-500/10 border-b border-amber-500/30 flex items-center justify-between text-sm">
+                    <div className="px-3 md:px-6 py-3 bg-amber-500/10 border-b border-amber-500/30 flex items-center justify-between gap-2 text-sm">
                         <div className="flex items-center gap-4">
                             <div className="flex items-center gap-2 text-amber-400 font-bold">
                                 <Cpu className="w-4 h-4 animate-pulse" />
@@ -271,7 +286,7 @@ export default function ProjectPage() {
                 )}
 
                 {completionBanner && (
-                    <div className="px-6 py-3 bg-emerald-500/10 border-b border-emerald-500/30 flex items-center justify-between text-sm">
+                    <div className="px-3 md:px-6 py-3 bg-emerald-500/10 border-b border-emerald-500/30 flex flex-wrap items-center justify-between gap-2 text-sm">
                         <div className="flex items-center gap-4">
                             <div className="flex items-center gap-2 text-emerald-400 font-bold">
                                 <CheckCircle className="w-4 h-4 shrink-0" />
@@ -295,7 +310,7 @@ export default function ProjectPage() {
                     </div>
                 )}
 
-                <div className="flex-1 overflow-auto bg-muted/5 p-6">
+                <div className="flex-1 overflow-auto bg-muted/5 p-3 sm:p-6">
                     <div className="max-w-7xl mx-auto h-full">
                         <TabsContent value="overview" className="mt-0 h-full">
                             <ProjectOverview dataset={dataset} stats={stats} trainingJobs={trainingJobs} onRefresh={() => { fetchDataset(dataset.id); fetchStats(dataset.id); }} onNavigate={handleTabChange} />
