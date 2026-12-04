@@ -7,10 +7,13 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { Input } from "@/components/ui/input";
 import { RefreshCw, Brain, CheckCircle, ArrowRight, Loader, Eye, Sparkles, XCircle, Layers, Cpu } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
+import { roleAtLeast } from "@/lib/pipeline";
 
 export default function ProjectActiveLearning({ dataset, onNavigate }) {
     const { token } = useAuth();
@@ -22,6 +25,63 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
     const [selectedImages, setSelectedImages] = useState(new Set());
     const [approvedCount, setApprovedCount] = useState(0);
     const [showRetrainBanner, setShowRetrainBanner] = useState(false);
+    const [retrainConfig, setRetrainConfig] = useState(null);
+    const [retrainThreshold, setRetrainThreshold] = useState(50);
+    const [savingRetrain, setSavingRetrain] = useState(false);
+    // The server refuses non-admins (POST /auto-retrain-config); an unknown
+    // role is treated the same way the sidebar treats it — shown, not hidden.
+    const canConfigureRetrain = !dataset.your_role || roleAtLeast(dataset.your_role, "admin");
+
+    const fetchRetrainConfig = async () => {
+        try {
+            const res = await fetch(API_ENDPOINTS.TRAINING.AUTO_RETRAIN_CONFIG_GET(dataset.id), {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setRetrainConfig(data.config);
+                setRetrainThreshold(data.config?.min_new_annotations ?? 50);
+            }
+        } catch (e) {
+            console.error(e);
+        }
+    };
+
+    const saveRetrainConfig = async (enabled, threshold) => {
+        const value = Math.round(Number(threshold));
+        if (!Number.isFinite(value) || value < 10 || value > 1000) {
+            toast.error("Threshold must be between 10 and 1000 annotations");
+            return;
+        }
+        setSavingRetrain(true);
+        try {
+            const res = await fetch(API_ENDPOINTS.TRAINING.AUTO_RETRAIN_CONFIG, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    dataset_id: dataset.id,
+                    enabled,
+                    min_new_annotations: value
+                })
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setRetrainConfig(data.config);
+                setRetrainThreshold(data.config?.min_new_annotations ?? value);
+                toast.success(enabled ? "Auto-retrain enabled" : "Auto-retrain disabled");
+            } else {
+                const err = await res.json().catch(() => ({}));
+                toast.error(err.detail || "Failed to save auto-retrain settings");
+            }
+        } catch (e) {
+            toast.error("Error: " + e.message);
+        } finally {
+            setSavingRetrain(false);
+        }
+    };
 
     const fetchCompletedJobs = async () => {
         try {
@@ -58,6 +118,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
     useEffect(() => {
         fetchCompletedJobs();
         fetchUncertain();
+        fetchRetrainConfig();
     }, [dataset.id]);
 
     const handleCollect = async () => {
@@ -272,6 +333,64 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
                     </div>
                 </div>
             )}
+
+            {/* Auto-retrain */}
+            <Card>
+                <CardHeader>
+                    <div className="flex items-start justify-between gap-4">
+                        <div>
+                            <CardTitle>Auto-retrain</CardTitle>
+                            <CardDescription>
+                                Once enough new annotations are saved, freeze a new version and train
+                                {" "}YOLOv8n on it (50 epochs). Runs only when preflight passes and a
+                                training slot is free; otherwise it waits for the next save.
+                            </CardDescription>
+                        </div>
+                        <Switch
+                            checked={!!retrainConfig?.enabled}
+                            disabled={!retrainConfig || savingRetrain || !canConfigureRetrain}
+                            onCheckedChange={(checked) => saveRetrainConfig(checked, retrainThreshold)}
+                            aria-label="Enable auto-retrain"
+                        />
+                    </div>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                    <div className="flex items-end gap-3">
+                        <div className="space-y-2">
+                            <Label htmlFor="retrain-threshold">New annotations before retraining</Label>
+                            <Input
+                                id="retrain-threshold"
+                                type="number"
+                                min={10}
+                                max={1000}
+                                className="w-32"
+                                value={retrainThreshold}
+                                disabled={!canConfigureRetrain}
+                                onChange={(e) => setRetrainThreshold(e.target.value)}
+                            />
+                        </div>
+                        <Button
+                            variant="outline"
+                            disabled={
+                                !retrainConfig || savingRetrain || !canConfigureRetrain ||
+                                Number(retrainThreshold) === retrainConfig?.min_new_annotations
+                            }
+                            onClick={() => saveRetrainConfig(!!retrainConfig?.enabled, retrainThreshold)}
+                        >
+                            Save
+                        </Button>
+                    </div>
+                    {retrainConfig?.enabled && (
+                        <p className="text-xs text-muted-foreground">
+                            {retrainConfig.annotations_since_last_train ?? 0} of {retrainConfig.min_new_annotations}
+                            {" "}new annotations since the last automatic run.
+                        </p>
+                    )}
+                    {!canConfigureRetrain && (
+                        <p className="text-xs text-muted-foreground">Only project admins can change this.</p>
+                    )}
+                </CardContent>
+            </Card>
 
             {/* Collection Controls */}
             <Card>
