@@ -315,7 +315,10 @@ async def collect_uncertain(
 
     # The run must be one the caller may use; any job id was accepted before.
     from app.api.v1.endpoints.training import _get_owned_job
-    _get_owned_job(request.model_job_id, current_user)
+    from app.core.license_policy import require_model_allowed, require_run_allowed
+    job = _get_owned_job(request.model_job_id, current_user)
+    require_run_allowed(job)
+    require_model_allowed(request.dataset_id, (job.get("config") or {}).get("model_name", ""))
 
     weights_dir = (_RUNS_BASE / f"job_{request.model_job_id}" / "weights").resolve()
     if not str(weights_dir).startswith(str(_RUNS_BASE)):

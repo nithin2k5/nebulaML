@@ -74,6 +74,24 @@ def get_safe_model_dir(model_name: str) -> Path:
 
     return model_dir
 
+def _require_model_license(model_name: str) -> None:
+    """403 if the run's base model is ruled out by its project's licence policy.
+
+    Downloading or exporting weights is how a model leaves the platform, so a
+    YOLO (AGPL) run in a project that only allows permissive licences stops
+    here. Directories that are not training runs carry no job to check.
+    """
+    if not model_name.startswith(_RUN_PREFIX):
+        return
+    from app.api.v1.endpoints.training import _ensure_jobs_loaded, training_jobs
+    from app.core.license_policy import require_run_allowed
+
+    _ensure_jobs_loaded()
+    job = training_jobs.get(model_name[len(_RUN_PREFIX):])
+    if job is not None:
+        require_run_allowed(job)
+
+
 @router.get("/list")
 async def list_models(current_user: dict = Depends(get_current_user)):
     """
@@ -121,6 +139,7 @@ async def download_model(model_name: str, format: str = "pt", current_user: dict
     Download a trained model
     """
     _require_model_access(model_name, current_user)
+    _require_model_license(model_name)
     model_dir = get_safe_model_dir(model_name)
     weights_dir = model_dir / "weights"
 
@@ -248,6 +267,7 @@ async def export_model(model_name: str, format: str = "onnx", current_user: dict
     Export a trained model to a different format (e.g., onnx, engine, openvino, coreml, torchscript)
     """
     _require_model_access(model_name, current_user, minimum="admin")
+    _require_model_license(model_name)
     model_dir = get_safe_model_dir(model_name)
 
     # Whitelist export formats

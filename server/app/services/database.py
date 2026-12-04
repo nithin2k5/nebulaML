@@ -70,7 +70,7 @@ class DatasetService:
             with db_cursor(dictionary=True) as cursor:
                 cursor.execute("""
                     SELECT id, user_id, name, description, classes, total_images, annotated_images,
-                           created_at, updated_at
+                           license_policy, created_at, updated_at
                     FROM datasets WHERE id = %s
                 """, (dataset_id,))
                 dataset = cursor.fetchone()
@@ -81,6 +81,20 @@ class DatasetService:
             return dataset
         except (Error, RuntimeError) as e:
             logger.error(f"Error getting dataset {dataset_id}: {e}")
+            return None
+
+    @staticmethod
+    def get_license_policy(dataset_id: str) -> Optional[str]:
+        """The project's model licence policy, without loading its images."""
+        try:
+            with db_cursor() as cursor:
+                cursor.execute("SELECT license_policy FROM datasets WHERE id = %s", (dataset_id,))
+                row = cursor.fetchone()
+            return row[0] if row else None
+        except (Error, RuntimeError) as e:
+            # Fail closed would block every project if the column were missing,
+            # so this logs and lets the caller fall back to the default.
+            logger.error(f"Error reading license policy for {dataset_id}: {e}")
             return None
 
     @staticmethod
@@ -175,6 +189,9 @@ class DatasetService:
             if 'classes' in kwargs:
                 updates.append("classes = %s")
                 values.append(json.dumps(kwargs['classes']))
+            if 'license_policy' in kwargs:
+                updates.append("license_policy = %s")
+                values.append(kwargs['license_policy'])
 
             if updates:
                 updates.append("updated_at = CURRENT_TIMESTAMP")

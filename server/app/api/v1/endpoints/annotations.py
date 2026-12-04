@@ -7,7 +7,7 @@ import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 import aiofiles
 from fastapi import (
@@ -1292,6 +1292,8 @@ async def get_dataset_stats(
 class DatasetPatch(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
+    # "any" or "permissive"; see app/core/license_policy.py
+    license_policy: Optional[Literal["any", "permissive"]] = None
 
     @field_validator("name")
     @classmethod
@@ -1359,7 +1361,7 @@ async def update_dataset_details(
     patch: DatasetPatch,
     current_user: dict = Depends(get_current_user),
 ):
-    """Rename a project or edit its description."""
+    """Rename a project, edit its description, or set its model licence policy."""
     _require_class_admin(dataset_id, current_user)
 
     fields = {
@@ -1518,7 +1520,9 @@ async def update_image_split(
     })
 
 
-def _resolve_auto_label_model(model_name: str, job_id: Optional[str], current_user: dict) -> tuple:
+def _resolve_auto_label_model(
+    model_name: str, job_id: Optional[str], current_user: dict, dataset_id: Optional[str] = None
+) -> tuple:
     """Turn the caller's model choice into (weights path, backend).
 
     Two kinds of choice are valid. A trained run — the modal sends its
@@ -1530,13 +1534,19 @@ def _resolve_auto_label_model(model_name: str, job_id: Optional[str], current_us
     treated as a file path and failed, and any other string was loaded as a
     path on the server — a .pt file is a pickle. A job_id whose weights were
     missing silently fell back to COCO yolov8n.
+
+    The model must also pass the licence policy of the project being labelled,
+    and a run that of the project it was trained on.
     """
     from app.api.v1.endpoints.training import _get_owned_job
+    from app.core.license_policy import require_model_allowed, require_run_allowed
     from app.services.model_registry import get_allowed_model_keys, get_backend
 
     run_id = job_id or (model_name[len("job_"):] if model_name.startswith("job_") else None)
     if run_id:
         job = _get_owned_job(run_id, current_user)
+        require_run_allowed(job)
+        require_model_allowed(dataset_id, (job.get("config") or {}).get("model_name", ""))
         weights = _RUNS_BASE / f"job_{run_id}" / "weights" / "best.pt"
         if not weights.exists():
             raise HTTPException(status_code=404, detail="That training run has no weights to label with")
@@ -1545,6 +1555,7 @@ def _resolve_auto_label_model(model_name: str, job_id: Optional[str], current_us
 
     if model_name not in get_allowed_model_keys():
         raise HTTPException(status_code=400, detail=f"Unknown model '{model_name}'")
+    require_model_allowed(dataset_id, model_name)
     return model_name, get_backend(model_name)
 
 
@@ -1692,7 +1703,7 @@ async def auto_label_images(
 
     dataset = db_dataset
 
-    model_path, model_type = _resolve_auto_label_model(model_name, job_id, current_user)
+    model_path, model_type = _resolve_auto_label_model(model_name, job_id, current_user, dataset_id)
 
     target_images = []
 

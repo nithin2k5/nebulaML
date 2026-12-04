@@ -282,6 +282,21 @@ def model_availability(model_name: str) -> Tuple[bool, str]:
     return True, ""
 
 
+# Licences that allow closed-source commercial use and network serving without
+# the source-disclosure obligations of AGPL.
+PERMISSIVE_LICENSES = frozenset({"Apache-2.0", "BSD-3-Clause", "MIT"})
+
+
+def is_permissive(model_name: str) -> bool:
+    """True for a registered model under a permissive licence.
+
+    An unregistered name is treated as not permissive: a project that asked for
+    licence safety should not get it by default from a model nobody vetted.
+    """
+    info = MODEL_REGISTRY.get(model_name)
+    return info is not None and info.license in PERMISSIVE_LICENSES
+
+
 def get_models_by_task(task: str) -> list:
     """Return all models that train a given task."""
     return [m for m in MODEL_REGISTRY.values() if m.task == task]
@@ -313,6 +328,7 @@ def get_registry_for_api() -> list:
             "display_name": m.display_name,
             "backend": m.backend,
             "license": m.license,
+            "permissive": m.license in PERMISSIVE_LICENSES,
             "params": m.params,
             "description": m.description,
             "default_imgsz": m.default_imgsz,

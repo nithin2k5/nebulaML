@@ -278,6 +278,28 @@ def migrate_dataset_versions_task(connection) -> None:
         raise
 
 
+def migrate_datasets_license_policy(connection) -> None:
+    """Add `datasets.license_policy`; existing projects keep allowing any model."""
+    try:
+        cur = connection.cursor()
+        cur.execute("SHOW TABLES LIKE 'datasets'")
+        if not cur.fetchone():
+            cur.close()
+            return
+        cur.execute("SHOW COLUMNS FROM datasets LIKE 'license_policy'")
+        if not cur.fetchone():
+            cur.execute(
+                "ALTER TABLE datasets "
+                "ADD COLUMN license_policy VARCHAR(16) NOT NULL DEFAULT 'any'"
+            )
+            logger.info("Migrated: added datasets.license_policy")
+        connection.commit()
+        cur.close()
+    except Error as e:
+        logger.error(f"migrate_datasets_license_policy: {e}")
+        raise
+
+
 def migrate_evaluations(connection) -> None:
     """Add columns `evaluations` gained after it first shipped.
 
@@ -422,6 +444,7 @@ def create_tables():
                 classes JSON NOT NULL,
                 total_images INT DEFAULT 0,
                 annotated_images INT DEFAULT 0,
+                license_policy VARCHAR(16) NOT NULL DEFAULT 'any',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -493,6 +516,7 @@ def create_tables():
         """)
         logger.info("✓ Table 'dataset_versions' ready")
         migrate_dataset_versions_task(connection)
+        migrate_datasets_license_policy(connection)
 
         # Dataset Version Images table
         cursor.execute("""

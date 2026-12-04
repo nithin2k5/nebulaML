@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, validator
 
 from app.api.v1.endpoints.auth import get_current_user
+from app.core.license_policy import project_policy, require_model_allowed
 from app.services import webhooks as webhook_service
 
 # Import trainer
@@ -425,6 +426,7 @@ async def start_micro_training(
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], "admin")
+    require_model_allowed(dataset_id, model_name)
 
     _assert_capacity()
     try:
@@ -714,12 +716,28 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
 # ── Auto-retrain ─────────────────────────────────────────────────────────────
 
 AUTO_RETRAIN_MODEL = "yolov8n.pt"
+# Tried in order for projects that only allow permissive licences: the first
+# this server can run wins. Faster R-CNN needs only torchvision, so there is
+# always one.
+AUTO_RETRAIN_PERMISSIVE_MODELS = ("rtdetr-r18", "fasterrcnn-mobilenet")
 
 
-def _auto_retrain_config() -> TrainingConfig:
+def _auto_retrain_config(dataset_id: Optional[str] = None) -> TrainingConfig:
+    if project_policy(dataset_id) != "permissive":
+        return TrainingConfig(
+            epochs=50, batch_size=16, img_size=640,
+            model_name=AUTO_RETRAIN_MODEL, patience=20, strict_epochs=False,
+        )
+    from app.services.model_registry import MODEL_REGISTRY
+
+    key = next(k for k in AUTO_RETRAIN_PERMISSIVE_MODELS if model_availability(k)[0])
+    info = MODEL_REGISTRY[key]
     return TrainingConfig(
-        epochs=50, batch_size=16, img_size=640,
-        model_name=AUTO_RETRAIN_MODEL, patience=20, strict_epochs=False,
+        epochs=info.default_epochs or 50,
+        batch_size=info.default_batch or 4,
+        img_size=info.default_imgsz,
+        learning_rate=info.default_lr,
+        model_name=key, patience=20, strict_epochs=False,
     )
 
 
@@ -738,7 +756,7 @@ def start_auto_retrain(
     if active >= MAX_CONCURRENT_JOBS:
         return None
 
-    config = _auto_retrain_config()
+    config = _auto_retrain_config(dataset_id)
     job_id = str(uuid.uuid4())
     training_jobs[job_id] = {
         "status": "pending",
@@ -1117,6 +1135,9 @@ async def start_training_from_dataset(
         if not dataset:
             raise HTTPException(status_code=404, detail="Dataset not found")
         require_role(request.dataset_id, current_user["id"], dataset["user_id"], "admin")
+        # After TrainingConfig's validators, so a preset that picked the model
+        # is checked too.
+        require_model_allowed(request.dataset_id, request.config.model_name)
 
         _assert_capacity()
 

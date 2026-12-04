@@ -122,7 +122,12 @@ def _resolve_job_weights(job_id: str) -> str:
     )
 
 
-def _resolve_model(job_id: Optional[str], model_name: Optional[str], current_user: dict) -> tuple:
+def _resolve_model(
+    job_id: Optional[str],
+    model_name: Optional[str],
+    current_user: dict,
+    dataset_id: Optional[str] = None,
+) -> tuple:
     """(weights path, backend, cache version) for a predict request.
 
     A trained run is resolved through the same access rule as every other job
@@ -130,12 +135,17 @@ def _resolve_model(job_id: Optional[str], model_name: Optional[str], current_use
     user (or API key) could run inference with another user's model. A stock
     model must be a registry key: any other string was handed to the loader as
     a path on the server, and a .pt file is a pickle.
+
+    Both are held to the licence policy: a run to its own project's, a stock
+    model to that of the project it is being tried from (dataset_id), if any.
     """
     from app.api.v1.endpoints.training import _get_owned_job
+    from app.core.license_policy import require_model_allowed, require_run_allowed
     from app.services.model_registry import get_allowed_model_keys, get_backend
 
     if job_id:
         job = _get_owned_job(job_id, current_user)
+        require_run_allowed(job)
         return (
             _resolve_job_weights(job_id),
             _get_job_model_type(job_id),
@@ -144,6 +154,10 @@ def _resolve_model(job_id: Optional[str], model_name: Optional[str], current_use
     name = model_name or "yolov8n.pt"
     if name not in get_allowed_model_keys():
         raise HTTPException(status_code=400, detail=f"Unknown model '{name}'")
+    if dataset_id:
+        from app.api.v1.endpoints.training import _require_dataset_role
+        _require_dataset_role(dataset_id, current_user, "viewer")
+        require_model_allowed(dataset_id, name)
     return name, get_backend(name), None
 
 
@@ -156,6 +170,7 @@ async def predict_image(
     iou: Optional[float] = Form(0.45),
     model_name: Optional[str] = Form("yolov8n.pt"),
     job_id: Optional[str] = Form(None),
+    dataset_id: Optional[str] = Form(None),
     agnostic_nms: Optional[bool] = Form(False),
     augment: Optional[bool] = Form(False),
     current_user: dict = Depends(get_current_user)
@@ -167,7 +182,7 @@ async def predict_image(
     """
     try:
         # Determine model path and type
-        model_path, model_type, version = _resolve_model(job_id, model_name, current_user)
+        model_path, model_type, version = _resolve_model(job_id, model_name, current_user, dataset_id)
 
         # Get cached model
         inference_model = get_inference_model(model_path, model_type, version)
@@ -219,6 +234,7 @@ async def predict_batch(
     augment: Optional[bool] = Form(False),
     model_name: Optional[str] = Form("yolov8n.pt"),
     job_id: Optional[str] = Form(None),
+    dataset_id: Optional[str] = Form(None),
     current_user: dict = Depends(get_current_user)
 ):
     """
@@ -230,7 +246,7 @@ async def predict_batch(
 
     try:
         # Resolve model path and type (same logic as /predict)
-        model_path, model_type, version = _resolve_model(job_id, model_name, current_user)
+        model_path, model_type, version = _resolve_model(job_id, model_name, current_user, dataset_id)
 
         inference_model = get_inference_model(model_path, model_type, version)
 
