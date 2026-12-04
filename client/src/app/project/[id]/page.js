@@ -31,6 +31,7 @@ import ProjectPublish from "@/components/project/ProjectPublish";
 import ProjectClasses from "@/components/project/ProjectClasses";
 import ProjectWebhooks from "@/components/project/ProjectWebhooks";
 import ProjectTeam from "@/components/project/ProjectTeam";
+import { showError } from "@/lib/errors";
 
 export default function ProjectPage() {
     const params = useParams();
@@ -86,7 +87,7 @@ export default function ProjectPage() {
             setDataset(data);
         } catch (error) {
             console.error(error);
-            toast.error("Failed to load project: " + error.message);
+            showError(error, "Failed to load project");
         } finally {
             setLoading(false);
         }

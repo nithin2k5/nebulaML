@@ -409,7 +409,7 @@ export default function ProjectHealth({ params }) {
                             </div>
                         ))}
 
-                        {/* Au Config */}
+                        {/* Auto-generated Config */}
                         <div className="mt-4 p-4 border border-white/10 rounded-none bg-zinc-950/50">
                             <h4 className="text-xs font-uppercase text-gray-500 font-bold mb-3 tracking-wider">SUGGESTED TRAINING CONFIG</h4>
                             <div className="grid grid-cols-2 gap-4 text-sm">

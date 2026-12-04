@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
+import { showError } from "@/lib/errors";
 
 export default function TestTab() {
   const { token } = useAuth();
@@ -180,7 +181,7 @@ export default function TestTab() {
       setInferenceTime(Date.now() - startTime);
       toast.success(`Detected ${data.num_detections || 0} object(s)`);
     } catch (error) {
-      toast.error("Inference failed: " + error.message);
+      showError(error, "Inference failed");
     } finally {
       setRunning(false);
     }

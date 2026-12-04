@@ -14,6 +14,7 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { roleAtLeast } from "@/lib/pipeline";
+import { showError } from "@/lib/errors";
 
 export default function ProjectActiveLearning({ dataset, onNavigate }) {
     const { token } = useAuth();
@@ -74,10 +75,10 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
                 toast.success(enabled ? "Auto-retrain enabled" : "Auto-retrain disabled");
             } else {
                 const err = await res.json().catch(() => ({}));
-                toast.error(err.detail || "Failed to save auto-retrain settings");
+                showError(err, "Failed to save auto-retrain settings");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setSavingRetrain(false);
         }
@@ -177,11 +178,11 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
                 }
             } else {
                 const err = await res.json();
-                toast.error(err.detail || "Failed to collect predictions");
+                showError(err, "Failed to collect predictions");
                 setCollecting(false);
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
             setCollecting(false);
         }
     };
@@ -211,10 +212,10 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
                 fetchUncertain();
             } else {
                 const err = await res.json();
-                toast.error(err.detail || "Failed to reject images");
+                showError(err, "Failed to reject images");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         }
     };
 
@@ -256,7 +257,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
                 setShowRetrainBanner(true);
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         }
     };
 

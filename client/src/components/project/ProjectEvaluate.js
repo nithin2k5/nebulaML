@@ -17,6 +17,8 @@ import {
     TrendingDown,
     TrendingUp,
 } from "lucide-react";
+import { showError } from "@/lib/errors";
+import { MetricHint, ModelVerdict } from "@/components/ModelVerdict";
 
 // The five failure kinds the server reports, with the reading each one implies.
 // Keeping the explanation next to the label is the difference between a
@@ -190,7 +192,7 @@ export default function ProjectEvaluate({ dataset }) {
             });
             const data = await res.json();
             if (!res.ok) {
-                toast.error(data.detail || "Could not start evaluation");
+                showError(data, "Could not start evaluation");
                 return;
             }
             setRunningId(data.evaluation_id);
@@ -267,7 +269,7 @@ export default function ProjectEvaluate({ dataset }) {
             );
             const data = await res.json();
             if (!res.ok) {
-                toast.error(data.detail || "Could not compare");
+                showError(data, "Could not compare");
                 return;
             }
             setComparison(data);
@@ -375,18 +377,19 @@ export default function ProjectEvaluate({ dataset }) {
 
             {evaluation && (
                 <>
+                    <ModelVerdict metrics={metrics} />
                     {/* Headline metrics */}
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                         {[
-                            ["mAP@50", metrics.map50],
-                            ["mAP@50-95", metrics["map50-95"]],
-                            ["Precision", metrics.precision],
-                            ["Recall", metrics.recall],
-                        ].map(([label, value]) => (
+                            ["mAP@50", metrics.map50, "map50"],
+                            ["mAP@50-95", metrics["map50-95"], "map50-95"],
+                            ["Precision", metrics.precision, "precision"],
+                            ["Recall", metrics.recall, "recall"],
+                        ].map(([label, value, hint]) => (
                             <Card key={label} className="rounded-none">
                                 <CardHeader className="pb-2">
-                                    <CardTitle className="text-sm font-medium text-muted-foreground">
-                                        {label}
+                                    <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-1">
+                                        {label} <MetricHint metric={hint} />
                                     </CardTitle>
                                 </CardHeader>
                                 <CardContent>

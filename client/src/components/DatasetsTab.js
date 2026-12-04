@@ -19,6 +19,7 @@ import {
   Database, ChevronRight, Upload, Folder, Check,
   FolderKanban
 } from "lucide-react";
+import { showError } from "@/lib/errors";
 
 export default function DatasetsTab() {
   const confirm = useConfirm();
@@ -113,10 +114,10 @@ export default function DatasetsTab() {
         router.push(`/project/${data.dataset_id}`);
       } else {
         const err = await response.json();
-        toast.error(err.detail || "Create failed");
+        showError(err, "Create failed");
       }
     } catch (error) {
-      toast.error("Error: " + error.message);
+      showError(error);
     }
   };
 
@@ -138,7 +139,7 @@ export default function DatasetsTab() {
         toast.error("Delete failed");
       }
     } catch (error) {
-      toast.error("Delete error: " + error.message);
+      showError(error, "Delete error");
     }
   };
 

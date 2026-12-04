@@ -12,6 +12,7 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -89,7 +90,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
-                toast.error(data.detail || "The change was rejected");
+                showError(data, "The change was rejected");
                 return false;
             }
             toast.success(describe(data));
@@ -98,7 +99,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
             onRefresh?.();
             return true;
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
             return false;
         } finally {
             setBusy(false);

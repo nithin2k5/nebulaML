@@ -12,6 +12,7 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
 
 export default function ProjectDeploy({ dataset }) {
     const confirm = useConfirm();
@@ -72,7 +73,7 @@ export default function ProjectDeploy({ dataset }) {
                 toast.error("Failed to load trained models");
             }
         } catch (e) {
-            toast.error("Error loading models: " + e.message);
+            showError(e, "Error loading models");
         }
     }, [dataset?.id, dataset?.license_policy, token]);
 
@@ -110,7 +111,7 @@ export default function ProjectDeploy({ dataset }) {
                 toast.error("Failed to generate key");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setGeneratingKey(false);
         }
@@ -252,7 +253,7 @@ export default function ProjectDeploy({ dataset }) {
             
             toast.success(`Exported ${format} successfully`);
         } catch (error) {
-            toast.error(error.message);
+            showError(error);
         } finally {
             setExportingFormat(null);
         }
@@ -308,7 +309,7 @@ export default function ProjectDeploy({ dataset }) {
             }).catch(() => {});
         } catch (error) {
             console.error("Inference error:", error);
-            toast.error("Inference failed: " + error.message);
+            showError(error, "Inference failed");
         } finally {
             setIsLoading(false);
         }

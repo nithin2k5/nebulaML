@@ -12,6 +12,7 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
 
 const EVENT_LABELS = {
     "training.completed": "Training finished",
@@ -90,7 +91,7 @@ export default function ProjectWebhooks({ dataset }) {
             if (!res.ok) {
                 // The server explains a refused URL (non-public address, plain
                 // http), which is the whole content of the error.
-                toast.error(data.detail || "Could not add the webhook");
+                showError(data, "Could not add the webhook");
                 return;
             }
             setNewSecret(data.secret);
@@ -98,7 +99,7 @@ export default function ProjectWebhooks({ dataset }) {
             toast.success("Webhook added");
             fetchHooks();
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setBusy(false);
         }
@@ -114,7 +115,7 @@ export default function ProjectWebhooks({ dataset }) {
             if (!res.ok) throw new Error("Request failed");
             fetchHooks();
         } catch (e) {
-            toast.error("Could not update the webhook: " + e.message);
+            showError(e, "Could not update the webhook");
         }
     };
 
@@ -134,7 +135,7 @@ export default function ProjectWebhooks({ dataset }) {
             }
             fetchHooks();
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setBusy(false);
         }
@@ -160,7 +161,7 @@ export default function ProjectWebhooks({ dataset }) {
             toast.success("Webhook deleted");
             fetchHooks();
         } catch (e) {
-            toast.error("Could not delete: " + e.message);
+            showError(e, "Could not delete");
         }
     };
 

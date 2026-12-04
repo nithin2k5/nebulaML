@@ -12,6 +12,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
 
 export default function ModelsTab() {
   const confirm = useConfirm();
@@ -77,7 +78,7 @@ export default function ModelsTab() {
         toast.error("Delete failed");
       }
     } catch (error) {
-      toast.error("Delete failed: " + error.message);
+      showError(error, "Delete failed");
     }
   };
 

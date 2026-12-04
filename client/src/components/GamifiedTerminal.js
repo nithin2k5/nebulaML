@@ -23,7 +23,7 @@ export default function GamifiedTerminal({ output, onCommand, isRunning = false 
         setLogs(lines);
     }, [output]);
 
-    // Au to bottom
+    // Auto-scroll to bottom
     useEffect(() => {
         bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     }, [logs]);

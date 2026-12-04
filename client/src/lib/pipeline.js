@@ -64,6 +64,7 @@ export const PHASES = [
 export const STEPS = [
     {
         id: "overview",
+        essential: true,
         label: "Overview",
         phase: "project",
         icon: LayoutDashboard,
@@ -74,6 +75,7 @@ export const STEPS = [
 
     {
         id: "upload",
+        essential: true,
         label: "Upload",
         phase: "data",
         icon: Upload,
@@ -83,6 +85,7 @@ export const STEPS = [
     },
     {
         id: "images",
+        essential: true,
         label: "Images",
         phase: "data",
         icon: Grid,
@@ -92,6 +95,7 @@ export const STEPS = [
     },
     {
         id: "annotate",
+        essential: true,
         label: "Annotate",
         phase: "data",
         icon: ImageIcon,
@@ -113,6 +117,7 @@ export const STEPS = [
 
     {
         id: "generate",
+        essential: true,
         label: "Version",
         phase: "build",
         icon: Layers,
@@ -122,6 +127,7 @@ export const STEPS = [
     },
     {
         id: "train",
+        essential: true,
         label: "Train",
         phase: "build",
         icon: Cpu,
@@ -157,6 +163,7 @@ export const STEPS = [
 
     {
         id: "test",
+        essential: true,
         label: "Test",
         phase: "operate",
         icon: TestTube2,
@@ -166,6 +173,7 @@ export const STEPS = [
     },
     {
         id: "deploy",
+        essential: true,
         label: "Deploy",
         phase: "operate",
         icon: Code,
@@ -255,6 +263,17 @@ export function stepsInPhase(phaseId) {
  * The steps grouped for navigation, in pipeline order.
  * Phases with no visible steps are dropped so a filtered nav has no empty headings.
  */
+/**
+ * The steps to offer in the given UI mode. Simple mode keeps the steps marked
+ * `essential` — enough to take a first project from images to a working
+ * model — plus *alwaysShow* (the open tab), so a link to any tool still lands
+ * somewhere visible.
+ */
+export function stepsForMode(steps, mode, alwaysShow = null) {
+    if (mode !== "simple") return steps;
+    return steps.filter((s) => s.essential || s.id === alwaysShow);
+}
+
 export function navGroups(steps = STEPS) {
     return PHASES.map((phase) => ({
         phase,

@@ -13,6 +13,8 @@ import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { formatMetricValue } from "@/lib/utils";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
+import { MetricHint, ModelVerdict } from "@/components/ModelVerdict";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -89,16 +91,20 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
             a.click();
             URL.revokeObjectURL(url);
             toast.success("Model downloaded");
-        }).catch(err => toast.error(err.message));
+        }).catch(err => showError(err));
     };
 
     const usedVersion = versions.find(v => v.id?.toString() === job.version_id?.toString());
 
+    // [label, value, glossary key]. OCR runs report accuracy and character
+    // error rate instead of mAP, and showed no metrics here at all before.
     const finalMetrics = [
-        ["mAP50",    job.metrics?.map50    ?? job.metrics?.["map50"]],
-        ["mAP50-95", job.metrics?.["map50-95"] ?? job.metrics?.["map50_95"]],
-        ["Precision", job.metrics?.precision],
-        ["Recall",   job.metrics?.recall],
+        ["mAP50",    job.metrics?.map50    ?? job.metrics?.["map50"], "map50"],
+        ["mAP50-95", job.metrics?.["map50-95"] ?? job.metrics?.["map50_95"], "map50-95"],
+        ["Precision", job.metrics?.precision, "precision"],
+        ["Recall",   job.metrics?.recall, "recall"],
+        ["Accuracy", job.metrics?.accuracy, "accuracy"],
+        ["Char error rate", job.metrics?.cer, "cer"],
     ].filter(([, v]) => v != null);
 
     return (
@@ -184,12 +190,15 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
             </div>
 
             {/* ── Metrics banner (always at top when completed) ── */}
+            {isCompleted && (
+                <ModelVerdict metrics={job.metrics} valIsTrain={!!usedVersion?.augmentations?._val_is_train} />
+            )}
             {isCompleted && finalMetrics.length > 0 && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {finalMetrics.map(([label, val]) => (
+                    {finalMetrics.map(([label, val, hint]) => (
                         <div key={label}
                             className="rounded-none border border-emerald-500/20    px-4 py-3.5 flex flex-col gap-1.5">
-                            <span className="text-xs font-medium text-emerald-400/70 uppercase tracking-wide">{label}</span>
+                            <span className="text-xs font-medium text-emerald-400/70 uppercase tracking-wide flex items-center gap-1">{label} <MetricHint metric={hint} /></span>
                             <span className="text-2xl font-bold font-mono tabular-nums text-emerald-400 leading-none">
                                 {formatMetricValue(val)}
                             </span>
@@ -362,7 +371,7 @@ export default function ProjectVersions({ dataset, onDeploy }) {
                 toast.error("Failed to load training jobs");
             }
         } catch (e) {
-            toast.error("Error loading jobs: " + e.message);
+            showError(e, "Error loading jobs");
         }
     };
 
@@ -406,10 +415,10 @@ export default function ProjectVersions({ dataset, onDeploy }) {
                 toast.success(data.message || "Cancellation requested");
                 fetchJobs();
             } else {
-                toast.error(data.detail || "Failed to cancel");
+                showError(data, "Failed to cancel");
             }
         } catch (e) {
-            toast.error(e.message || "Cancel failed");
+            showError(e, "Cancel failed");
         }
     };
 
@@ -430,10 +439,10 @@ export default function ProjectVersions({ dataset, onDeploy }) {
                 fetchJobs();
             } else {
                 const err = await res.json().catch(() => ({}));
-                toast.error(err.detail || "Failed to delete job");
+                showError(err, "Failed to delete job");
             }
         } catch (e) {
-            toast.error("Failed to delete job: " + e.message);
+            showError(e, "Failed to delete job");
         }
     };
 

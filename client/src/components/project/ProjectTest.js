@@ -11,6 +11,8 @@ import {
   Loader2, RefreshCw, Image as ImageIcon, Cpu, ChevronDown, Target,
   Zap, BarChart2, Eye, Trash2, FlaskConical, SlidersHorizontal, ArrowLeft
 } from "lucide-react";
+import { showError } from "@/lib/errors";
+import ReadTextPanel from "@/components/project/ReadTextPanel";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -40,6 +42,10 @@ function StatPill({ label, value, color = "indigo" }) {
 export default function ProjectTest({ dataset }) {
   const { token } = useAuth();
   const [models, setModels]               = useState([]);
+  const [projectJobs, setProjectJobs]     = useState([]);
+  // "detect" runs object models on images; "read" reads text (heat numbers)
+  // with an OCR run. The switch only appears once the project has one.
+  const [mode, setMode]                   = useState("detect");
   const [selectedModel, setSelectedModel] = useState(null);
   const [modelOpen, setModelOpen]         = useState(false);
   const [testImages, setTestImages]       = useState([]);
@@ -91,6 +97,7 @@ export default function ProjectTest({ dataset }) {
       let datasetJobIds = new Set();
       if (jobsRes.ok) {
         const jobsData = await jobsRes.json();
+        setProjectJobs(jobsData.jobs || []);
         (jobsData.jobs || []).forEach(j => {
           if (
             j.dataset_id === dataset.id &&
@@ -189,7 +196,7 @@ export default function ProjectTest({ dataset }) {
       toast.success(`${normalised.predictions.length} detection${normalised.predictions.length !== 1 ? "s" : ""} found`);
     } catch (err) {
       console.error(err);
-      toast.error("Inference failed: " + err.message);
+      showError(err, "Inference failed");
       setTestImages(prev => { const u = [...prev]; u[idx] = { ...u[idx], loading: false }; return u; });
     }
   };
@@ -256,7 +263,7 @@ export default function ProjectTest({ dataset }) {
         setBatchProgress(Math.round((done / pending.length) * 100));
       } catch (err) {
         console.error(err);
-        toast.error(err.message);
+        showError(err);
         setTestImages(prev => prev.map(img => chunk.some(c => c.id === img.id) ? { ...img, loading: false } : img));
       }
     }
@@ -412,6 +419,44 @@ export default function ProjectTest({ dataset }) {
     );
   }
 
+  const hasOcrRuns = projectJobs.some(j =>
+    j.dataset_id === dataset.id && (j.model_type === "ocr" || (j.config?.model_name || "").startsWith("trocr"))
+  );
+  const modeSwitch = hasOcrRuns && (
+    <div role="radiogroup" aria-label="What to test" className="inline-grid grid-cols-2 border border-white/15 text-sm w-fit">
+      {[["detect", "Detect objects"], ["read", "Read text (OCR)"]].map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          role="radio"
+          aria-checked={mode === value}
+          onClick={() => setMode(value)}
+          className={`px-4 py-1.5 transition-colors ${mode === value ? "bg-violet-500/20 text-violet-200" : "text-gray-400 hover:text-white"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (mode === "read" && hasOcrRuns) {
+    return (
+      <div className="flex flex-col gap-6 h-full">
+        <div>
+          <h2 className="text-xl font-semibold flex items-center gap-2">
+            <FlaskConical className="w-5 h-5 text-violet-400" />
+            Read text
+          </h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Read a heat number from captures of a bloom face, and check it against the expected list
+          </p>
+        </div>
+        {modeSwitch}
+        <ReadTextPanel dataset={dataset} token={token} jobs={projectJobs} />
+      </div>
+    );
+  }
+
   // ── main render ──
   return (
     <div className="flex flex-col gap-6 h-full">
@@ -440,6 +485,8 @@ export default function ProjectTest({ dataset }) {
           )}
         </div>
       </div>
+
+      {modeSwitch}
 
       {/* ── Body: 3-column layout ── */}
       <div className="grid grid-cols-[260px_1fr] gap-5 flex-1 min-h-0">

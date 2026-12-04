@@ -32,6 +32,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
 import { cn } from "@/lib/utils";
+import { showError } from "@/lib/errors";
 
 // Offered to the publisher; the server keeps the authoritative allowlist.
 const FORMATS = [
@@ -163,10 +164,10 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                 fetchPublications();
                 copyLink(body.slug);
             } else {
-                toast.error(body.detail || "Could not publish");
+                showError(body, "Could not publish");
             }
         } catch (e) {
-            toast.error(String(e));
+            showError(e);
         } finally {
             setPublishing(false);
         }
@@ -197,7 +198,7 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                 toast.error("Could not revoke that link");
             }
         } catch (e) {
-            toast.error(String(e));
+            showError(e);
         }
     };
 
@@ -214,7 +215,7 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                 toast.error("Could not change that setting");
             }
         } catch (e) {
-            toast.error(String(e));
+            showError(e);
         }
     };
 

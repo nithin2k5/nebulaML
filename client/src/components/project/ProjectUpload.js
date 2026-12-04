@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
+import { showError } from "@/lib/errors";
 
 export default function ProjectUpload({ dataset, onUploadComplete, onNavigate }) {
     const { token } = useAuth();
@@ -101,10 +102,10 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                 }
                 if (onUploadComplete) onUploadComplete();
             } else {
-                toast.error(data.detail || "Upload failed");
+                showError(data, "Upload failed");
             }
         } catch (error) {
-            toast.error("Upload error: " + error.message);
+            showError(error, "Upload error");
         } finally {
             setUploading(false);
             setUploadProgress("");
@@ -145,10 +146,10 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                 );
                 if (onUploadComplete) onUploadComplete();
             } else {
-                toast.error(data.detail || "Frame extraction failed");
+                showError(data, "Frame extraction failed");
             }
         } catch (error) {
-            toast.error("Video extraction error: " + error.message);
+            showError(error, "Video extraction error");
         } finally {
             setUploading(false);
             setUploadProgress("");
@@ -187,10 +188,10 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                 });
                 if (onUploadComplete) onUploadComplete();
             } else {
-                toast.error(data.detail || "Import failed");
+                showError(data, "Import failed");
             }
         } catch (error) {
-            toast.error("Import error: " + error.message);
+            showError(error, "Import error");
         } finally {
             setUploading(false);
             setUploadProgress("");

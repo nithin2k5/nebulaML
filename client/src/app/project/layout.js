@@ -7,7 +7,8 @@ import { Home } from "lucide-react";
 import Link from "next/link";
 import { Toaster } from 'sonner';
 import { cn } from "@/lib/utils";
-import { navGroups, visibleSteps } from "@/lib/pipeline";
+import { navGroups, stepsForMode, visibleSteps } from "@/lib/pipeline";
+import { UI_MODES, useUiMode } from "@/lib/uiMode";
 import { API_ENDPOINTS } from "@/lib/config";
 
 function GridBackground() {
@@ -25,6 +26,10 @@ export default function ProjectLayout({ children }) {
     const searchParams = useSearchParams();
     const currentTab = searchParams.get('tab');
     const [role, setRole] = useState(null);
+    const [uiMode, setUiMode] = useUiMode();
+    const roleSteps = visibleSteps(role);
+    const shownSteps = stepsForMode(roleSteps, uiMode, currentTab || "overview");
+    const hiddenCount = roleSteps.length - stepsForMode(roleSteps, UI_MODES.SIMPLE).length;
 
     // The per-project role decides which steps are worth offering. hasPermission
     // above reads the global account permissions, which say nothing about this
@@ -78,7 +83,11 @@ export default function ProjectLayout({ children }) {
                 <nav className="flex-1 py-4 px-2 md:px-3 space-y-2 overflow-y-auto">
                     <SidebarItem icon={Home} label="DASHBOARD" href="/dashboard" />
 
-                    {params.id && navGroups(visibleSteps(role)).map(({ phase, steps }, i) => (
+                    {params.id && hiddenCount > 0 && (
+                        <ModeSwitch mode={uiMode} onChange={setUiMode} hiddenCount={hiddenCount} />
+                    )}
+
+                    {params.id && navGroups(shownSteps).map(({ phase, steps }, i) => (
                         <div key={phase.id} className="space-y-1">
                             <div className="pt-4 pb-2 px-2 hidden md:block text-[10px] font-mono text-gray-500 uppercase tracking-widest">
                                 {phase.ambient ? phase.label : `${i + 1} // ${phase.label}`}
@@ -117,6 +126,52 @@ export default function ProjectLayout({ children }) {
                 {children}
             </main>
             <Toaster />
+        </div>
+    );
+}
+
+function ModeSwitch({ mode, onChange, hiddenCount }) {
+    const simple = mode === UI_MODES.SIMPLE;
+    return (
+        <div className="pt-3 px-1">
+            <div
+                role="radiogroup"
+                aria-label="How many tools to show"
+                className="hidden md:grid grid-cols-2 border border-white/15 text-[10px] font-mono uppercase tracking-wider"
+            >
+                {[
+                    [UI_MODES.SIMPLE, "Simple"],
+                    [UI_MODES.ALL, "All tools"],
+                ].map(([value, label]) => (
+                    <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={mode === value}
+                        onClick={() => onChange(value)}
+                        className={cn(
+                            "py-1.5 transition-colors",
+                            mode === value ? "bg-violet-500/20 text-violet-300" : "text-gray-500 hover:text-white"
+                        )}
+                    >
+                        {label}
+                    </button>
+                ))}
+            </div>
+            <p className="hidden md:block text-[10px] text-gray-500 mt-1.5 px-1 leading-snug">
+                {simple
+                    ? `Showing the essentials. ${hiddenCount} more tools (evaluation, monitoring, team…) under "All tools".`
+                    : "Showing every tool. Switch to Simple to see just the essentials."}
+            </p>
+            {/* Narrow sidebar: one icon-sized toggle instead of the labelled switch. */}
+            <button
+                type="button"
+                onClick={() => onChange(simple ? UI_MODES.ALL : UI_MODES.SIMPLE)}
+                className="md:hidden w-full py-1 text-[9px] font-mono text-gray-500 border border-white/15"
+                aria-label={simple ? "Show all tools" : "Show only the essentials"}
+            >
+                {simple ? "+" + hiddenCount : "−"}
+            </button>
         </div>
     );
 }

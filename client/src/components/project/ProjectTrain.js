@@ -17,6 +17,7 @@ import TrainingLive from "@/components/project/TrainingLive";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { roleAtLeast } from "@/lib/pipeline";
+import { showError } from "@/lib/errors";
 
 // An OCR version also holds box labels, so both its stages train on it: the
 // detector that finds the text and the recognizer that reads it.
@@ -26,12 +27,12 @@ function modelFitsTask(model, versionTask) {
 }
 
 const PRESET_META = {
-    fast: { icon: Zap, color: "text-amber-500", label: "Fast", desc: "~5 min • Quick iteration, lower accuracy", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
-    balanced: { icon: Scale, color: "text-blue-500", label: "Balanced", desc: "~30 min • Good speed/accuracy tradeoff", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
-    accurate: { icon: Target, color: "text-emerald-500", label: "Accurate", desc: "~2 hrs • Maximum accuracy for production", epochs: 300, batch_size: 8, img_size: 1024, model_name: "yolov8m.pt", learning_rate: 0.001, patience: 80 },
-    rtdetr: { icon: ShieldCheck, color: "text-teal-500", label: "RT-DETR", desc: "Apache 2.0 • Transformer detector, great accuracy", epochs: 50, batch_size: 4, img_size: 640, model_name: "rtdetr-r50", learning_rate: 0.00005, patience: 20 },
-    dfine: { icon: ShieldCheck, color: "text-sky-500", label: "D-FINE", desc: "Apache 2.0 • Strongest real-time transformer", epochs: 50, batch_size: 8, img_size: 640, model_name: "dfine-m", learning_rate: 0.00005, patience: 15 },
-    opensource: { icon: ShieldCheck, color: "text-violet-500", label: "Open Source", desc: "BSD License • Faster R-CNN, fully open", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
+    fast: { icon: Zap, color: "text-amber-500", label: "Fast", desc: "Quickest run. Good for a first try to check everything works", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
+    balanced: { icon: Scale, color: "text-blue-500", label: "Balanced", desc: "Recommended. A sensible balance of speed and accuracy", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
+    accurate: { icon: Target, color: "text-emerald-500", label: "Accurate", desc: "Slowest run, most accurate. Use once your data is ready", epochs: 300, batch_size: 8, img_size: 1024, model_name: "yolov8m.pt", learning_rate: 0.001, patience: 80 },
+    rtdetr: { icon: ShieldCheck, color: "text-teal-500", label: "RT-DETR", desc: "Transformer model, free for commercial use (Apache 2.0)", epochs: 50, batch_size: 4, img_size: 640, model_name: "rtdetr-r50", learning_rate: 0.00005, patience: 20 },
+    dfine: { icon: ShieldCheck, color: "text-sky-500", label: "D-FINE", desc: "Most accurate fast transformer, free for commercial use", epochs: 50, batch_size: 8, img_size: 640, model_name: "dfine-m", learning_rate: 0.00005, patience: 15 },
+    opensource: { icon: ShieldCheck, color: "text-violet-500", label: "Open Source", desc: "Classic, reliable model, free for commercial use (BSD)", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
 };
 
 export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onDatasetChange, versionRefreshKey = 0 }) {
@@ -84,7 +85,7 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                 ? "Only permissively licensed models can be used in this project"
                 : "Any model can be used in this project");
         } catch (e) {
-            toast.error(e.message);
+            showError(e);
         } finally {
             setSavingPolicy(false);
         }
@@ -146,6 +147,14 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
     const selectedTasks = [...new Set(selectedVersions.map(v => v.task || "detect"))];
     const versionTask = selectedTasks.length === 1 ? selectedTasks[0] : null;
     const mixedTasks = selectedTasks.length > 1;
+    const [showAdvanced, setShowAdvanced] = useState(false);
+    const selectedModelInfo = modelRegistry.find(m => m.key === config.model_name);
+    // The model's own size and the current value are always offered: a model
+    // whose default (DETR 800, YOLOS 512, TrOCR 384) is not in the fixed list
+    // left the picker blank.
+    const imageSizeOptions = [...new Set(
+        [416, 640, 1024, selectedModelInfo?.default_imgsz, config.img_size].filter(Boolean)
+    )].sort((a, b) => a - b);
     const allowedModels = permissiveOnly ? modelRegistry.filter(m => m.permissive) : modelRegistry;
     const fitsVersion = (m) => modelFitsTask(m, versionTask);
     const trainableModels = versionTask ? allowedModels.filter(fitsVersion) : allowedModels;
@@ -222,9 +231,9 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                 fetchQueueStatus();
             } else {
                 const err = await res.json().catch(() => ({}));
-                toast.error(err.detail || "Failed to cancel");
+                showError(err, "Failed to cancel");
             }
-        } catch(e) { toast.error(e.message); }
+        } catch(e) { showError(e); }
     };
 
     const fetchQueueStatus = async () => {
@@ -310,7 +319,7 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
             fetchActiveJobs();
             if (onTrainingStarted) onTrainingStarted();
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setTraining(false);
         }
@@ -450,7 +459,10 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                     <Card>
                         <CardHeader>
                             <CardTitle>Training Preset</CardTitle>
-                            <CardDescription>Choose a preset or customize settings below</CardDescription>
+                            <CardDescription>
+                                Not sure? Pick <span className="font-medium text-foreground">Balanced</span>. Presets set
+                                every training setting for you; you can fine-tune them under Advanced settings.
+                            </CardDescription>
                         </CardHeader>
                         <CardContent>
                             <div className="flex items-start justify-between gap-4 mb-4 p-3 border border-border">
@@ -540,7 +552,7 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                                 {versions.length === 0 ? (
                                     <div className="flex items-center text-amber-500 text-sm mt-2">
                                         <AlertCircle className="w-4 h-4 mr-2" />
-                                        No dataset versions created yet. Please go to the Generate tab to create one before training.
+                                        No dataset versions yet. Create one on the Version tab first: it freezes your labelled images so training always runs on a fixed snapshot.
                                     </div>
                                 ) : (
                                     <div className="mt-3 max-h-56 overflow-y-auto pr-1">
@@ -659,6 +671,29 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                                         </SelectContent>
                                     </Select>
                                 </div>
+                                {selectedModelInfo && (
+                                    <p className="md:col-span-2 -mt-2 text-xs text-muted-foreground">
+                                        {selectedModelInfo.description}
+                                        {selectedModelInfo.license && ` · Licence: ${selectedModelInfo.license}`}
+                                    </p>
+                                )}
+                                <div className="md:col-span-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAdvanced(v => !v)}
+                                        aria-expanded={showAdvanced}
+                                        className="w-full flex items-center justify-between gap-3 px-3 py-2 border border-border text-sm hover:border-muted-foreground/40 transition-colors"
+                                    >
+                                        <span className="flex items-center gap-2 font-medium">
+                                            <ChevronRight className={`w-4 h-4 transition-transform ${showAdvanced ? "rotate-90" : ""}`} />
+                                            Advanced settings
+                                        </span>
+                                        <span className="text-xs text-muted-foreground font-mono">
+                                            {config.epochs} epochs · batch {config.batch_size} · {config.img_size}px
+                                        </span>
+                                    </button>
+                                </div>
+                                {showAdvanced && (<>
                                 <div className="space-y-2">
                                     <Label>Epochs</Label>
                                     <Input
@@ -668,6 +703,10 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                                         value={config.epochs}
                                         onChange={e => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 1) { setConfig({ ...config, epochs: v }); setActivePreset(null); } }}
                                     />
+                                    <p className="text-xs text-muted-foreground">
+                                        How many times the model studies all your images. More takes longer and usually
+                                        helps, up to a point. Training stops early by itself once it stops improving.
+                                    </p>
                                 </div>
                                 <div className="space-y-2">
                                     <Label>Batch Size</Label>
@@ -678,6 +717,10 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                                         value={config.batch_size}
                                         onChange={e => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 1) { setConfig({ ...config, batch_size: v }); setActivePreset(null); } }}
                                     />
+                                    <p className="text-xs text-muted-foreground">
+                                        Images processed together. If training fails with an out-of-memory error,
+                                        halve this.
+                                    </p>
                                 </div>
                                 <div className="space-y-2">
                                     <Label>Image Size</Label>
@@ -689,12 +732,19 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            <SelectItem value="416">416</SelectItem>
-                                            <SelectItem value="640">640</SelectItem>
-                                            <SelectItem value="1024">1024</SelectItem>
+                                            {imageSizeOptions.map(size => (
+                                                <SelectItem key={size} value={size.toString()}>
+                                                    {size}px{size === selectedModelInfo?.default_imgsz ? " (recommended for this model)" : ""}
+                                                </SelectItem>
+                                            ))}
                                         </SelectContent>
                                     </Select>
+                                    <p className="text-xs text-muted-foreground">
+                                        Images are resized to this before training. Larger finds small objects better
+                                        but trains slower.
+                                    </p>
                                 </div>
+                                </>)}
                             </div>
                         </CardContent>
                     </Card>

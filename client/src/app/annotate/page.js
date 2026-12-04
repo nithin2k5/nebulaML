@@ -18,6 +18,7 @@ import {
   Download, ZoomIn, ZoomOut, RotateCcw, Maximize, Check, Copy, Clipboard, Sparkles, Cpu,
   MousePointer2, Square, Hexagon, GitCommit, Wand2, Eraser, CopyPlus, Layers, AlertTriangle
 } from "lucide-react";
+import { showError } from "@/lib/errors";
 
 // --- Real-time annotation validation ---
 const BOX_VALIDATION = {
@@ -959,7 +960,7 @@ function AnnotationToolContent() {
         }
       }
     } catch (err) {
-      toast.error(err.message || 'Zero-shot failed');
+      showError(err, "Zero-shot failed");
     } finally {
       setIsZeroShotLoading(false);
     }
@@ -2006,7 +2007,7 @@ function AnnotationToolContent() {
       if (e.name === 'AbortError') {
         toast.error('Request timed out. Please try again.');
       } else {
-        toast.error(`Error: ${e.message}`);
+        showError(e);
       }
     } finally {
       setIsPropagating(false);

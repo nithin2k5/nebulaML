@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { API_BASE_URL, API_ENDPOINTS } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
 
 export default function ProjectGenerate({ dataset, stats, onGenerate }) {
     const confirm = useConfirm();
@@ -114,10 +115,10 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                 toast.success(data.message);
                 if (onGenerate) onGenerate(); // Refreshes stats
             } else {
-                toast.error(data.detail || "Failed to split dataset");
+                showError(data, "Failed to split dataset");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setIsSplitting(false);
         }
@@ -173,10 +174,10 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                 // The server explains a refused segment version ("no polygon
                 // annotations"), which is the whole content of the error.
                 const err = await response.json().catch(() => ({}));
-                toast.error(err.detail || "Failed to generate version");
+                showError(err, "Failed to generate version");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setGenerating(false);
         }
@@ -205,7 +206,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                 toast.error("Preview failed");
             }
         } catch (e) {
-            toast.error("Preview error: " + e.message);
+            showError(e, "Preview error");
         } finally {
             setPreviewLoading(false);
         }
@@ -228,7 +229,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
             link.click();
             URL.revokeObjectURL(link.href);
         } catch (e) {
-            toast.error("Download error: " + e.message);
+            showError(e, "Download error");
         }
     };
 
@@ -383,7 +384,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                     </CardHeader>
                     <CardContent className="space-y-4">
                         <div className="flex items-center justify-between">
-                            <Label>Au</Label>
+                            <Label>Auto-Orient</Label>
                             <Badge variant="secondary">Applied</Badge>
                         </div>
                         <div className="flex items-center justify-between">

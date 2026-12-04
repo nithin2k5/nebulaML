@@ -12,6 +12,7 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
 
 function formatDistanceToNow(isoOrDate) {
     const diffSec = (new Date(isoOrDate).getTime() - Date.now()) / 1000;
@@ -90,10 +91,10 @@ export default function ProjectTeam({ dataset }) {
                 fetchData();
             } else {
                 const err = await res.json();
-                toast.error(err.detail || "Failed to add member");
+                showError(err, "Failed to add member");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         } finally {
             setAddingMember(false);
         }
@@ -117,10 +118,10 @@ export default function ProjectTeam({ dataset }) {
                 fetchData();
             } else {
                 const err = await res.json();
-                toast.error(err.detail || "Failed to remove member");
+                showError(err, "Failed to remove member");
             }
         } catch (e) {
-            toast.error("Error: " + e.message);
+            showError(e);
         }
     };
 

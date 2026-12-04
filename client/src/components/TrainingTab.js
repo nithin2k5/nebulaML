@@ -20,6 +20,7 @@ import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { showError } from "@/lib/errors";
 
 // ── Mini chart for a single job ───────────────────────────────────────────────
 function JobChart({ jobId, status }) {
@@ -321,8 +322,8 @@ export default function TrainingTab() {
       });
       const d = await res.json().catch(() => ({}));
       if (res.ok) { toast.success(d.message || "Stopped"); fetchJobs(); }
-      else toast.error(d.detail || "Failed");
-    } catch (e) { toast.error(e.message); }
+      else showError(d, "Failed");
+    } catch (e) { showError(e); }
   };
 
   const toggleLogs = (jid) => setExpandedLogs((prev) => ({ ...prev, [jid]: !prev[jid] }));

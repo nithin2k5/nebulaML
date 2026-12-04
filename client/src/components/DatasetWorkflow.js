@@ -20,6 +20,7 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { cn, formatMetricValue } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
+import { showError } from "@/lib/errors";
 
 export default function DatasetWorkflow({ dataset, onRefresh }) {
   const { token } = useAuth();
@@ -158,7 +159,7 @@ export default function DatasetWorkflow({ dataset, onRefresh }) {
       }
     } catch (error) {
       console.error("Upload error:", error);
-      toast.error(`Upload failed: ${error.message}`);
+      showError(error, "Upload failed");
     } finally {
       setUploading(false);
     }
@@ -284,7 +285,7 @@ export default function DatasetWorkflow({ dataset, onRefresh }) {
               toast.success("Dataset exported successfully!");
               if (onRefresh) onRefresh();
             } else throw new Error(data.detail);
-          } catch (e) { toast.error(`Export failed: ${e.message}`); }
+          } catch (e) { showError(e, "Export failed"); }
         }}
       >
         <Download className="text-3xl mb-1 text-muted-foreground" />
