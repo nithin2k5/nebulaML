@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, validator
 
 from app.api.v1.endpoints.auth import get_current_user
+from app.core.license_policy import project_policy, require_model_allowed
 from app.services import webhooks as webhook_service
 
 # Import trainer
@@ -30,6 +31,7 @@ from app.services.model_registry import (
     get_backend,
     get_registry_for_api,
     get_task,
+    model_availability,
 )
 from app.services.trainer_factory import create_trainer
 from app.services.versioning import VersioningEngine
@@ -251,6 +253,11 @@ class TrainingConfig(BaseModel):
     def validate_model_name(cls, v):
         if v not in ALLOWED_MODELS:
             raise ValueError(f"Unsupported model '{v}'. Allowed: {sorted(ALLOWED_MODELS)}")
+        # Refused here rather than minutes into the run, after the job has
+        # taken one of the two training slots.
+        available, reason = model_availability(v)
+        if not available:
+            raise ValueError(f"{v} cannot be trained on this server: {reason}")
         return v
 
     @validator('optimizer')
@@ -311,14 +318,16 @@ class GenerateVersionRequest(BaseModel):
     preprocessing: Dict[str, Any] = {}
     augmentations: Dict[str, Any] = {}
     force: bool = False
-    # "detect" writes box labels, "segment" writes polygon labels. Defaulted so
-    # every existing caller keeps producing detection versions.
+    # "detect" writes box labels, "segment" writes polygon labels, "ocr" writes
+    # box labels plus text-recognition crops. Defaulted so every existing
+    # caller keeps producing detection versions.
     task: str = "detect"
 
     @validator('task')
     def validate_task(cls, v):
-        if v not in ("detect", "segment"):
-            raise ValueError("task must be 'detect' or 'segment'")
+        from app.services.versioning import VERSION_TASKS
+        if v not in VERSION_TASKS:
+            raise ValueError(f"task must be one of {', '.join(VERSION_TASKS)}")
         return v
 
 class AutoRetrainConfig(BaseModel):
@@ -419,6 +428,7 @@ async def start_micro_training(
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], "admin")
+    require_model_allowed(dataset_id, model_name)
 
     _assert_capacity()
     try:
@@ -705,15 +715,42 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 },
             )
 
+def task_trains_on(model_task: str, version_task: str) -> bool:
+    """Whether a model of *model_task* can train on a *version_task* version.
+
+    An OCR version holds ordinary box labels too, so a detector (the stage
+    that finds the text) trains on it as well as a recognizer.
+    """
+    if model_task == version_task:
+        return True
+    return model_task == "detect" and version_task == "ocr"
+
+
 # ── Auto-retrain ─────────────────────────────────────────────────────────────
 
 AUTO_RETRAIN_MODEL = "yolov8n.pt"
+# Tried in order for projects that only allow permissive licences: the first
+# this server can run wins. Faster R-CNN needs only torchvision, so there is
+# always one.
+AUTO_RETRAIN_PERMISSIVE_MODELS = ("rtdetr-r18", "fasterrcnn-mobilenet")
 
 
-def _auto_retrain_config() -> TrainingConfig:
+def _auto_retrain_config(dataset_id: Optional[str] = None) -> TrainingConfig:
+    if project_policy(dataset_id) != "permissive":
+        return TrainingConfig(
+            epochs=50, batch_size=16, img_size=640,
+            model_name=AUTO_RETRAIN_MODEL, patience=20, strict_epochs=False,
+        )
+    from app.services.model_registry import MODEL_REGISTRY
+
+    key = next(k for k in AUTO_RETRAIN_PERMISSIVE_MODELS if model_availability(k)[0])
+    info = MODEL_REGISTRY[key]
     return TrainingConfig(
-        epochs=50, batch_size=16, img_size=640,
-        model_name=AUTO_RETRAIN_MODEL, patience=20, strict_epochs=False,
+        epochs=info.default_epochs or 50,
+        batch_size=info.default_batch or 4,
+        img_size=info.default_imgsz,
+        learning_rate=info.default_lr,
+        model_name=key, patience=20, strict_epochs=False,
     )
 
 
@@ -732,7 +769,7 @@ def start_auto_retrain(
     if active >= MAX_CONCURRENT_JOBS:
         return None
 
-    config = _auto_retrain_config()
+    config = _auto_retrain_config(dataset_id)
     job_id = str(uuid.uuid4())
     training_jobs[job_id] = {
         "status": "pending",
@@ -1111,6 +1148,9 @@ async def start_training_from_dataset(
         if not dataset:
             raise HTTPException(status_code=404, detail="Dataset not found")
         require_role(request.dataset_id, current_user["id"], dataset["user_id"], "admin")
+        # After TrainingConfig's validators, so a preset that picked the model
+        # is checked too.
+        require_model_allowed(request.dataset_id, request.config.model_name)
 
         _assert_capacity()
 
@@ -1146,7 +1186,7 @@ async def start_training_from_dataset(
         # noticed in the results.
         version_task = version.get('task') or 'detect'
         model_task = get_task(request.config.model_name)
-        if model_task != version_task:
+        if not task_trains_on(model_task, version_task):
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -1170,13 +1210,16 @@ async def start_training_from_dataset(
             "created_at": datetime.now().isoformat(),
             "user_id": current_user["id"],
             "cancel_requested": False,
+            "model_type": get_backend(request.config.model_name),
         }
         _persist_job(job_id)
 
         # Handle Class Filtering
         final_yaml_path = str(yaml_path)
 
-        if request.classes:
+        # The OCR crop set is not split by class, so a class filter, which
+        # rebuilds only the box labels, would leave the recognizer without it.
+        if request.classes and model_task != "ocr":
             try:
                 from utils.dataset_utils import create_filtered_dataset
 

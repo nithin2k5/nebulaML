@@ -411,6 +411,11 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                                 label: "Instance segmentation",
                                 desc: "A mask per object, from your polygons. Boxes come through as rectangles.",
                             },
+                            {
+                                id: "ocr",
+                                label: "Text recognition (OCR)",
+                                desc: "Box labels plus a crop of every box with text, for reading what is written (e.g. heat numbers).",
+                            },
                         ].map(option => (
                             <button
                                 key={option.id}
@@ -432,6 +437,13 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                                 <p className="text-xs text-muted-foreground mt-1">{option.desc}</p>
                             </button>
                         ))}
+                        {task === "ocr" && (
+                            <p className="text-xs text-amber-400">
+                                Needs boxes with their text typed in the annotator. Flips are
+                                never applied, since a mirrored number is a different number.
+                                Train a detector and a recognizer on the same version.
+                            </p>
+                        )}
                         {task === "segment" && (
                             <p className="text-xs text-amber-400">
                                 Needs polygon annotations — a dataset with only boxes is refused,

@@ -27,7 +27,7 @@ def test_a_run_name_from_the_models_list_resolves_to_its_weights(run_on_disk):
     path, backend = ann._resolve_auto_label_model("job_r1", None, USER)
     assert path == str(run_on_disk)
     # The run's own backend, not YOLO by assumption.
-    assert backend == "rtdetr"
+    assert backend == "transformers"
 
 
 def test_someone_elses_run_is_refused(run_on_disk):

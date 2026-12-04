@@ -216,21 +216,26 @@ def _collect_task(
     try:
         from PIL import Image as PILImage
 
-        from app.services.inference import YOLOInference
+        from app.api.v1.endpoints.inference import _get_job_model_type
+        from app.services.trainer_factory import create_inference
 
         # Determine model path
         weights_dir = (_RUNS_BASE / f"job_{model_job_id}" / "weights").resolve()
         onnx_path = weights_dir / "best.onnx"
         pt_path = weights_dir / "best.pt"
 
-        if onnx_path.exists():
+        backend = _get_job_model_type(model_job_id)
+
+        if onnx_path.exists() and backend == "yolo":
             model_path = str(onnx_path)
         elif pt_path.exists():
             model_path = str(pt_path)
         else:
             raise Exception("Model not found")
 
-        inference = YOLOInference(model_path)
+        # This always loaded YOLOInference, so a scan with a transformer or
+        # torchvision run failed to load its checkpoint.
+        inference = create_inference(model_path, backend)
         images = DatasetService.get_dataset_images(dataset_id)
 
         # Diversity sampling needs more candidates than it will keep, otherwise
@@ -307,6 +312,15 @@ async def collect_uncertain(
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(request.dataset_id, current_user["id"], dataset["user_id"], "annotator")
+
+    # The run must be one the caller may use; any job id was accepted before.
+    from app.api.v1.endpoints.training import _get_owned_job
+    from app.core.license_policy import require_model_allowed, require_run_allowed
+    job = _get_owned_job(request.model_job_id, current_user)
+    require_run_allowed(job)
+    from app.api.v1.endpoints.inference import require_detector_run
+    require_detector_run(request.model_job_id)
+    require_model_allowed(request.dataset_id, (job.get("config") or {}).get("model_name", ""))
 
     weights_dir = (_RUNS_BASE / f"job_{request.model_job_id}" / "weights").resolve()
     if not str(weights_dir).startswith(str(_RUNS_BASE)):

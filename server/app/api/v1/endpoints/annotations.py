@@ -7,7 +7,7 @@ import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 import aiofiles
 from fastapi import (
@@ -76,6 +76,30 @@ class BoundingBox(BaseModel):
     class_id: int
     class_name: str
     confidence: Optional[float] = 1.0
+    # What is written inside the box (e.g. a handwritten heat number). Boxes
+    # that carry it become text-recognition samples in an "ocr" version.
+    text: Optional[str] = None
+
+MAX_BOX_TEXT = 64
+
+
+def normalise_box_text(value) -> Optional[str]:
+    """A box's transcription, trimmed; None when there is none.
+
+    Raises 400 for anything that is not a short single line of text, since it
+    becomes a training target and a file line in the OCR label set.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise HTTPException(status_code=400, detail="Box text must be a string")
+    text = " ".join(value.split())
+    if not text:
+        return None
+    if len(text) > MAX_BOX_TEXT:
+        raise HTTPException(status_code=400, detail=f"Box text is limited to {MAX_BOX_TEXT} characters")
+    return text
+
 
 class ImageAnnotation(BaseModel):
     image_id: str
@@ -537,6 +561,13 @@ async def save_annotation(
     # Validate split if provided
     if split and split not in ["train", "val", "test"]:
         raise HTTPException(status_code=400, detail="Split must be 'train', 'val', or 'test'")
+
+    for box in boxes:
+        box_text = normalise_box_text(box.get("text"))
+        if box_text is None:
+            box.pop("text", None)
+        else:
+            box["text"] = box_text
 
     # Save to database
     annotation_id = f"{dataset_id}_{image_id}"
@@ -1292,6 +1323,8 @@ async def get_dataset_stats(
 class DatasetPatch(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
+    # "any" or "permissive"; see app/core/license_policy.py
+    license_policy: Optional[Literal["any", "permissive"]] = None
 
     @field_validator("name")
     @classmethod
@@ -1359,7 +1392,7 @@ async def update_dataset_details(
     patch: DatasetPatch,
     current_user: dict = Depends(get_current_user),
 ):
-    """Rename a project or edit its description."""
+    """Rename a project, edit its description, or set its model licence policy."""
     _require_class_admin(dataset_id, current_user)
 
     fields = {
@@ -1518,7 +1551,9 @@ async def update_image_split(
     })
 
 
-def _resolve_auto_label_model(model_name: str, job_id: Optional[str], current_user: dict) -> tuple:
+def _resolve_auto_label_model(
+    model_name: str, job_id: Optional[str], current_user: dict, dataset_id: Optional[str] = None
+) -> tuple:
     """Turn the caller's model choice into (weights path, backend).
 
     Two kinds of choice are valid. A trained run — the modal sends its
@@ -1530,13 +1565,21 @@ def _resolve_auto_label_model(model_name: str, job_id: Optional[str], current_us
     treated as a file path and failed, and any other string was loaded as a
     path on the server — a .pt file is a pickle. A job_id whose weights were
     missing silently fell back to COCO yolov8n.
+
+    The model must also pass the licence policy of the project being labelled,
+    and a run that of the project it was trained on.
     """
     from app.api.v1.endpoints.training import _get_owned_job
-    from app.services.model_registry import get_allowed_model_keys, get_backend
+    from app.core.license_policy import require_model_allowed, require_run_allowed
+    from app.services.model_registry import get_allowed_model_keys, get_backend, get_task
 
     run_id = job_id or (model_name[len("job_"):] if model_name.startswith("job_") else None)
     if run_id:
         job = _get_owned_job(run_id, current_user)
+        require_run_allowed(job)
+        from app.api.v1.endpoints.inference import require_detector_run
+        require_detector_run(run_id)
+        require_model_allowed(dataset_id, (job.get("config") or {}).get("model_name", ""))
         weights = _RUNS_BASE / f"job_{run_id}" / "weights" / "best.pt"
         if not weights.exists():
             raise HTTPException(status_code=404, detail="That training run has no weights to label with")
@@ -1545,6 +1588,9 @@ def _resolve_auto_label_model(model_name: str, job_id: Optional[str], current_us
 
     if model_name not in get_allowed_model_keys():
         raise HTTPException(status_code=400, detail=f"Unknown model '{model_name}'")
+    if get_task(model_name) == "ocr":
+        raise HTTPException(status_code=400, detail="A text-recognition model cannot draw boxes")
+    require_model_allowed(dataset_id, model_name)
     return model_name, get_backend(model_name)
 
 
@@ -1692,7 +1738,7 @@ async def auto_label_images(
 
     dataset = db_dataset
 
-    model_path, model_type = _resolve_auto_label_model(model_name, job_id, current_user)
+    model_path, model_type = _resolve_auto_label_model(model_name, job_id, current_user, dataset_id)
 
     target_images = []
 

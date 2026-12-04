@@ -10,6 +10,21 @@ import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
+// results.csv columns the chart draws, matched by substring. Each backend
+// writes only some of them: ultralytics the three losses and mAP, the
+// transformer detectors train/loss and mAP, OCR runs train/loss, accuracy
+// and character error rate.
+const CHART_SERIES = [
+    { key: "train/box_loss", color: "#6366f1", label: "Box Loss" },
+    { key: "train/cls_loss", color: "#f43f5e", label: "Cls Loss" },
+    { key: "train/dfl_loss", color: "#f59e0b", label: "DFL Loss" },
+    { key: "train/loss", color: "#a855f7", label: "Loss" },
+    { key: "mAP50(B)", color: "#10b981", label: "mAP50", max: 1.0 },
+    { key: "mAP50-95(B)", color: "#06b6d4", label: "mAP50-95", max: 1.0 },
+    { key: "metrics/accuracy", color: "#10b981", label: "Accuracy", max: 1.0 },
+    { key: "metrics/cer", color: "#f97316", label: "Char error rate", max: 1.0 },
+];
+
 export default function TrainingLive({ jobId, dataset, onBack }) {
     const confirm = useConfirm();
     const { token } = useAuth();
@@ -192,9 +207,11 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
         }
 
         const drawLine = (key, color, yMax = null) => {
+            // A column this run doesn't write is skipped. It used to be
+            // charted as a flat line of zeros, with a legend entry to match.
             const values = metrics.map(m => {
                 const k = Object.keys(m).find(mk => mk.includes(key));
-                return k ? parseFloat(m[k]) : 0;
+                return k ? parseFloat(m[k]) : NaN;
             }).filter(v => !isNaN(v));
             
             if (values.length === 0) return;
@@ -221,16 +238,14 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
             ctx.fillText(lastVal.toFixed(4), Math.min(lastX + 4, w - 60), lastY - 4);
         };
 
-        // Draw losses
-        drawLine("train/box_loss", "#6366f1");
-        drawLine("train/cls_loss", "#f43f5e");
-        drawLine("train/dfl_loss", "#f59e0b");
-
-        // Draw mAP
-        drawLine("mAP50(B)", "#10b981", 1.0);
-        drawLine("mAP50-95(B)", "#06b6d4", 1.0);
+        CHART_SERIES.forEach(series => drawLine(series.key, series.color, series.max));
 
     }, [metrics]);
+
+    const presentSeries = CHART_SERIES.filter(series =>
+        metrics.some(m => Object.keys(m).some(k => k.includes(series.key) && m[k] !== "" && m[k] != null))
+    );
+    const pct = (v) => `${((typeof v === "number" ? v : Number(v) || 0) * 100).toFixed(1)}%`;
 
     const flatMetrics =
         job?.metrics && typeof job.metrics === "object"
@@ -305,7 +320,27 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                             ? `Training epoch ${currentEpoch} of ${totalEpochs}, ${progress.toFixed(0)} percent complete.`
                             : `Training ${job?.status || "status unknown"}.`}
                     </p>
-                    {flatMetrics && (
+                    {flatMetrics && flatMetrics.accuracy !== undefined && (
+                        <div className="grid grid-cols-3 gap-3 mt-4 text-center">
+                            <div>
+                                <p className="text-xs text-muted-foreground">Exact-match accuracy</p>
+                                <p className="font-semibold text-sm">{pct(flatMetrics.accuracy)}</p>
+                            </div>
+                            <div>
+                                <p className="text-xs text-muted-foreground">Character error rate</p>
+                                <p className="font-semibold text-sm">{pct(flatMetrics.cer)}</p>
+                            </div>
+                            <div title="Readings below this confidence should be treated as unreadable">
+                                <p className="text-xs text-muted-foreground">Unreadable below</p>
+                                <p className="font-semibold text-sm">
+                                    {typeof flatMetrics.suggested_threshold === "number"
+                                        ? flatMetrics.suggested_threshold.toFixed(2)
+                                        : "—"}
+                                </p>
+                            </div>
+                        </div>
+                    )}
+                    {flatMetrics && flatMetrics.accuracy === undefined && (
                         <div className="grid grid-cols-4 gap-3 mt-4 text-center">
                             <div>
                                 <p className="text-xs text-muted-foreground">mAP50</p>
@@ -334,7 +369,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                     <CardTitle className="flex items-center gap-2">
                         <Activity className="w-5 h-5" /> Training Curves
                     </CardTitle>
-                    <CardDescription>Loss and mAP over epochs (updates every 3s)</CardDescription>
+                    <CardDescription>Loss and validation scores over epochs (updates every 3s)</CardDescription>
                 </CardHeader>
                 <CardContent>
                     {metrics.length > 0 ? (
@@ -346,11 +381,11 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                                 className="w-full rounded-none bg-black/20 border border-border"
                             />
                             <div className="flex flex-wrap gap-4 mt-3 text-xs">
-                                <span className="flex items-center gap-1"><span className="w-3 h-1 rounded bg-violet-400 inline-block"/> Box Loss</span>
-                                <span className="flex items-center gap-1"><span className="w-3 h-1 rounded bg-rose-500 inline-block"/> Cls Loss</span>
-                                <span className="flex items-center gap-1"><span className="w-3 h-1 rounded bg-amber-500 inline-block"/> DFL Loss</span>
-                                <span className="flex items-center gap-1"><span className="w-3 h-1 rounded bg-emerald-500 inline-block"/> mAP50</span>
-                                <span className="flex items-center gap-1"><span className="w-3 h-1 rounded bg-cyan-500 inline-block"/> mAP50-95</span>
+                                {presentSeries.map(series => (
+                                    <span key={series.key} className="flex items-center gap-1">
+                                        <span className="w-3 h-1 rounded inline-block" style={{ backgroundColor: series.color }} /> {series.label}
+                                    </span>
+                                ))}
                             </div>
                         </>
                     ) : (

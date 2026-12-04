@@ -33,18 +33,40 @@ export default function ProjectDeploy({ dataset }) {
     // Keep a stable ref to the current preview URL so the draw effect always has fresh data
     const previewUrlRef = useRef(null);
 
+    // Base-model key -> licence, from the model registry. Under a
+    // "permissive" project policy the server refuses to serve or export a run
+    // trained from an AGPL model, so those runs are shown but not selectable.
+    const [licences, setLicences] = useState({});
+    const permissiveOnly = dataset?.license_policy === "permissive";
+    const blockedReason = (job) => {
+        if (!permissiveOnly) return null;
+        const lic = licences[job.config?.model_name];
+        if (!lic || lic.permissive) return null;
+        return `${lic.license} — this project only allows permissively licensed models`;
+    };
+
     const fetchJobs = useCallback(async () => {
         if (!dataset?.id || !token) return;
         try {
-            const res = await fetch(API_ENDPOINTS.TRAINING.JOBS, {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
+            const [res, regRes] = await Promise.all([
+                fetch(API_ENDPOINTS.TRAINING.JOBS, { headers: { "Authorization": `Bearer ${token}` } }),
+                fetch(API_ENDPOINTS.TRAINING.MODEL_REGISTRY, { headers: { "Authorization": `Bearer ${token}` } }),
+            ]);
+            let licenceMap = {};
+            if (regRes.ok) {
+                const reg = await regRes.json();
+                (reg.models || []).forEach(m => { licenceMap[m.key] = { license: m.license, permissive: m.permissive }; });
+                setLicences(licenceMap);
+            }
             if (res.ok) {
                 const data = await res.json();
                 const projectJobs = (data.jobs || []).filter(j => j.dataset_id === dataset.id && (j.status === "completed" || j.status === "success"));
                 setJobs(projectJobs);
-                if (projectJobs.length > 0) {
-                    setSelectedJob(projectJobs[0].job_id);
+                const usable = projectJobs.find(j =>
+                    dataset.license_policy !== "permissive" || licenceMap[j.config?.model_name]?.permissive !== false
+                );
+                if (usable) {
+                    setSelectedJob(usable.job_id);
                 }
             } else {
                 toast.error("Failed to load trained models");
@@ -52,7 +74,7 @@ export default function ProjectDeploy({ dataset }) {
         } catch (e) {
             toast.error("Error loading models: " + e.message);
         }
-    }, [dataset?.id, token]);
+    }, [dataset?.id, dataset?.license_policy, token]);
 
     const fetchApiKeys = useCallback(async () => {
         if (!token) return;
@@ -329,11 +351,15 @@ export default function ProjectDeploy({ dataset }) {
                                         <SelectValue placeholder="Select a trained model" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        {jobs.map((job) => (
-                                            <SelectItem key={job.job_id} value={job.job_id}>
-                                                {job.config?.model_name || "Unknown Model"} - {job.created_at ? new Date(job.created_at).toLocaleDateString() : "Unknown date"}
-                                            </SelectItem>
-                                        ))}
+                                        {jobs.map((job) => {
+                                            const blocked = blockedReason(job);
+                                            return (
+                                                <SelectItem key={job.job_id} value={job.job_id} disabled={!!blocked} title={blocked || undefined}>
+                                                    {job.config?.model_name || "Unknown Model"} - {job.created_at ? new Date(job.created_at).toLocaleDateString() : "Unknown date"}
+                                                    {blocked && " (blocked: AGPL)"}
+                                                </SelectItem>
+                                            );
+                                        })}
                                     </SelectContent>
                                 </Select>
                             </div>

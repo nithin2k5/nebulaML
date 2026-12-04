@@ -74,6 +74,24 @@ def get_safe_model_dir(model_name: str) -> Path:
 
     return model_dir
 
+def _require_model_license(model_name: str) -> None:
+    """403 if the run's base model is ruled out by its project's licence policy.
+
+    Downloading or exporting weights is how a model leaves the platform, so a
+    YOLO (AGPL) run in a project that only allows permissive licences stops
+    here. Directories that are not training runs carry no job to check.
+    """
+    if not model_name.startswith(_RUN_PREFIX):
+        return
+    from app.api.v1.endpoints.training import _ensure_jobs_loaded, training_jobs
+    from app.core.license_policy import require_run_allowed
+
+    _ensure_jobs_loaded()
+    job = training_jobs.get(model_name[len(_RUN_PREFIX):])
+    if job is not None:
+        require_run_allowed(job)
+
+
 @router.get("/list")
 async def list_models(current_user: dict = Depends(get_current_user)):
     """
@@ -93,6 +111,29 @@ async def list_models(current_user: dict = Depends(get_current_user)):
         else TrainingJobService.get_job_ids_visible_to(current_user["id"])
     )
 
+    from app.api.v1.endpoints.training import _ensure_jobs_loaded, training_jobs
+    from app.core.license_policy import blocked_reason, project_policy
+    from app.services.model_registry import MODEL_REGISTRY
+
+    _ensure_jobs_loaded()
+    policies: dict = {}
+
+    def licence_fields(run_name: str) -> dict:
+        """Base model, its licence, and why the project's policy blocks it."""
+        job = training_jobs.get(run_name[len(_RUN_PREFIX):]) if run_name.startswith(_RUN_PREFIX) else None
+        if not job:
+            return {}
+        base = (job.get("config") or {}).get("model_name", "")
+        dataset_id = job.get("dataset_id")
+        if dataset_id not in policies:
+            policies[dataset_id] = project_policy(dataset_id)
+        info = MODEL_REGISTRY.get(base)
+        return {
+            "base_model": base,
+            "license": info.license if info else None,
+            "license_blocked": blocked_reason(base, policies[dataset_id]),
+        }
+
     models = []
     for run_dir in models_dir.iterdir():
         if not run_dir.is_dir():
@@ -110,7 +151,8 @@ async def list_models(current_user: dict = Depends(get_current_user)):
                     "name": run_dir.name,
                     "path": str(best_model),
                     "size": best_model.stat().st_size,
-                    "created": best_model.stat().st_mtime
+                    "created": best_model.stat().st_mtime,
+                    **licence_fields(run_dir.name),
                 })
 
     return {"models": models}
@@ -121,6 +163,7 @@ async def download_model(model_name: str, format: str = "pt", current_user: dict
     Download a trained model
     """
     _require_model_access(model_name, current_user)
+    _require_model_license(model_name)
     model_dir = get_safe_model_dir(model_name)
     weights_dir = model_dir / "weights"
 
@@ -248,6 +291,7 @@ async def export_model(model_name: str, format: str = "onnx", current_user: dict
     Export a trained model to a different format (e.g., onnx, engine, openvino, coreml, torchscript)
     """
     _require_model_access(model_name, current_user, minimum="admin")
+    _require_model_license(model_name)
     model_dir = get_safe_model_dir(model_name)
 
     # Whitelist export formats

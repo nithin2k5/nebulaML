@@ -124,7 +124,7 @@ def test_the_module_does_not_import_yolo_inference_directly():
     assert "from app.services.inference import YOLOInference" not in code
 
 
-@pytest.mark.parametrize("backend", ["yolo", "rtdetr", "torchvision"])
+@pytest.mark.parametrize("backend", ["yolo", "transformers", "rtdetr", "torchvision"])
 def test_every_registered_backend_has_an_inference_engine(backend):
     """Resolution is only useful if each backend can actually be built."""
     from app.services.trainer_factory import create_inference
@@ -134,3 +134,22 @@ def test_every_registered_backend_has_an_inference_engine(backend):
     with pytest.raises(Exception) as excinfo:
         create_inference("/nonexistent/best.pt", backend)
     assert "Unknown model type" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "job,expected",
+    [
+        ({"config": {"model_name": "rtdetr-r50"}}, "transformers"),
+        ({"config": {"model_name": "fasterrcnn-mobilenet"}}, "torchvision"),
+        ({"config": {"model_name": "yolov8n.pt"}}, "yolo"),
+        # An explicit model_type still wins.
+        ({"model_type": "torchvision", "config": {"model_name": "yolov8n.pt"}}, "torchvision"),
+        ({}, "yolo"),
+    ],
+)
+def test_job_backend_comes_from_its_base_model(monkeypatch, job, expected):
+    """Jobs from the Train tab carry no model_type, and none survive a restart."""
+    from app.api.v1.endpoints import inference
+
+    monkeypatch.setattr(inference, "_get_job_info", lambda _j: job)
+    assert inference._get_job_model_type("j") == expected
