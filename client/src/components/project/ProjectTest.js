@@ -174,7 +174,7 @@ export default function ProjectTest({ dataset }) {
       const data = await res.json();
       const normalised = {
         predictions: (data.detections || []).map(det => ({
-          class: det.class_name || det.class,
+          class: det.text ? `"${det.text}"` : (det.class_name || det.class),
           confidence: det.confidence,
           bbox: det.bbox || [],
           polygon: det.polygon || null,
@@ -241,7 +241,7 @@ export default function ProjectTest({ dataset }) {
               loading: false,
               result: {
                 predictions: (r.detections || []).map(det => ({
-                  class: det.class_name || det.class,
+                  class: det.text ? `"${det.text}"` : (det.class_name || det.class),
                   confidence: det.confidence,
                   bbox: det.bbox || [],
                   polygon: det.polygon || null,
