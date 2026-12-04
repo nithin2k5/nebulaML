@@ -218,25 +218,25 @@ export default function ProjectPage() {
     });
 
     return (
-        <div className="flex flex-col h-screen overflow-hidden bg-black text-white font-sans">
+        <div className="flex flex-col h-[calc(100dvh-3rem)] md:h-screen overflow-hidden bg-black text-white font-sans">
             {/* Project Header */}
-            <header className="h-12 border-b border-white/20 bg-black/80 backdrop-blur-md flex items-center justify-between px-6 shrink-0">
-                <div className="flex items-center gap-4">
+            <header className="h-12 border-b border-white/20 bg-black/80 backdrop-blur-md flex items-center justify-between gap-2 px-3 md:px-6 shrink-0">
+                <div className="flex items-center gap-2 md:gap-4 min-w-0">
                     <Button variant="ghost" size="icon" aria-label="Back to dashboard" onClick={() => router.push("/dashboard")} className="border border-white/20 hover:border-white/50 rounded-none h-8 w-8">
                         <ArrowLeft className="w-4 h-4" />
                     </Button>
-                    <div className="flex items-center gap-3">
-                        <h1 className="font-bold text-sm uppercase tracking-widest flex items-center gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <h1 className="font-bold text-sm uppercase tracking-widest truncate" title={dataset.name}>
                             {dataset.name}
                         </h1>
-                        <Badge variant="outline" className="text-[10px]">{dataset.type || "DETECTION"}</Badge>
+                        <Badge variant="outline" className="text-[10px] hidden sm:inline-flex">{dataset.type || "DETECTION"}</Badge>
                         <span className="text-[10px] font-mono text-gray-500 ml-4 hidden md:inline">
                             {stats?.total_images || 0} images {"·"} {dataset.classes?.length || 0} classes
                         </span>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 md:gap-3 shrink-0">
                     {isTraining && (
                         <div 
                             className="flex items-center gap-2 px-3 py-1 bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-medium cursor-pointer hover:bg-amber-500/20 transition-colors"
@@ -253,7 +253,8 @@ export default function ProjectPage() {
                         </div>
                     )}
                     <Button size="sm" onClick={() => router.push(`/annotate?dataset=${dataset.id}`)}>
-                        Open annotator
+                        <span className="hidden sm:inline">Open annotator</span>
+                        <span className="sm:hidden">Annotate</span>
                     </Button>
                 </div>
             </header>
@@ -265,7 +266,7 @@ export default function ProjectPage() {
             {/* Tabs Navigation similar to Roboflow */}
             <Tabs value={activeTab} onValueChange={handleTabChange} className="flex-1 flex flex-col min-h-0">
                 {isTraining && (
-                    <div className="px-6 py-3 bg-amber-500/10 border-b border-amber-500/30 flex items-center justify-between text-sm">
+                    <div className="px-3 md:px-6 py-3 bg-amber-500/10 border-b border-amber-500/30 flex items-center justify-between gap-2 text-sm">
                         <div className="flex items-center gap-4">
                             <div className="flex items-center gap-2 text-amber-400 font-bold">
                                 <Cpu className="w-4 h-4 animate-pulse" />
@@ -285,7 +286,7 @@ export default function ProjectPage() {
                 )}
 
                 {completionBanner && (
-                    <div className="px-6 py-3 bg-emerald-500/10 border-b border-emerald-500/30 flex items-center justify-between text-sm">
+                    <div className="px-3 md:px-6 py-3 bg-emerald-500/10 border-b border-emerald-500/30 flex flex-wrap items-center justify-between gap-2 text-sm">
                         <div className="flex items-center gap-4">
                             <div className="flex items-center gap-2 text-emerald-400 font-bold">
                                 <CheckCircle className="w-4 h-4 shrink-0" />
@@ -309,7 +310,7 @@ export default function ProjectPage() {
                     </div>
                 )}
 
-                <div className="flex-1 overflow-auto bg-muted/5 p-6">
+                <div className="flex-1 overflow-auto bg-muted/5 p-3 sm:p-6">
                     <div className="max-w-7xl mx-auto h-full">
                         <TabsContent value="overview" className="mt-0 h-full">
                             <ProjectOverview dataset={dataset} stats={stats} trainingJobs={trainingJobs} onRefresh={() => { fetchDataset(dataset.id); fetchStats(dataset.id); }} onNavigate={handleTabChange} />

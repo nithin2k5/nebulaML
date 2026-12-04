@@ -62,8 +62,8 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
         : "Every step that can be done has been.";
 
     return (
-        <div className="px-6 py-3 bg-violet-500/10 border-b border-violet-500/30">
-            <div className="max-w-7xl mx-auto flex items-center gap-5">
+        <div className="px-3 md:px-6 py-3 bg-violet-500/10 border-b border-violet-500/30">
+            <div className="max-w-7xl mx-auto flex items-center gap-3 md:gap-5">
 
                 <div className="flex items-center gap-2 shrink-0">
                     <StateIcon
@@ -124,7 +124,7 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
 
                 {next && !onNextStep && (
                     <Button size="sm" className="shrink-0" onClick={() => onNavigate?.(next.id)}>
-                        Go to {next.label}
+                        <span className="hidden sm:inline">Go to&nbsp;</span>{next.label}
                     </Button>
                 )}
 
