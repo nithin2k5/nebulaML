@@ -3,14 +3,14 @@ Model Registry — central catalog of all supported detection model backends.
 
 Each model entry includes:
 - display_name: Human-readable name shown in UI
-- backend: "yolo" | "transformers" | "torchvision" ("rtdetr" is the old name
-  for "transformers" and still dispatches there)
-- license: "AGPL-3.0" | "Apache-2.0" | "BSD-3-Clause"
+- backend: "yolo" | "transformers" | "torchvision" | "ocr" ("rtdetr" is the
+  old name for "transformers" and still dispatches there)
+- license: "AGPL-3.0" | "Apache-2.0" | "BSD-3-Clause" | "MIT" | "Unspecified"
 - params: approximate parameter count string
 - description: short description
 - default_imgsz: recommended image size
 - checkpoint: the checkpoint identifier (e.g. HuggingFace model id or .pt filename)
-- task: "detect" or "segment"
+- task: "detect", "segment" or "ocr" (text recognition)
 - architecture: for Hugging Face models, the transformers `model_type`. Whether
   the installed transformers supports it decides if the model is offered.
 - default_lr / default_epochs / default_batch: what the Train tab fills in when
@@ -264,6 +264,10 @@ def model_availability(model_name: str) -> Tuple[bool, str]:
     the Train tab grey it out and the API refuse it.
     """
     info = MODEL_REGISTRY.get(model_name)
+    if info is not None and info.backend == "ocr":
+        if _object_detection_architectures() is None:
+            return False, "Needs the 'transformers' package, which is not installed"
+        return True, ""
     if info is None or info.backend != "transformers" or not info.architecture:
         return True, ""
     supported = _object_detection_architectures()
@@ -280,6 +284,30 @@ def model_availability(model_name: str) -> Tuple[bool, str]:
             "upgrade transformers to use this model"
         )
     return True, ""
+
+
+# ── Text recognition (TrOCR) ─────────────────────────────────────────
+#
+# Reads the text inside a box: the second stage after a detector has found
+# the heat number. Trains on an "ocr" version's crops (ocr_trainer.py).
+# trocr-base-handwritten is MIT per its model card. The small checkpoint's
+# card declares no licence (the TrOCR code is MIT), so it is registered as
+# unspecified and is not offered to commercial-safe projects.
+
+_register(ModelInfo(
+    key="trocr-small-handwritten", display_name="TrOCR Small (handwritten)",
+    backend="ocr", license="Unspecified", params="62M", task="ocr",
+    description="Handwriting recognizer — fast; fine-tune on your own heat-number crops",
+    checkpoint="microsoft/trocr-small-handwritten", family="TrOCR", default_imgsz=384,
+    architecture="vision-encoder-decoder", default_lr=5e-5, default_epochs=30, default_batch=16,
+))
+_register(ModelInfo(
+    key="trocr-base-handwritten", display_name="TrOCR Base (handwritten)",
+    backend="ocr", license="MIT", params="334M", task="ocr",
+    description="Handwriting recognizer — more accurate, needs a GPU to train comfortably",
+    checkpoint="microsoft/trocr-base-handwritten", family="TrOCR", default_imgsz=384,
+    architecture="vision-encoder-decoder", default_lr=3e-5, default_epochs=30, default_batch=8,
+))
 
 
 # Licences that allow closed-source commercial use and network serving without

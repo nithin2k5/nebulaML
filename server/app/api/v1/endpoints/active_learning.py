@@ -318,6 +318,8 @@ async def collect_uncertain(
     from app.core.license_policy import require_model_allowed, require_run_allowed
     job = _get_owned_job(request.model_job_id, current_user)
     require_run_allowed(job)
+    from app.api.v1.endpoints.inference import require_detector_run
+    require_detector_run(request.model_job_id)
     require_model_allowed(request.dataset_id, (job.get("config") or {}).get("model_name", ""))
 
     weights_dir = (_RUNS_BASE / f"job_{request.model_job_id}" / "weights").resolve()

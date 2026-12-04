@@ -556,6 +556,8 @@ async def run_evaluation(
 ):
     """Evaluate a trained model against a split and index its mistakes."""
     job = _owned_job(request.job_id, current_user)
+    from app.api.v1.endpoints.inference import require_detector_run
+    require_detector_run(request.job_id)
 
     dataset_id = job.get("dataset_id")
     if not dataset_id:

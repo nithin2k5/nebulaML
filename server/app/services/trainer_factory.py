@@ -42,6 +42,9 @@ def create_trainer(model_name: str) -> BaseTrainer:
     elif backend == "torchvision":
         from app.services.torchvision_trainer import TorchVisionTrainer
         return TorchVisionTrainer(checkpoint, model_key=model_name)
+    elif backend == "ocr":
+        from app.services.ocr_trainer import OCRTrainer
+        return OCRTrainer(checkpoint)
     else:
         raise ValueError(f"Unknown model backend: {backend} for model {model_name}")
 
@@ -51,7 +54,7 @@ def create_inference(model_path: str, model_type: str = "yolo"):
 
     Args:
         model_path: Path to the model weights file.
-        model_type: Backend type ("yolo", "transformers" or its alias "rtdetr", "torchvision").
+        model_type: Backend type ("yolo", "transformers" or its alias "rtdetr", "torchvision", "ocr").
 
     Returns:
         A BaseInference implementation.
@@ -67,5 +70,8 @@ def create_inference(model_path: str, model_type: str = "yolo"):
     elif model_type == "torchvision":
         from app.services.torchvision_inference import TorchVisionInference
         return TorchVisionInference(model_path)
+    elif model_type == "ocr":
+        from app.services.ocr_inference import OCRInference
+        return OCRInference(model_path)
     else:
         raise ValueError(f"Unknown model type: {model_type}")

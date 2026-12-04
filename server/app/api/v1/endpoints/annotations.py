@@ -1571,12 +1571,14 @@ def _resolve_auto_label_model(
     """
     from app.api.v1.endpoints.training import _get_owned_job
     from app.core.license_policy import require_model_allowed, require_run_allowed
-    from app.services.model_registry import get_allowed_model_keys, get_backend
+    from app.services.model_registry import get_allowed_model_keys, get_backend, get_task
 
     run_id = job_id or (model_name[len("job_"):] if model_name.startswith("job_") else None)
     if run_id:
         job = _get_owned_job(run_id, current_user)
         require_run_allowed(job)
+        from app.api.v1.endpoints.inference import require_detector_run
+        require_detector_run(run_id)
         require_model_allowed(dataset_id, (job.get("config") or {}).get("model_name", ""))
         weights = _RUNS_BASE / f"job_{run_id}" / "weights" / "best.pt"
         if not weights.exists():
@@ -1586,6 +1588,8 @@ def _resolve_auto_label_model(
 
     if model_name not in get_allowed_model_keys():
         raise HTTPException(status_code=400, detail=f"Unknown model '{model_name}'")
+    if get_task(model_name) == "ocr":
+        raise HTTPException(status_code=400, detail="A text-recognition model cannot draw boxes")
     require_model_allowed(dataset_id, model_name)
     return model_name, get_backend(model_name)
 

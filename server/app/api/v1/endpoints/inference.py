@@ -89,6 +89,21 @@ def _get_job_model_type(job_id: str) -> str:
     backend = get_backend((job.get("config") or {}).get("model_name", ""))
     return backend if backend != "unknown" else "yolo"
 
+def require_detector_run(job_id: str) -> None:
+    """400 for a text-recognition run where a detector is needed.
+
+    An OCR run reads the text in a crop; it does not find objects. Scoring it
+    as a detector, labelling with it or mining it for uncertain boxes would
+    either fail on load or produce one whole-image "box" per image.
+    """
+    if _get_job_model_type(job_id) == "ocr":
+        raise HTTPException(
+            status_code=400,
+            detail="That is a text-recognition (OCR) run. It reads text, it doesn't detect "
+                   "objects; use a detection run here, or the read endpoint for OCR.",
+        )
+
+
 def _resolve_job_weights(job_id: str) -> str:
     """Return the absolute path to the best weights for a training job.
 
