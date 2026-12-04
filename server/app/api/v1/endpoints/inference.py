@@ -306,6 +306,162 @@ async def predict_batch(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+# ── Reading text (heat numbers) ──────────────────────────────────────────────
+
+MAX_READ_FRAMES = 10
+# Used only when the recognizer's run could not suggest a threshold (its
+# validation readings never reached the target precision, or it predates
+# the suggestion). Deliberately strict: an unreadable result goes to an
+# operator, a wrong accepted one does not.
+DEFAULT_READ_THRESHOLD = 0.9
+
+
+def parse_expected(expected: Optional[str]) -> Optional[List[str]]:
+    """Expected heat numbers from a comma-, semicolon- or newline-separated list.
+
+    None when no list was sent (read only, no validation); an empty list is
+    a real list that nothing matches.
+    """
+    if expected is None:
+        return None
+    parts = []
+    for line in expected.replace(";", ",").splitlines():
+        parts.extend(line.split(","))
+    return [e.strip() for e in parts if e.strip()]
+
+
+async def _read_upload(file: UploadFile) -> Image.Image:
+    content = await file.read()
+    if len(content) > _MAX_INFERENCE_SIZE:
+        raise HTTPException(status_code=413, detail=f"{file.filename} is too large")
+    try:
+        image = Image.open(io.BytesIO(content))
+        image.verify()
+        return Image.open(io.BytesIO(content)).convert("RGB")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"{file.filename} is not a valid image") from exc
+
+
+def text_regions(image: Image.Image, detector, detector_conf: float, class_name: Optional[str]) -> List[dict]:
+    """Crops of the text regions a detector finds, best first.
+
+    Without a detector the whole image is the region: for frames that are
+    already cropped to the marking.
+    """
+    import numpy as np
+
+    from app.services.versioning import crop_with_margin
+
+    if detector is None:
+        w, h = image.size
+        return [{"bbox": [0.0, 0.0, float(w), float(h)], "detector_confidence": None, "crop": image}]
+    detections = detector.predict(image, conf_threshold=detector_conf)
+    if class_name:
+        detections = [d for d in detections if d.get("class_name") == class_name]
+    detections.sort(key=lambda d: d.get("confidence", 0.0), reverse=True)
+    array = np.asarray(image)
+    regions = []
+    for det in detections:
+        crop = crop_with_margin(array, det["bbox_normalized"])
+        if crop is None:
+            continue
+        regions.append({
+            "bbox": det["bbox"],
+            "detector_confidence": det.get("confidence"),
+            "crop": Image.fromarray(crop),
+        })
+    return regions
+
+
+@router.post("/read")
+@limiter.limit("30/minute")
+async def read_text(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    recognizer_job_id: str = Form(...),
+    detector_job_id: Optional[str] = Form(None),
+    class_name: Optional[str] = Form(None),
+    expected: Optional[str] = Form(None),
+    threshold: Optional[float] = Form(None),
+    detector_conf: float = Form(0.25),
+    dataset_id: Optional[str] = Form(None),
+    current_user: dict = Depends(get_current_user),
+):
+    """Read a marking (e.g. a heat number) from one or more frames of it.
+
+    Every frame is a capture of the same face. Each is read independently —
+    through `detector_job_id` to find the marking, or whole if the frames are
+    already crops — and the readings are combined by confidence-weighted
+    vote. The result is classified against `expected`:
+
+    - "match": a confident reading that is in the expected list;
+    - "mismatch": a confident reading that is not;
+    - "unreadable": no text, confidence below the threshold, or frames that
+      disagree. Never reported as a mismatch.
+
+    `needs_verification` is set for anything but a match, so an uncertain or
+    unexpected heat number goes to an operator instead of being accepted.
+    """
+    if not files:
+        raise HTTPException(status_code=400, detail="Send at least one image")
+    if len(files) > MAX_READ_FRAMES:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_READ_FRAMES} frames per reading")
+    if threshold is not None and not 0.0 <= threshold <= 1.0:
+        raise HTTPException(status_code=400, detail="threshold must be between 0 and 1")
+
+    from app.services.ocr_metrics import classify_reading, consensus
+
+    rec_path, rec_type, rec_version = _resolve_model(recognizer_job_id, None, current_user, dataset_id)
+    if rec_type != "ocr":
+        raise HTTPException(status_code=400, detail="recognizer_job_id must be a text-recognition (OCR) run")
+    recognizer = get_inference_model(rec_path, rec_type, rec_version)
+
+    detector = None
+    if detector_job_id:
+        require_detector_run(detector_job_id)
+        det_path, det_type, det_version = _resolve_model(detector_job_id, None, current_user, dataset_id)
+        detector = get_inference_model(det_path, det_type, det_version)
+
+    if threshold is None:
+        threshold = getattr(recognizer, "suggested_threshold", None)
+    if threshold is None:
+        threshold = DEFAULT_READ_THRESHOLD
+
+    frames = []
+    best_per_frame = []
+    for file in files:
+        image = await _read_upload(file)
+        regions = text_regions(image, detector, detector_conf, class_name)
+        readings = recognizer.read([r["crop"] for r in regions]) if regions else []
+        frame_regions = [
+            {
+                "bbox": [round(float(v), 1) for v in region["bbox"]],
+                "detector_confidence": region["detector_confidence"],
+                "text": reading["text"],
+                "confidence": reading["confidence"],
+            }
+            for region, reading in zip(regions, readings)
+        ]
+        frames.append({"image_name": file.filename, "regions": frame_regions})
+        # The detector's most confident region stands for the frame; a frame
+        # where nothing was found counts as an empty reading.
+        best_per_frame.append(frame_regions[0] if frame_regions else {"text": "", "confidence": 0.0})
+
+    reading = consensus(best_per_frame)
+    expected_list = parse_expected(expected)
+    verdict = classify_reading(reading["text"], reading["confidence"], expected_list, threshold,
+                               agreement=reading["agreement"])
+    return JSONResponse(content={
+        "success": True,
+        "reading": reading,
+        "status": verdict["status"],
+        "matched_expected": verdict["matched"],
+        "needs_verification": verdict["status"] != "match",
+        "threshold": threshold,
+        "frames": frames,
+    })
+
+
 @router.get("/models")
 async def list_available_models(current_user: dict = Depends(get_current_user)):
     """
