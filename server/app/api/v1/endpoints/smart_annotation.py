@@ -1,14 +1,15 @@
-from fastapi import APIRouter, HTTPException, Form, Depends
-from typing import Optional
-import cv2
-import numpy as np
 import json
-from pathlib import Path
 import logging
 import threading
+from pathlib import Path
+from typing import Optional
 
-from app.services.database import DatasetService
+import cv2
+import numpy as np
+from fastapi import APIRouter, Depends, Form, HTTPException
+
 from app.api.v1.endpoints.auth import get_current_user
+from app.services.database import DatasetService
 from app.services.zero_shot import zero_shot_predict
 
 router = APIRouter()
@@ -65,16 +66,16 @@ def _contour_to_polygon(contour, max_pts: int = 200, smooth: bool = True):
     """
     peri = cv2.arcLength(contour, True)
     epsilon_factor = 0.001
-    
+
     while True:
         epsilon = epsilon_factor * peri
         approx = cv2.approxPolyDP(contour, epsilon, True)
         if len(approx) <= max_pts or epsilon_factor > 0.05:
             break
         epsilon_factor *= 1.5
-        
+
     pts = approx.reshape(-1, 2).tolist()
-    
+
     if smooth:
         pts = _smooth_pts(pts, sigma=1.5)
     return [{"x": int(p[0]), "y": int(p[1])} for p in pts]
@@ -440,7 +441,7 @@ async def zero_shot_annotation(
         # Run zero-shot detection using Florence-2
         logger.info(f"Running zero-shot detection on {image_id} for prompt '{text_prompt}'")
         detections = zero_shot_predict(str(img_path), text_prompt)
-        
+
         return {
             "success": True,
             "detections": detections,

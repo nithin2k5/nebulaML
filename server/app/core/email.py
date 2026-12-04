@@ -1,10 +1,12 @@
 import html
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-from pydantic import EmailStr
 import os
+import smtplib
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+
 from dotenv import load_dotenv
+from pydantic import EmailStr
+
 from app.core.logging import logger
 
 load_dotenv()
@@ -98,11 +100,11 @@ def send_otp_email(to_email: EmailStr, otp: str):
     body = _nebula_email_shell(inner, "Verify your email — NebulaML")
 
     if not SMTP_HOST:
-        logger.info(f"==== MOCK EMAIL SENT ====")
+        logger.info("==== MOCK EMAIL SENT ====")
         logger.info(f"To: {to_email}")
         logger.info(f"Subject: {subject}")
         logger.info(f"OTP Code: {otp}")
-        logger.info(f"=========================")
+        logger.info("=========================")
         return True
 
     try:
@@ -166,11 +168,11 @@ def send_project_invite_email(to_email: EmailStr, inviter_name: str, project_nam
     body = _nebula_email_shell(inner, f"Invite — {project_name}")
 
     if not SMTP_HOST:
-        logger.info(f"==== MOCK INVITE EMAIL SENT ====")
+        logger.info("==== MOCK INVITE EMAIL SENT ====")
         logger.info(f"To: {to_email}")
         logger.info(f"Subject: {subject}")
         logger.info(f"Link: {invite_link}")
-        logger.info(f"================================")
+        logger.info("================================")
         return True
 
     try:

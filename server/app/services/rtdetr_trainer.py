@@ -7,13 +7,18 @@ Accepts the same parameters as YOLOTrainer so the training endpoint can call
 import json
 import logging
 from pathlib import Path
-from typing import Dict, Any, Optional, Callable
+from typing import Any, Dict, Optional
 
 import torch
-from torch.utils.data import Dataset, DataLoader
 from PIL import Image
+from torch.utils.data import DataLoader, Dataset
 
-from app.services.base_trainer import BaseTrainer, TrainerState, TrainingCancelledException, set_seed
+from app.services.base_trainer import (
+    BaseTrainer,
+    TrainerState,
+    TrainingCancelledException,
+    set_seed,
+)
 from app.services.dataset_converter import yolo_yaml_to_coco_json
 from app.services.detection_metrics import evaluate_detections
 

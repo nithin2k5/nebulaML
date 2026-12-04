@@ -9,16 +9,14 @@ Exports dataset annotations in multiple formats:
 """
 
 import json
-import os
-import zipfile
-import tempfile
-from pathlib import Path
-from typing import Dict, List, Any, Optional
-from xml.etree.ElementTree import Element, SubElement, tostring
-from xml.dom import minidom
 import logging
+import os
+import tempfile
+import zipfile
+from xml.dom import minidom
+from xml.etree.ElementTree import Element, SubElement, tostring
 
-from app.services.database import DatasetService, AnnotationService
+from app.services.database import AnnotationService
 
 logger = logging.getLogger(__name__)
 

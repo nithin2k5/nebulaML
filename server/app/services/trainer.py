@@ -1,18 +1,17 @@
-import ultralytics
-from ultralytics import YOLO
-import yaml
-from pathlib import Path
-from typing import Dict, Any, Optional
-import torch
-
-from app.services.base_trainer import BaseTrainer, TrainingCancelledException
 import logging
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import torch
+from ultralytics import YOLO
+
+from app.services.base_trainer import BaseTrainer
 
 logger = logging.getLogger(__name__)
 
 class YOLOTrainer(BaseTrainer):
     """YOLO model training handler"""
-    
+
     def __init__(self, model_name: str = "yolov8n.pt"):
         """
         Initialize YOLO trainer
@@ -23,7 +22,7 @@ class YOLOTrainer(BaseTrainer):
         self.model_name = model_name
         self.model = YOLO(model_name)
         # Task 4: Move device detection to be computed per-job inside train()
-        
+
     def train(
         self,
         data_yaml: str,
@@ -58,7 +57,7 @@ class YOLOTrainer(BaseTrainer):
             raise ValueError(f"Epochs must be at least 1, got {epochs}")
         if epochs > 1000:
             raise ValueError(f"Epochs cannot exceed 1000, got {epochs}")
-            
+
         # Task 4: Per-job device detection
         device = kwargs.pop('device', None)
         if not device:
@@ -68,26 +67,26 @@ class YOLOTrainer(BaseTrainer):
                 device = 'mps'
             else:
                 device = 'cpu'
-        
+
         self.device = device
         if job_info is not None:
             job_info['device_used'] = self.device
-        
+
         # If strict mode, disable early stopping by setting patience very high
         if strict_epochs:
             kwargs['patience'] = epochs + 1  # Ensure all epochs run
             kwargs['save_period'] = kwargs.get('save_period', 10)  # Save checkpoints
-            
+
         # Apply YOLO-supported augmentations if provided
         if augmentations:
             yolo_supported = [
-                'hsv_h', 'hsv_s', 'hsv_v', 'degrees', 'translate', 'scale', 
-                'shear', 'perspective', 'flipud', 'fliplr', 'mosaic', 'mixup', 
+                'hsv_h', 'hsv_s', 'hsv_v', 'degrees', 'translate', 'scale',
+                'shear', 'perspective', 'flipud', 'fliplr', 'mosaic', 'mixup',
                 'copy_paste', 'auto_augment', 'erasing', 'crop_fraction'
             ]
             valid_augs = {k: v for k, v in augmentations.items() if k in yolo_supported}
             kwargs.update(valid_augs)
-            
+
         on_train_epoch_end = kwargs.pop('on_train_epoch_end', None)
         if on_train_epoch_end:
             self.model.add_callback('on_train_epoch_end', on_train_epoch_end)
@@ -105,11 +104,11 @@ class YOLOTrainer(BaseTrainer):
             device=device,
             **kwargs
         )
-        
+
         best_model_path = str(results.save_dir / "weights" / "best.pt")
-        
+
         # Task 5: Only export ONNX if we haven't raised TrainingCancelledException
-        # Note: If train() raises an exception, we won't reach this code. 
+        # Note: If train() raises an exception, we won't reach this code.
         # But if the user didn't request cancellation or we completed, we export.
         onnx_export_status = "skipped"
         if Path(best_model_path).exists() and Path(best_model_path).stat().st_size > 0:
@@ -120,7 +119,7 @@ class YOLOTrainer(BaseTrainer):
             except Exception as e:
                 logger.error(f"ONNX export failed: {e}")
                 onnx_export_status = "failed"
-                
+
         # Extract per-class metrics if available
         per_class_metrics = []
         try:
@@ -128,7 +127,7 @@ class YOLOTrainer(BaseTrainer):
                 # results.box contains per-class metrics
                 box = results.box
                 class_names = results.names if hasattr(results, 'names') else {}
-                
+
                 if hasattr(box, 'ap50') and box.ap50 is not None:
                     for i in range(len(box.ap50)):
                         cls_name = class_names.get(i, f"class_{i}")
@@ -142,7 +141,7 @@ class YOLOTrainer(BaseTrainer):
                         })
         except Exception as e:
             logger.error(f"Could not extract per-class metrics: {e}")
-        
+
         # Check for confusion matrix
         confusion_matrix_path = None
         for variant in ["confusion_matrix_normalized.png", "confusion_matrix.png"]:
@@ -150,7 +149,7 @@ class YOLOTrainer(BaseTrainer):
             if cm_path.exists():
                 confusion_matrix_path = str(cm_path)
                 break
-        
+
         epochs_completed = epochs
         try:
             import pandas as pd
@@ -192,7 +191,7 @@ class YOLOTrainer(BaseTrainer):
             "per_class_metrics": per_class_metrics,
             "confusion_matrix_path": confusion_matrix_path,
         }
-    
+
     def validate(self, data_yaml: str) -> Dict[str, Any]:
         """
         Validate model on dataset
@@ -220,7 +219,7 @@ class YOLOTrainer(BaseTrainer):
                 "mask_recall": float(seg.mr),
             })
         return out
-    
+
     def export(self, format: str = "onnx") -> str:
         """
         Export model to different format

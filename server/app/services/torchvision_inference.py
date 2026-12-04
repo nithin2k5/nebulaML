@@ -6,19 +6,18 @@ with YOLOInference.
 """
 import json
 import logging
-import math
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
-import torch
 import numpy as np
+import torch
 from PIL import Image
 
 try:
     import torchvision
     from torchvision.models.detection import (
-        fasterrcnn_resnet50_fpn_v2,
         fasterrcnn_mobilenet_v3_large_fpn,
+        fasterrcnn_resnet50_fpn_v2,
         fcos_resnet50_fpn,
         retinanet_resnet50_fpn_v2,
         ssd300_vgg16,

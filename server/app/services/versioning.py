@@ -1,19 +1,17 @@
-import hashlib
-import os
 import json
-import uuid
-import yaml
-from pathlib import Path
-from typing import Dict, List, Any, Optional
-import cv2
-import numpy as np
-import albumentations as A
+import logging
 import shutil
 import threading
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Optional
 
-from app.services.database import DatasetService, DatasetVersionService, AnnotationService
+import albumentations as A
+import cv2
+import yaml
+
 from app.services import segmentation_labels as seglabels
-import logging
+from app.services.database import AnnotationService, DatasetService, DatasetVersionService
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +33,12 @@ class VersioningEngine:
     Engine to handle generation of Roboflow-style dataset versions,
     including preprocessing, augmentations, and generation of YOLO yaml configs.
     """
-    
+
     def __init__(self):
         self.base_dir = Path("uploads/datasets")
         self.versions_dir = Path("uploads/versions")
         self.versions_dir.mkdir(parents=True, exist_ok=True)
-        
+
     def _build_augmentation_pipeline(
         self, preprocessing: Dict, augmentations: Dict, task: str = "detect"
     ) -> A.Compose:
@@ -52,12 +50,12 @@ class VersioningEngine:
         to carry through them.
         """
         transforms = []
-        
+
         # Preprocessing operations
         if "resize" in preprocessing:
             width, height = preprocessing["resize"].get("width", 640), preprocessing["resize"].get("height", 640)
             transforms.append(A.Resize(height=height, width=width))
-            
+
         # Optional Augmentations — accepts both frontend keys and legacy keys
         if augmentations.get("blur", False):
             transforms.append(A.Blur(blur_limit=3, p=0.5))
@@ -71,7 +69,7 @@ class VersioningEngine:
             transforms.append(A.RandomBrightnessContrast(p=0.5))
         if augmentations.get("grayscale", False) or augmentations.get("noise", False):
             transforms.append(A.ToGray(p=0.5))
-            
+
         if task == "segment":
             # remove_invisible=False keeps a vertex that a rotation pushed off
             # the canvas, so the polygon survives with its shape intact and is
@@ -102,26 +100,27 @@ class VersioningEngine:
         """
         if task not in ("detect", "segment"):
             raise ValueError(f"Unsupported task '{task}' (expected 'detect' or 'segment')")
-        from app.services.dataset_manifest import compute_manifest, PreflightResultService
         import datetime
         import logging
+
+        from app.services.dataset_manifest import PreflightResultService, compute_manifest
         logger = logging.getLogger(__name__)
 
         current_manifest = compute_manifest(dataset_id)
         last_result = PreflightResultService.get_latest(dataset_id)
-        
+
         exported_without_current_preflight = False
-        
+
         if not last_result:
             raise ValueError("No preflight on record, run preflight before exporting.")
-            
+
         computed_at = datetime.datetime.fromisoformat(last_result.get("computed_at"))
         now = datetime.datetime.now()
         age_seconds = (now - computed_at).total_seconds()
-        
+
         is_stale = age_seconds > PREFLIGHT_TTL_SECONDS
         is_drifted = last_result.get("manifest_hash") != current_manifest["manifest_hash"]
-        
+
         if is_stale or is_drifted:
             if not force:
                 diff_summary = {
@@ -139,7 +138,7 @@ class VersioningEngine:
 
         dataset = DatasetService.get_dataset(dataset_id)
         if not dataset: return None
-        
+
         # Ensure there are annotated images before generating
         annotated_images = [img for img in dataset.get('images', []) if img.get('annotated')]
         if not annotated_images:
@@ -163,7 +162,7 @@ class VersioningEngine:
                 "Generating segment version for %s from %d polygon instances",
                 dataset_id, polygon_count,
             )
-        
+
         if exported_without_current_preflight:
             augmentations["_exported_without_current_preflight"] = True
 
@@ -213,26 +212,26 @@ class VersioningEngine:
         for split in ['train', 'val', 'test']:
             (version_dir / split / 'images').mkdir(parents=True, exist_ok=True)
             (version_dir / split / 'labels').mkdir(parents=True, exist_ok=True)
-            
+
         # 3. Apply Transformations & Save
         pipeline = self._build_augmentation_pipeline(preprocessing, augmentations, task)
         images = dataset['images']
-        
+
         images = list(images)
         # We now rely entirely on the DB's explicitly assigned splits
         splits = [img.get('split', 'train') for img in images]
-        
-        
+
+
         aug_data = {
             "corrupt_images": [],
             "annotations": {},
             "image_dims": {}
         }
-        
+
         for img_data, split in zip(images, splits):
             # Only process images that are actually annotated
             if not img_data['annotated']: continue
-                
+
             orig_path = img_data['path']
             annotation = AnnotationService.get_annotation(dataset_id, img_data['id'])
             if not annotation: continue
@@ -240,11 +239,11 @@ class VersioningEngine:
             # Skip images whose annotation has no bounding boxes — they produce empty YOLO labels
             if not annotation.get('boxes'):
                 continue
-            
+
             # Read image
             image = cv2.imread(orig_path)
             if image is None: continue
-            
+
             img_w = annotation.get('width', 1)
             img_h = annotation.get('height', 1)
             if img_w <= 0 or img_h <= 0:
@@ -392,15 +391,15 @@ class VersioningEngine:
                 # Store Processed Image record in immutable DB snapshot
                 unique_img_id = str(uuid.uuid4())
                 DatasetVersionService.add_version_image(
-                    unique_img_id, version_id, img_data['id'], 
-                    out_img_name, str(out_img_path), 
+                    unique_img_id, version_id, img_data['id'],
+                    out_img_name, str(out_img_path),
                     w, h, split, db_boxes
                 )
-                
+
                 # Record for post-aug validation
                 aug_data["image_dims"][unique_img_id] = (w, h)
                 aug_data["annotations"][unique_img_id] = pixel_boxes
-                        
+
             except Exception as e:
                 logger.error(f"Error processing image {img_data['id']}: {e}")
                 continue
@@ -415,10 +414,10 @@ class VersioningEngine:
         # 4. Generate data.yaml for this specific version
         yaml_path = version_dir / 'data.yaml'
         classes = dataset['classes']
-        
+
         val_has_images = len(list((version_dir / 'val' / 'images').glob('*.jpg'))) > 0
         test_has_images = len(list((version_dir / 'test' / 'images').glob('*.jpg'))) > 0
-        
+
         yaml_data = {
             'path': str(version_dir.absolute()),
             'train': 'train/images',
@@ -427,10 +426,10 @@ class VersioningEngine:
             'names': {i: name for i, name in enumerate(classes)},
             'nc': len(classes)
         }
-        
+
         with open(yaml_path, 'w') as f:
             yaml.dump(yaml_data, f, sort_keys=False)
-            
+
         if not val_has_images:
             # YOLO needs a val set, so train/images stands in for it — which
             # means every metric this version's runs report is measured on the

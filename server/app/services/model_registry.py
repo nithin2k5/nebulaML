@@ -17,8 +17,9 @@ trains on degenerate masks and reports metrics that look plausible — so the
 task is recorded here, recorded on each frozen version, and checked before a
 run starts.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, Optional
+
 
 @dataclass
 class ModelInfo:

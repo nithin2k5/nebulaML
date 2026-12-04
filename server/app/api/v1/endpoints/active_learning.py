@@ -5,19 +5,20 @@ Collects low-confidence predictions from deployed models,
 flags uncertain images for human review, and supports re-training loops.
 """
 
-from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
-from typing import Optional, List, Dict, Any, Tuple
-import uuid
 import json
 import logging
+import uuid
 from pathlib import Path
+from typing import Any, Dict, List, Tuple
 
-from app.db.session import get_db_connection
-from app.services.database import DatasetService, AnnotationService
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.access import require_role
+from app.db.session import get_db_connection
+from app.services.database import AnnotationService, DatasetService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -213,9 +214,10 @@ def _collect_task(
     sampling: str = "diversity",
 ):
     try:
-        from app.services.inference import YOLOInference
         from PIL import Image as PILImage
-        
+
+        from app.services.inference import YOLOInference
+
         # Determine model path
         weights_dir = (_RUNS_BASE / f"job_{model_job_id}" / "weights").resolve()
         onnx_path = weights_dir / "best.onnx"

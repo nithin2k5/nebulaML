@@ -64,9 +64,9 @@ def create_database():
             user=settings.db_user,
             password=settings.db_password
         )
-        
+
         cursor = connection.cursor()
-        
+
         # Create database. The name is an identifier, so it cannot be bound as a
         # parameter — validate it instead of interpolating whatever is in config.
         if not re.fullmatch(r"[A-Za-z0-9_]+", settings.db_name):
@@ -75,11 +75,11 @@ def create_database():
             )
         cursor.execute(f"CREATE DATABASE IF NOT EXISTS `{settings.db_name}`")
         logger.info(f"✓ Database '{settings.db_name}' ready")
-        
+
         cursor.close()
         connection.close()
         return True
-        
+
     except Error as e:
         logger.error(f"✗ Error creating database: {e}")
         return False
@@ -340,10 +340,10 @@ def create_tables():
     connection = get_db_connection()
     if not connection:
         return False
-    
+
     try:
         cursor = connection.cursor()
-        
+
         # Users table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -366,7 +366,7 @@ def create_tables():
             )
         """)
         logger.info("✓ Table 'users' ready")
-        
+
         # Pending registrations table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS pending_registrations (
@@ -383,7 +383,7 @@ def create_tables():
         """)
         logger.info("✓ Table 'pending_registrations' ready")
         migrate_users_otp_columns(connection)
-        
+
         # API Keys table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS refresh_tokens (
@@ -430,7 +430,7 @@ def create_tables():
             )
         """)
         logger.info("✓ Table 'datasets' ready")
-        
+
         # Dataset images table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS dataset_images (
@@ -449,7 +449,7 @@ def create_tables():
             )
         """)
         logger.info("✓ Table 'dataset_images' ready")
-        
+
         # Annotations table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS annotations (
@@ -514,7 +514,7 @@ def create_tables():
             )
         """)
         logger.info("✓ Table 'dataset_version_images' ready")
-        
+
         # Training jobs table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS training_jobs (
@@ -540,7 +540,7 @@ def create_tables():
         """)
         migrate_training_jobs(connection)
         logger.info("✓ Table 'training_jobs' ready")
-        
+
         # Inference history table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS inference_history (
@@ -558,7 +558,7 @@ def create_tables():
             )
         """)
         logger.info("✓ Table 'inference_history' ready")
-        
+
         # Models table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS models (
@@ -577,7 +577,7 @@ def create_tables():
             )
         """)
         logger.info("✓ Table 'models' ready")
-        
+
         # System logs table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS system_logs (
@@ -605,7 +605,7 @@ def create_tables():
             )
         """)
         logger.info("✓ Table 'project_members' ready")
-        
+
         # Activity logs table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS activity_logs (
@@ -863,7 +863,7 @@ def create_tables():
 
         logger.info("✅ All tables created successfully!")
         return True
-        
+
     except Error as e:
         logger.error(f"✗ Error creating tables: {e}")
         return False
@@ -881,12 +881,12 @@ def initialize_database():
     logger.info("🔧 Initializing MySQL database...")
     logger.info(f"📍 Host: {settings.db_host}:{settings.db_port}")
     logger.info(f"📊 Database: {settings.db_name}")
-    
+
     if create_database():
         if create_tables():
             logger.info("🎉 Database initialization complete!")
             return True
-    
+
     logger.error("❌ Database initialization failed!")
     return False
 

@@ -8,17 +8,17 @@ import json
 import logging
 import math
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
 
 import torch
-from torch.utils.data import Dataset, DataLoader
 from PIL import Image
+from torch.utils.data import DataLoader, Dataset
 
 try:
     import torchvision
     from torchvision.models.detection import (
-        fasterrcnn_resnet50_fpn_v2,
         fasterrcnn_mobilenet_v3_large_fpn,
+        fasterrcnn_resnet50_fpn_v2,
         fcos_resnet50_fpn,
         retinanet_resnet50_fpn_v2,
         ssd300_vgg16,
@@ -29,7 +29,12 @@ try:
 except ImportError:
     logging.warning("torchvision not installed. TorchVisionTrainer will not work.")
 
-from app.services.base_trainer import BaseTrainer, TrainerState, TrainingCancelledException, set_seed
+from app.services.base_trainer import (
+    BaseTrainer,
+    TrainerState,
+    TrainingCancelledException,
+    set_seed,
+)
 from app.services.dataset_converter import yolo_yaml_to_coco_json
 from app.services.detection_metrics import evaluate_detections
 

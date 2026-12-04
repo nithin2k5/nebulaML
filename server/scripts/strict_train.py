@@ -8,11 +8,12 @@ Run from command line:
 """
 
 import argparse
+import logging
 import sys
 from pathlib import Path
+
 import torch
 from ultralytics import YOLO
-import logging
 
 # Configure logging
 logging.basicConfig(
@@ -24,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 class StrictTrainer:
     """Strict YOLO Trainer with mandatory epochs configuration."""
-    
+
     def __init__(self, model_name: str = "yolov8n.pt"):
         """
         Initialize strict trainer.
@@ -36,14 +37,14 @@ class StrictTrainer:
         self.device = self._detect_device()
         logger.info(f"Initializing trainer with model: {model_name}")
         logger.info(f"Device: {self.device}")
-        
+
         try:
             self.model = YOLO(model_name)
             logger.info(f"Model loaded successfully: {model_name}")
         except Exception as e:
             logger.error(f"Failed to load model {model_name}: {e}")
             raise
-    
+
     def _detect_device(self) -> str:
         """Auto-detect best available device."""
         if torch.cuda.is_available():
@@ -56,7 +57,7 @@ class StrictTrainer:
         else:
             logger.info("Using CPU")
             return "cpu"
-    
+
     def train(
         self,
         data_yaml: str,
@@ -89,13 +90,13 @@ class StrictTrainer:
         # Validate inputs
         if not Path(data_yaml).exists():
             raise FileNotFoundError(f"Dataset YAML not found: {data_yaml}")
-        
+
         if epochs < 1:
             raise ValueError(f"Epochs must be at least 1, got {epochs}")
-        
+
         if epochs > 1000:
             raise ValueError(f"Epochs cannot exceed 1000, got {epochs}")
-        
+
         logger.info("=" * 60)
         logger.info("STRICT TRAINING CONFIGURATION")
         logger.info("=" * 60)
@@ -110,7 +111,7 @@ class StrictTrainer:
         logger.info(f"Project: {project}")
         logger.info(f"Name: {name}")
         logger.info("=" * 60)
-        
+
         # Strict training parameters
         train_params = {
             "data": data_yaml,
@@ -129,17 +130,17 @@ class StrictTrainer:
             "plots": True,  # Generate training plots
             "verbose": True,  # Verbose output
         }
-        
+
         # Add any additional parameters
         train_params.update(kwargs)
-        
+
         logger.info("Starting training...")
         logger.info(f"Training parameters: {train_params}")
-        
+
         try:
             # Run training
             results = self.model.train(**train_params)
-            
+
             # Extract results
             metrics = {
                 "map50": float(results.results_dict.get("metrics/mAP50(B)", 0)),
@@ -147,9 +148,9 @@ class StrictTrainer:
                 "precision": float(results.results_dict.get("metrics/precision(B)", 0)),
                 "recall": float(results.results_dict.get("metrics/recall(B)", 0)),
             }
-            
+
             model_path = str(results.save_dir / "weights" / "best.pt")
-            
+
             logger.info("=" * 60)
             logger.info("TRAINING COMPLETED SUCCESSFULLY")
             logger.info("=" * 60)
@@ -159,7 +160,7 @@ class StrictTrainer:
             for key, value in metrics.items():
                 logger.info(f"  {key}: {value:.4f}")
             logger.info("=" * 60)
-            
+
             return {
                 "success": True,
                 "epochs_completed": epochs,
@@ -167,7 +168,7 @@ class StrictTrainer:
                 "results_dir": str(results.save_dir),
                 "metrics": metrics
             }
-            
+
         except Exception as e:
             logger.error(f"Training failed: {e}", exc_info=True)
             raise
@@ -192,7 +193,7 @@ Examples:
     --model yolov8s.pt --batch-size 16
         """
     )
-    
+
     # Mandatory arguments
     parser.add_argument(
         "--data",
@@ -206,7 +207,7 @@ Examples:
         required=True,
         help="Number of training epochs (MANDATORY, 1-1000)"
     )
-    
+
     # Optional arguments
     parser.add_argument(
         "--model",
@@ -259,27 +260,27 @@ Examples:
         choices=["cpu", "cuda", "mps"],
         help="Device to use (default: auto-detect)"
     )
-    
+
     args = parser.parse_args()
-    
+
     # Validate epochs
     if args.epochs < 1 or args.epochs > 1000:
         logger.error(f"Epochs must be between 1 and 1000, got {args.epochs}")
         sys.exit(1)
-    
+
     # Validate data file
     if not Path(args.data).exists():
         logger.error(f"Dataset YAML file not found: {args.data}")
         sys.exit(1)
-    
+
     try:
         # Initialize trainer
         trainer = StrictTrainer(model_name=args.model)
-        
+
         # Override device if specified
         if args.device:
             trainer.device = args.device
-        
+
         # Run training
         results = trainer.train(
             data_yaml=args.data,
@@ -291,7 +292,7 @@ Examples:
             project=args.project,
             name=args.name
         )
-        
+
         # Print summary
         print("\n" + "=" * 60)
         print("TRAINING SUMMARY")
@@ -304,9 +305,9 @@ Examples:
         for key, value in results['metrics'].items():
             print(f"  {key}: {value:.4f}")
         print("=" * 60)
-        
+
         sys.exit(0)
-        
+
     except KeyboardInterrupt:
         logger.warning("Training interrupted by user")
         sys.exit(130)

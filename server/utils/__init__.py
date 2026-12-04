@@ -5,6 +5,7 @@ Utility functions for the YOLO Generator platform
 import os
 from pathlib import Path
 from typing import List, Optional
+
 import yaml
 
 
@@ -50,12 +51,12 @@ def validate_dataset_yaml(yaml_path: str) -> bool:
     """
     try:
         config = load_yaml(yaml_path)
-        
+
         required_keys = ['path', 'train', 'val', 'names', 'nc']
         for key in required_keys:
             if key not in config:
                 return False
-        
+
         return True
     except Exception:
         return False

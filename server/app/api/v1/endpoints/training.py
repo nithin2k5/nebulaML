@@ -1,31 +1,38 @@
-from fastapi import APIRouter, File, UploadFile, HTTPException, BackgroundTasks, Form, Depends
-from typing import Optional
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, validator
-from typing import Dict, Any, List
-from datetime import datetime
 import asyncio
 import json
+import logging
 import os
-import yaml
-from pathlib import Path
+import shutil
 import tempfile
 import uuid
-import logging
-import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-import shutil
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, validator
+
+from app.api.v1.endpoints.auth import get_current_user
+from app.services import webhooks as webhook_service
 
 # Import trainer
 from app.services.base_trainer import TrainingCancelledException
-from app.services.trainer_factory import create_trainer
-from app.services.model_registry import get_allowed_model_keys, get_backend, get_model_info, get_registry_for_api, get_task
-from app.services import webhooks as webhook_service
+from app.services.database import (
+    AutoRetrainConfigService,
+    DatasetService,
+    DatasetVersionService,
+    TrainingJobService,
+)
 from app.services.dataset_analyzer import DatasetAnalyzer
-from app.services.database import DatasetService, DatasetVersionService, TrainingJobService, AutoRetrainConfigService
+from app.services.model_registry import (
+    get_allowed_model_keys,
+    get_backend,
+    get_registry_for_api,
+    get_task,
+)
+from app.services.trainer_factory import create_trainer
 from app.services.versioning import VersioningEngine
-from app.api.v1.endpoints.auth import get_current_user
-from utils.dataset_utils import split_dataset_stratified
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -297,7 +304,7 @@ class DatasetTrainingRequest(BaseModel):
     version_id: str
     config: TrainingConfig
     classes: Optional[List[str]] = None  # Optional list of class names to filter
-    
+
 class GenerateVersionRequest(BaseModel):
     dataset_id: str
     name: str = "Version 1"
@@ -357,10 +364,10 @@ async def generate_dataset_version(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-    
+
     if not version_id:
         raise HTTPException(status_code=500, detail="Failed to generate dataset version")
-        
+
     return {
         "success": True,
         "version_id": version_id,
@@ -425,13 +432,13 @@ async def start_micro_training(
             patience=5, # Short patience
             strict_epochs=False
         )
-        
+
         job_id = str(uuid.uuid4())
-        
+
         yaml_path = Path(f"datasets/{dataset_id}/data.yaml")
         if not yaml_path.exists():
             raise HTTPException(status_code=400, detail="Dataset not exported yet. Please export the dataset before micro-training.")
-            
+
         # Fetch recommendations to improve micro-training accuracy
         try:
             analysis = DatasetAnalyzer.analyze_dataset(dataset_id)
@@ -458,7 +465,7 @@ async def start_micro_training(
         _persist_job(job_id)
 
         background_tasks.add_task(run_training, job_id, str(yaml_path), config)
-        
+
         return {"job_id": job_id, "status": "started"}
 
     except HTTPException:
@@ -493,14 +500,14 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
             return
 
         logger.info(f"Starting training job {job_id} with {config.epochs} epochs")
-        
+
         # Validate dataset YAML exists
         if not Path(data_yaml).exists():
             raise FileNotFoundError(f"Dataset YAML not found: {data_yaml}")
-        
+
         # Initialize trainer
         trainer = create_trainer(config.model_name)
-        
+
         # Training parameters with strict configuration
         train_params = {
             "data_yaml": data_yaml,
@@ -512,7 +519,7 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
             "exist_ok": True,
             "strict_epochs": config.strict_epochs,  # Pass strict mode to trainer
         }
-        
+
         # Reproducibility and schedule settings always apply.
         train_params.update({
             "seed": config.seed,
@@ -565,11 +572,11 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 epoch = trainer_obj.epoch + 1
                 total_epochs = trainer_obj.epochs
                 progress = (epoch / total_epochs) * 100
-                
+
                 metrics = {}
                 if hasattr(trainer_obj, 'metrics') and isinstance(trainer_obj.metrics, dict):
                     metrics = {k: float(v) for k, v in trainer_obj.metrics.items()}
-                
+
                 if job_id in training_jobs:
                     training_jobs[job_id]["progress"] = progress
                     training_jobs[job_id]["current_epoch"] = epoch
@@ -582,14 +589,14 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 raise
             except Exception as e:
                 logger.error(f"Error in training callback: {e}")
-                
+
         train_params["on_train_epoch_end"] = epoch_end_callback
         train_params["on_train_batch_end"] = batch_end_callback
         train_params["job_info"] = training_jobs[job_id]
-        
+
         logger.info(f"Training parameters: {train_params}")
         results = await asyncio.to_thread(trainer.train, **train_params)
-        
+
         # Task 1: increment weights_version
         training_jobs[job_id]["weights_version"] = training_jobs[job_id].get("weights_version", 0) + 1
 
@@ -613,10 +620,11 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 trainer.model = None
             trainer = None
 
-        import torch
         import gc
+
+        import torch
         gc.collect()
-        
+
         mem_before = 0
         mem_after = 0
         if torch.cuda.is_available():
@@ -627,7 +635,7 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
         elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
             torch.mps.empty_cache()
             logger.info("GPU memory cleanup (MPS) completed")
-            
+
         # Only after cleanup, we update the DB and mark the slot free
         if final_status == "completed":
             training_jobs[job_id].update({
@@ -655,7 +663,7 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                 "progress": training_jobs[job_id].get("progress", 0),
                 "failed_at": datetime.now().isoformat(),
             })
-            
+
         _persist_job(job_id)
 
         # The scratch directory this job staged its data.yaml (and, for
@@ -830,7 +838,7 @@ async def get_training_job_by_id(job_id: str, current_user: dict = Depends(get_c
 @router.get("/job/{job_id}/stream")
 async def stream_job_details(job_id: str, current_user: dict = Depends(get_current_user)):
     from fastapi.responses import StreamingResponse
-    
+
     _get_owned_job(job_id, current_user)
 
     async def event_stream():
@@ -937,28 +945,28 @@ async def get_training_metrics(job_id: str, current_user: dict = Depends(get_cur
     """
     Get training metrics from results.csv
     """
+
     import pandas as pd
-    import io
-    
+
     _get_owned_job(job_id, current_user)
 
     # Must match the project dir run_training passes to the trainer.
     results_path = _RUNS_BASE / f"job_{job_id}" / "results.csv"
-    
+
     if not results_path.exists():
         # If training just started, results might not exist yet
         return {"metrics": []}
-        
+
     try:
         # Read with pandas and standardise column names
         df = pd.read_csv(results_path)
-        
+
         # Clean column names (strip spaces)
         df.columns = [c.strip() for c in df.columns]
-        
+
         # Return as list of dicts
         return {"metrics": df.to_dict(orient="records")}
-        
+
     except Exception as e:
         logger.error(f"Error reading metrics for {job_id}: {e}")
         return {"metrics": [], "error": str(e)}
@@ -994,7 +1002,7 @@ async def get_confusion_matrix(job_id: str, current_user: dict = Depends(get_cur
     Return the confusion matrix image for a completed training job.
     """
     from fastapi.responses import FileResponse
-    
+
     _get_owned_job(job_id, current_user)
 
     # YOLO saves confusion_matrix.png and confusion_matrix_normalized.png
@@ -1002,7 +1010,7 @@ async def get_confusion_matrix(job_id: str, current_user: dict = Depends(get_cur
         cm_path = _RUNS_BASE / f"job_{job_id}" / variant
         if cm_path.exists():
             return FileResponse(str(cm_path), media_type="image/png")
-    
+
     raise HTTPException(status_code=404, detail="Confusion matrix not available yet")
 
 
@@ -1119,12 +1127,12 @@ async def start_training_from_dataset(
         version = DatasetVersionService.get_version(request.version_id)
         if not version or not version.get('yaml_path'):
             raise HTTPException(status_code=404, detail="Dataset version or generated YAML not found. Please generate a version first.")
-            
+
         yaml_path = Path(version['yaml_path'])
-        
+
         if not yaml_path.exists():
             raise HTTPException(status_code=404, detail="YAML file missing from disk.")
-            
+
         train_images_dir = yaml_path.parent / 'train' / 'images'
         if not train_images_dir.exists() or not any(train_images_dir.iterdir()):
             raise HTTPException(status_code=400, detail="This dataset version has no training images. Please annotate some images and generate a new version before training.")
@@ -1148,10 +1156,10 @@ async def start_training_from_dataset(
                 ),
             )
 
-        
+
         # Generate job ID
         job_id = str(uuid.uuid4())
-        
+
         # Default config in job init
         training_jobs[job_id] = {
             "status": "pending",
@@ -1164,25 +1172,25 @@ async def start_training_from_dataset(
             "cancel_requested": False,
         }
         _persist_job(job_id)
-        
+
         # Handle Class Filtering
         final_yaml_path = str(yaml_path)
-        
+
         if request.classes:
             try:
                 from utils.dataset_utils import create_filtered_dataset
-                
+
                 dataset_info = DatasetService.get_dataset(request.dataset_id)
                 if dataset_info:
                     all_classes = dataset_info.get("classes", [])
-                    
+
                     # Check if we actually need to filter (unordered set comparison)
                     if set(request.classes) != set(all_classes):
                         logger.info(f"Filtering dataset for classes: {request.classes}")
-                        
+
                         # Create temporary directory for filtered dataset
                         temp_dir = _JOB_WORKSPACE_ROOT / job_id / "filtered"
-                        
+
                         filtered_yaml = create_filtered_dataset(
                             original_yaml_path=str(yaml_path),
                             target_dir=str(temp_dir),
@@ -1190,15 +1198,15 @@ async def start_training_from_dataset(
                         )
                         final_yaml_path = filtered_yaml
                         logger.info(f"Created filtered dataset at: {final_yaml_path}")
-                        
+
                         # Update job info to reflect filtering
                         training_jobs[job_id]["filtered_classes"] = request.classes
-                        
+
             except Exception as e:
                 logger.error(f"Failed to create filtered dataset: {e}")
                 raise HTTPException(status_code=500, detail=f"Failed to prepare filtered dataset: {str(e)}")
 
-        
+
         # Add training to background tasks
         background_tasks.add_task(
             run_training,
@@ -1206,13 +1214,13 @@ async def start_training_from_dataset(
             final_yaml_path,
             request.config
         )
-        
+
         return JSONResponse(content={
             "success": True,
             "job_id": job_id,
             "message": "Training job started from dataset"
         })
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -1231,10 +1239,10 @@ async def preview_augmentation(request: PreviewAugmentationRequest, current_user
     Preview augmentation on a random image from the dataset.
     Returns original and augmented images as base64.
     """
-    import cv2
     import base64
     import random
-    import numpy as np
+
+    import cv2
 
     # Returns a real image from the dataset, so it needs the same read access
     # as the images themselves; without it any user could page through any

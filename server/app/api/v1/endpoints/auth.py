@@ -3,34 +3,33 @@ Authentication routes for login, register, and user management
 """
 
 import re
-
-from fastapi import APIRouter, HTTPException, Depends, Request, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel, EmailStr, field_validator
+import secrets
+import uuid
+from datetime import datetime, timedelta
 from typing import Optional
+
 import mysql.connector
-from app.db.session import get_db_connection, db_cursor, migrate_users_otp_columns
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, EmailStr, field_validator
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+
+from app.core.email import send_otp_email
 from app.core.logging import logger
 from app.core.rbac import (
-    hash_password,
-    verify_password,
+    REFRESH_TOKEN_EXPIRE_DAYS,
+    Permission,
+    Role,
     create_access_token,
     create_refresh_token,
     decode_access_token,
     decode_refresh_token,
-    REFRESH_TOKEN_EXPIRE_DAYS,
-    Role,
-    Permission,
+    get_role_permissions,
     has_permission,
-    get_role_permissions
 )
+from app.db.session import db_cursor, get_db_connection, migrate_users_otp_columns
 from app.services.refresh_tokens import RefreshTokenService
-import uuid
-import secrets
-from datetime import datetime, timedelta
-from app.core.email import send_otp_email
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 limiter = Limiter(key_func=get_remote_address)
 
@@ -146,6 +145,7 @@ async def get_current_user(
     api_key = request.headers.get("X-API-Key")
     if api_key:
         import hashlib
+
         from app.services.database import ApiKeyService
         key_hash = hashlib.sha256(api_key.encode()).hexdigest()
         key_data = ApiKeyService.get_api_key_by_hash(key_hash)
@@ -164,13 +164,13 @@ async def get_current_user(
                 detail="Invalid or expired token"
             )
         user_id = payload.get("user_id")
-    
+
     if not user_id:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated. Provide Bearer token or X-API-Key header."
         )
-    
+
     # Get user from database.
     #
     # This runs on every authenticated request, so it is the worst place in the
@@ -231,10 +231,10 @@ async def register(request: Request, user_data: UserRegister):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database connection failed"
         )
-    
+
     try:
         cursor = connection.cursor(dictionary=True)
-        
+
         # Check if username exists
         cursor.execute("SELECT id FROM users WHERE username = %s UNION SELECT id FROM pending_registrations WHERE username = %s", (user_data.username, user_data.username))
         if cursor.fetchone():
@@ -242,7 +242,7 @@ async def register(request: Request, user_data: UserRegister):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Username already exists"
             )
-        
+
         # Check if email exists in users table
         cursor.execute("SELECT id FROM users WHERE email = %s", (user_data.email,))
         if cursor.fetchone():
@@ -250,15 +250,15 @@ async def register(request: Request, user_data: UserRegister):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Email already exists"
             )
-        
+
         # Generate OTP
         otp_code = _generate_otp()
         otp_expiry = datetime.now() + timedelta(minutes=10)
-        
+
         # Check if email exists in pending, update or insert
         cursor.execute("SELECT id FROM pending_registrations WHERE email = %s", (user_data.email,))
         pending_user = cursor.fetchone()
-        
+
         if pending_user:
             cursor.execute(
                 """
@@ -277,18 +277,18 @@ async def register(request: Request, user_data: UserRegister):
                 (user_data.username, user_data.email, user_data.role, otp_code, otp_expiry)
             )
         connection.commit()
-        
+
         cursor.close()
-        
+
         # Send Email
         send_otp_email(user_data.email, otp_code)
-        
+
         # Return success message instead of token (since we need verify step)
         return {
             "message": "OTP sent to email",
             "email": user_data.email
         }
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -315,7 +315,7 @@ async def login(request: Request, credentials: UserLogin):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database connection failed"
         )
-    
+
     try:
         try:
             migrate_users_otp_columns(connection)
@@ -329,7 +329,7 @@ async def login(request: Request, credentials: UserLogin):
         cursor = connection.cursor(dictionary=True)
         cursor.execute("SELECT * FROM users WHERE email = %s", (credentials.email,))
         user = cursor.fetchone()
-        
+
 
         if user:
             # Generate OTP only for accounts that actually exist. The
@@ -356,7 +356,7 @@ async def login(request: Request, credentials: UserLogin):
             "email": credentials.email
         }
 
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -433,7 +433,7 @@ async def verify_otp(request: Request, verify_data: UserVerify):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database connection failed"
         )
-        
+
     try:
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
@@ -460,10 +460,10 @@ async def verify_otp(request: Request, verify_data: UserVerify):
                 (pending_user["username"], pending_user["email"], dummy_hash, pending_user["role"])
             )
             user_id = cursor.lastrowid
-            
+
             cursor.execute("DELETE FROM pending_registrations WHERE id = %s", (pending_user["id"],))
             connection.commit()
-            
+
             cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))
             user = cursor.fetchone()
         else:
@@ -487,7 +487,7 @@ async def verify_otp(request: Request, verify_data: UserVerify):
                 (user["id"],)
             )
             connection.commit()
-        
+
         return _issue_token_pair(user)
     except HTTPException:
         raise
@@ -508,7 +508,7 @@ async def resend_otp(request: Request, body: EmailRequest):
     connection = get_db_connection()
     if not connection:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database connection failed")
-        
+
     try:
         cursor = connection.cursor(dictionary=True)
         # Check users table first (for login flow)
@@ -537,7 +537,7 @@ async def resend_otp(request: Request, body: EmailRequest):
 
         connection.commit()
         send_otp_email(body.email, otp_code)
-        
+
         return {"message": "OTP resent successfully"}
     except HTTPException:
         raise
@@ -646,19 +646,19 @@ async def request_change_email_current(request: Request, current_user: dict = De
     connection = get_db_connection()
     if not connection:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database connection failed")
-    
+
     try:
         cursor = connection.cursor()
         otp_code = _generate_otp()
         otp_expiry = datetime.now() + timedelta(minutes=10)
-        
+
         cursor.execute(
             "UPDATE users SET verification_code = %s, verification_code_expires = %s WHERE id = %s",
             (otp_code, otp_expiry, current_user["id"])
         )
         connection.commit()
         cursor.close()
-        
+
         send_otp_email(current_user["email"], otp_code)
         return {"message": "OTP sent to current email"}
     except Exception as e:
@@ -679,7 +679,7 @@ async def verify_change_email_current(request: Request, body: EmailChangeVerifyC
     connection = get_db_connection()
     if not connection:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database connection failed")
-        
+
     try:
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
@@ -687,24 +687,24 @@ async def verify_change_email_current(request: Request, body: EmailChangeVerifyC
             (current_user["id"], body.otp)
         )
         user = cursor.fetchone()
-        
+
         if not user:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OTP for current email")
-            
+
         cursor.execute("SELECT id FROM users WHERE email = %s UNION SELECT id FROM pending_registrations WHERE email = %s", (body.new_email, body.new_email))
         if cursor.fetchone():
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email is already in use")
-            
+
         new_otp_code = _generate_otp()
         new_otp_expiry = datetime.now() + timedelta(minutes=10)
-        
+
         cursor.execute(
             "UPDATE users SET verification_code = %s, verification_code_expires = %s, pending_email = %s WHERE id = %s",
             (new_otp_code, new_otp_expiry, body.new_email, current_user["id"])
         )
         connection.commit()
         cursor.close()
-        
+
         send_otp_email(body.new_email, new_otp_code)
         return {"message": "OTP sent to new email"}
     except HTTPException:
@@ -727,7 +727,7 @@ async def verify_change_email_new(request: Request, body: EmailChangeVerifyNew, 
     connection = get_db_connection()
     if not connection:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Database connection failed")
-        
+
     try:
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
@@ -735,19 +735,19 @@ async def verify_change_email_new(request: Request, body: EmailChangeVerifyNew, 
             (current_user["id"], body.otp)
         )
         user = cursor.fetchone()
-        
+
         if not user:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OTP for new email")
-            
+
         new_email = user["pending_email"]
-        
+
         cursor.execute(
             "UPDATE users SET email = %s, verification_code = NULL, verification_code_expires = NULL, pending_email = NULL WHERE id = %s",
             (new_email, current_user["id"])
         )
         connection.commit()
         cursor.close()
-        
+
         return {"message": "Email updated successfully", "email": new_email}
     except HTTPException:
         raise
@@ -940,13 +940,13 @@ async def list_users(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database connection failed"
         )
-    
+
     try:
         cursor = connection.cursor(dictionary=True)
         cursor.execute("SELECT id, username, email, role, created_at FROM users")
         users = cursor.fetchall()
         cursor.close()
-        
+
         return {"users": users}
     except Exception as e:
         raise HTTPException(
@@ -1026,14 +1026,14 @@ async def update_user_role(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid role"
         )
-    
+
     connection = get_db_connection()
     if not connection:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database connection failed"
         )
-    
+
     try:
         cursor = connection.cursor()
         cursor.execute(
@@ -1042,7 +1042,7 @@ async def update_user_role(
         )
         connection.commit()
         cursor.close()
-        
+
         return {"message": f"User role updated to {new_role}"}
     except Exception as e:
         raise HTTPException(
@@ -1069,20 +1069,20 @@ async def delete_user(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot delete your own account"
         )
-    
+
     connection = get_db_connection()
     if not connection:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database connection failed"
         )
-    
+
     try:
         cursor = connection.cursor()
         cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
         connection.commit()
         cursor.close()
-        
+
         return {"message": "User deleted successfully"}
     except Exception as e:
         raise HTTPException(
@@ -1112,6 +1112,7 @@ async def create_api_key(
 ):
     """Generate a new permanent API key"""
     import hashlib
+
     from app.services.database import ApiKeyService
 
     # Generate a random 32-byte hex string

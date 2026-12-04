@@ -7,11 +7,11 @@ COCO format: JSON with images, annotations, categories arrays
 Used by RT-DETR and TorchVision trainers which expect COCO-style data.
 """
 import json
-import os
-from pathlib import Path
-from typing import List, Dict, Optional
-from PIL import Image as PILImage
 import logging
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from PIL import Image as PILImage
 
 logger = logging.getLogger(__name__)
 

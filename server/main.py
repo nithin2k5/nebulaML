@@ -1,20 +1,15 @@
-from fastapi import FastAPI, File, UploadFile, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
-from typing import List, Optional
-from contextlib import asynccontextmanager
-import uvicorn
+import ctypes
 import os
+import platform
+from contextlib import asynccontextmanager
 from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-
-import sys
-import platform
-import ctypes
+from slowapi.util import get_remote_address
 
 if platform.system() == "Darwin":
     # Fix for pyexpat on macOS Homebrew Python 3.14+ failing to load libexpat.1.dylib
@@ -25,11 +20,28 @@ if platform.system() == "Darwin":
         except OSError:
             pass
 
-from app.api.v1.endpoints import inference, training, models as model_routes, annotations, auth, annotations_analyze, smart_annotation, video, active_learning, monitoring, collaboration, chat, search, evaluation, webhooks, publishing
-from app.db.session import initialize_database
+from app.api.v1.endpoints import (
+    active_learning,
+    annotations,
+    annotations_analyze,
+    auth,
+    chat,
+    collaboration,
+    evaluation,
+    inference,
+    monitoring,
+    publishing,
+    search,
+    smart_annotation,
+    training,
+    video,
+    webhooks,
+)
+from app.api.v1.endpoints import models as model_routes
 from app.core.config import settings
 from app.core.logging import logger
 from app.core.security_headers import SecurityHeadersMiddleware
+from app.db.session import initialize_database
 
 # Rate limiter — keyed by client IP
 limiter = Limiter(key_func=get_remote_address, default_limits=["200/minute"])

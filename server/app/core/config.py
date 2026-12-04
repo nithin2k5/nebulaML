@@ -1,6 +1,6 @@
-import os
 import logging
 import secrets
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ class Settings(BaseSettings):
 
     # API Configuration
     api_v1_str: str = "/api/v1"
-    
+
     # Allowed origins
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 

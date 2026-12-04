@@ -1,11 +1,13 @@
 import hashlib
 import json
-from typing import Dict, List, Any
-import numpy as np
 from pathlib import Path
+from typing import Any, Dict, List
 
-from app.services.database import DatasetService, AnnotationService
+import numpy as np
+
 from app.db.session import get_db_connection
+from app.services.database import DatasetService
+
 
 def prepare_splits(dataset_id: str, split_ratio: Dict = None) -> None:
     """
@@ -14,13 +16,13 @@ def prepare_splits(dataset_id: str, split_ratio: Dict = None) -> None:
     """
     if split_ratio is None:
         split_ratio = {"train": 0.8, "val": 0.1, "test": 0.1}
-        
+
     dataset = DatasetService.get_dataset(dataset_id)
     if not dataset: return
-    
+
     images = dataset.get('images', [])
     annotated_images = [img for img in images if img.get('annotated')]
-    
+
     needs_split = [img for img in annotated_images if not img.get('split')]
     if not needs_split:
         return
@@ -48,7 +50,7 @@ def assign_splits(annotated_images: List[Dict], needs_split: List[Dict], split_r
     single-image batch to test and never put anything in val, and the version
     built from it validated on its own training images.
     """
-    counts = {name: 0 for name in SPLIT_ORDER}
+    counts = dict.fromkeys(SPLIT_ORDER, 0)
     for img in annotated_images:
         if img.get('split') in counts:
             counts[img['split']] += 1
@@ -76,12 +78,12 @@ def compute_manifest(dataset_id: str) -> Dict[str, Any]:
     conn = get_db_connection()
     if not conn:
         raise RuntimeError("Database connection failed")
-        
+
     try:
         # Use a single connection for reading to minimize interleaving
         cursor = conn.cursor(dictionary=True)
         cursor.execute("START TRANSACTION READ ONLY")
-        
+
         # Read dataset images
         cursor.execute("""
             SELECT id, filename, path, split, annotated
@@ -89,13 +91,13 @@ def compute_manifest(dataset_id: str) -> Dict[str, Any]:
             WHERE dataset_id = %s AND annotated = TRUE
         """, (dataset_id,))
         images = cursor.fetchall()
-        
+
         image_tuples = []
         for img in images:
             img_id = img["id"]
             img_path = Path(img["path"])
             split = img.get("split") or "none"
-            
+
             # Fetch annotation for this image
             cursor.execute("""
                 SELECT boxes
@@ -103,12 +105,12 @@ def compute_manifest(dataset_id: str) -> Dict[str, Any]:
                 WHERE dataset_id = %s AND image_id = %s
             """, (dataset_id, img_id))
             ann_row = cursor.fetchone()
-            
+
             label_bytes = b""
             if ann_row and ann_row.get("boxes"):
                 # We use the JSON dump of the boxes as the label content
                 label_bytes = json.dumps(json.loads(ann_row["boxes"]), sort_keys=True).encode("utf-8")
-                
+
             img_bytes = b""
             if img_path.exists():
                 try:
@@ -116,31 +118,31 @@ def compute_manifest(dataset_id: str) -> Dict[str, Any]:
                         img_bytes = f.read()
                 except Exception:
                     pass
-                    
+
             # Compute per-image hash
             h = hashlib.sha256()
             h.update(img_bytes)
             h.update(label_bytes)
             image_hash = h.hexdigest()
-            
+
             image_tuples.append((img_id, image_hash, split))
-            
+
         cursor.execute("COMMIT")
-        
+
     except Exception as e:
         conn.rollback()
         raise e
     finally:
         cursor.close()
         conn.close()
-        
+
     # Sort tuples to ensure deterministic manifest hash
     image_tuples.sort(key=lambda x: x[0])
-    
+
     manifest_h = hashlib.sha256()
     for t in image_tuples:
         manifest_h.update(f"{t[0]}:{t[1]}:{t[2]}".encode("utf-8"))
-        
+
     return {
         "manifest_hash": manifest_h.hexdigest(),
         "image_count": len(image_tuples),
@@ -158,7 +160,7 @@ class PreflightResultService:
                 return json.load(f)
         except Exception:
             return None
-            
+
     @staticmethod
     def save_result(dataset_id: str, result: Dict[str, Any]) -> None:
         file_path = Path(f"datasets/{dataset_id}/preflight_result.json")
