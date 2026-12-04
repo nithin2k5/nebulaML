@@ -473,8 +473,8 @@ export default function ProjectVersions({ dataset, onDeploy }) {
         <div className="h-full flex flex-col gap-6 overflow-y-auto pb-10 custom-scrollbar pr-2">
             <div className="flex justify-between items-center">
                 <div>
-                    <h2 className="text-xl font-semibold">Model Registry</h2>
-                    <p className="text-muted-foreground text-sm mt-0.5">Click a run to inspect details, metrics, and download weights.</p>
+                    <h2 className="text-xl font-semibold">Trained Models</h2>
+                    <p className="text-muted-foreground text-sm mt-0.5">Every training run in this project. Click one to see how good it is and download the model.</p>
                 </div>
                 <Button variant="outline" size="sm" onClick={fetchJobs} className="gap-2">
                     <RefreshCw className="h-4 w-4" /> Refresh

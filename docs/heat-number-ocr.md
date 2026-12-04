@@ -29,7 +29,7 @@ It uses two models, trained on the same dataset version:
 
 ## 2. Freeze an OCR version
 
-On the **Generate** tab, choose **Text recognition (OCR)**. The version contains:
+On the **Create Version** tab, choose **Text recognition (OCR)**. The version contains:
 
 - the usual box labels, which the detector trains on;
 - `ocr/<split>/`: a crop of every box that has text, with an 8% margin, listed

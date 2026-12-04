@@ -231,7 +231,7 @@ export default function DatasetWorkflow({ dataset, onRefresh }) {
             <div className="flex gap-2 pt-1">
               <Button size="sm" variant="outline" className="flex-1"
                 onClick={() => router.push(`/project/${dataset.id}?tab=versions`)}>
-                View Registry
+                View Trained Models
               </Button>
               <Button size="sm" className="flex-1"
                 onClick={() => router.push(`/project/${dataset.id}?tab=deploy`)}>

@@ -552,7 +552,7 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                                 {versions.length === 0 ? (
                                     <div className="flex items-center text-amber-500 text-sm mt-2">
                                         <AlertCircle className="w-4 h-4 mr-2" />
-                                        No dataset versions yet. Create one on the Version tab first: it freezes your labelled images so training always runs on a fixed snapshot.
+                                        No dataset versions yet. Create one on the Create Version tab first: it freezes your labelled images so training always runs on a fixed snapshot.
                                     </div>
                                 ) : (
                                     <div className="mt-3 max-h-56 overflow-y-auto pr-1">

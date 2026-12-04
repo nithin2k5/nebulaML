@@ -53,7 +53,10 @@ export const PHASES = [
 ];
 
 // `id` doubles as the ?tab= value, so these stay stable even where the label
-// reads better changed (generate → "Version", versions → "Registry").
+// reads better changed (generate → "Create Version", versions → "Trained
+// Models"). Those two were "Version" and "Registry", which newcomers mixed up:
+// both sounded like the place versions live. Each label now says what you do
+// or find there.
 //
 // `requires` names the steps that must be done first; it is what turns a
 // missing prerequisite into a sentence a person can act on rather than a step
@@ -118,12 +121,12 @@ export const STEPS = [
     {
         id: "generate",
         essential: true,
-        label: "Version",
+        label: "Create Version",
         phase: "build",
         icon: Layers,
         requires: ["annotate"],
         minRole: "admin",
-        blurb: "Freeze an immutable snapshot with its own preprocessing.",
+        blurb: "Freeze your labelled images into a fixed snapshot to train on.",
     },
     {
         id: "train",
@@ -152,13 +155,13 @@ export const STEPS = [
         // pipeline array listed it first, offering the model registry before
         // the step that makes models.
         id: "versions",
-        label: "Registry",
+        label: "Trained Models",
         phase: "build",
         icon: Package,
         requires: ["train"],
         minRole: "admin",
         advisory: true,
-        blurb: "Every version and run, with its metrics.",
+        blurb: "Every model you trained, with its results, weights and the version it used.",
     },
 
     {

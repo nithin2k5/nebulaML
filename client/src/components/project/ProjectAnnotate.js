@@ -59,12 +59,12 @@ export default function ProjectAnnotate({ dataset, stats, onNavigate }) {
                         <CheckCircle className="w-5 h-5 text-emerald-500 shrink-0" />
                         <div>
                             <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">All images annotated!</p>
-                            <p className="text-xs text-muted-foreground">Your dataset is ready. Generate a version to start training.</p>
+                            <p className="text-xs text-muted-foreground">Your dataset is ready. Create a version to start training.</p>
                         </div>
                     </div>
                     <Button size="sm" onClick={() => onNavigate?.("generate")}>
                         <Layers className="w-4 h-4 mr-1.5" />
-                        Generate Version
+                        Create Version
                         <ArrowRight className="w-4 h-4 ml-1.5" />
                     </Button>
                 </div>

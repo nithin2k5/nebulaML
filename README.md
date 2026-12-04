@@ -162,7 +162,7 @@ pipeline left to right. Each is also reachable directly via `?tab=<name>`.
    problems: perceptual hash catches a re-saved or re-cropped file, embedding
    similarity catches the same subject photographed twice. The second needs the
    search index built from the Images tab
-5. **Generate** — freeze a version with its own preprocessing and augmentation
+5. **Create Version** — freeze a version with its own preprocessing and augmentation
    settings; training always runs against a version, not the live dataset.
    Pick the task here: detection freezes box labels, segmentation freezes
    polygon labels drawn from your polygons (a box comes through as its four
@@ -173,7 +173,7 @@ pipeline left to right. Each is also reachable directly via `?tab=<name>`.
    The model list is filtered to the selected version's task, since a
    segmentation checkpoint trained on box labels does not fail — it quietly
    learns rectangles
-7. **Registry** — every version and run, with its metrics
+7. **Trained Models** — every training run, with its metrics and weights
 8. **Evaluate** — score a finished model and browse what it got wrong. Every
    prediction is classed as hallucinated, wrong-class, loose-box, duplicate or
    missed, because the fixes differ; a confidence sweep says where to set the

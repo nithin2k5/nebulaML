@@ -245,7 +245,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
         <div className="h-full flex flex-col gap-6">
             <div className="flex justify-between items-center">
                 <div>
-                    <h2 className="text-xl font-semibold">Generate Version</h2>
+                    <h2 className="text-xl font-semibold">Create Version</h2>
                     <p className="text-muted-foreground text-sm">Apply augmentations, preview, and freeze your dataset for training.</p>
                 </div>
                 <div className="flex gap-2">
@@ -255,7 +255,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                     </Button>
                     <Button onClick={handleGenerate} disabled={generating || (qualityCheck?.blockers?.length > 0)}>
                         {generating ? <RefreshCw className="mr-2 animate-spin w-4 h-4" /> : <Layers className="mr-2 w-4 h-4" />}
-                        {generating ? "Generating..." : "Generate Version"}
+                        {generating ? "Creating…" : "Create Version"}
                     </Button>
                 </div>
             </div>

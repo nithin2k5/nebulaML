@@ -163,7 +163,7 @@ export default function ReadTextPanel({ dataset, token, jobs, onReviewCreated })
                     <ScanText className="w-8 h-8 mx-auto text-violet-400" />
                     <p className="font-medium">No text-recognition model yet</p>
                     <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                        Type the text of each box in the annotator, create an OCR version on the Version tab, then
+                        Type the text of each box in the annotator, create an OCR version on the Create Version tab, then
                         train a TrOCR model on it.
                     </p>
                 </CardContent>
