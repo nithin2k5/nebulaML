@@ -4,7 +4,7 @@ import shutil
 import threading
 import uuid
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import albumentations as A
 import cv2
@@ -14,6 +14,65 @@ from app.services import segmentation_labels as seglabels
 from app.services.database import AnnotationService, DatasetService, DatasetVersionService
 
 logger = logging.getLogger(__name__)
+
+# What a version's labels are for. "ocr" is "detect" plus a text-recognition set.
+VERSION_TASKS = ("detect", "segment", "ocr")
+
+# Context kept around an OCR crop. At inference the crop comes from a detector's
+# box, which is never exactly the annotated one; training on tight crops only
+# would teach the recognizer that the text always touches the edge.
+OCR_CROP_MARGIN = 0.08
+
+
+def count_text_boxes(annotations) -> int:
+    """Boxes across the given annotations that carry a transcription."""
+    count = 0
+    for annotation in annotations or []:
+        for box in annotation.get("boxes") or []:
+            if (box.get("text") or "").strip():
+                count += 1
+    return count
+
+
+def crop_with_margin(image, yolo_bbox, margin: float = OCR_CROP_MARGIN):
+    """Crop a normalised cx,cy,w,h box out of *image*, padded by *margin*.
+
+    Returns None for a crop too small to hold readable text.
+    """
+    h, w = image.shape[:2]
+    cx, cy, bw, bh = yolo_bbox
+    pad_w, pad_h = bw * margin, bh * margin
+    x1 = int(max(0, (cx - bw / 2 - pad_w) * w))
+    y1 = int(max(0, (cy - bh / 2 - pad_h) * h))
+    x2 = int(min(w, (cx + bw / 2 + pad_w) * w))
+    y2 = int(min(h, (cy + bh / 2 + pad_h) * h))
+    if x2 - x1 < 4 or y2 - y1 < 4:
+        return None
+    return image[y1:y2, x1:x2]
+
+
+def write_ocr_label_files(version_dir: Path, samples: Dict[str, List[Dict[str, str]]]) -> Dict[str, str]:
+    """Write ocr/<split>/labels.jsonl and return the data.yaml `ocr` section.
+
+    A split with no samples is left out; val falls back to train so a trainer
+    always has something to validate on (flagged on the version, as for boxes).
+    """
+    section: Dict[str, str] = {}
+    for split, rows in samples.items():
+        if not rows:
+            continue
+        split_dir = version_dir / "ocr" / split
+        split_dir.mkdir(parents=True, exist_ok=True)
+        with open(split_dir / "labels.jsonl", "w", encoding="utf-8") as f:
+            for row in rows:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        section[split] = f"ocr/{split}/labels.jsonl"
+    if "val" not in section and "train" in section:
+        section["val"] = section["train"]
+    chars = sorted({c for rows in samples.values() for row in rows for c in row["text"]})
+    section["charset"] = "".join(chars)
+    return section
+
 
 class DatasetDriftError(Exception):
     def __init__(self, message: str, diff_summary: Dict[str, Any]):
@@ -59,9 +118,12 @@ class VersioningEngine:
         # Optional Augmentations — accepts both frontend keys and legacy keys
         if augmentations.get("blur", False):
             transforms.append(A.Blur(blur_limit=3, p=0.5))
-        if augmentations.get("flipHorizontal", False) or augmentations.get("flip", False):
+        # A mirrored or upside-down "1234" is not "1234": an OCR version
+        # never flips, whatever was asked for.
+        flips_allowed = task != "ocr"
+        if flips_allowed and (augmentations.get("flipHorizontal", False) or augmentations.get("flip", False)):
             transforms.append(A.HorizontalFlip(p=0.5))
-        if augmentations.get("flipVertical", False):
+        if flips_allowed and augmentations.get("flipVertical", False):
             transforms.append(A.VerticalFlip(p=0.5))
         if augmentations.get("rotate", False):
             transforms.append(A.Rotate(limit=15, p=0.5))
@@ -84,7 +146,10 @@ class VersioningEngine:
                 ),
             )
 
-        return A.Compose(transforms, bbox_params=A.BboxParams(format='yolo', label_fields=['class_labels']))
+        # box_index lets an OCR version find each surviving box's text again
+        # after the transform has dropped or reordered boxes.
+        label_fields = ['class_labels', 'box_index'] if task == "ocr" else ['class_labels']
+        return A.Compose(transforms, bbox_params=A.BboxParams(format='yolo', label_fields=label_fields))
 
     def generate_version(self, dataset_id: str, name: str, preprocessing: Dict, augmentations: Dict, split_ratio: Dict = None, force: bool = False, task: str = "detect") -> Optional[str]:
         """
@@ -93,13 +158,17 @@ class VersioningEngine:
 
         `task` fixes what the label files contain: "detect" writes one
         `class cx cy w h` line per instance, "segment" writes
-        `class x1 y1 x2 y2 …` polygons. It is recorded on the version because
+        `class x1 y1 x2 y2 …` polygons. "ocr" writes the same box labels as
+        "detect" (so a detector that finds the text can train on it) plus an
+        `ocr/` set: a crop of every box that has a transcription, listed with
+        its text in `ocr/<split>/labels.jsonl`, for a text recognizer.
+        It is recorded on the version because
         a run has to be refused if its model trains the other one — a
         segmentation checkpoint pointed at box labels does not error, it just
         learns rectangles and reports metrics that look fine.
         """
-        if task not in ("detect", "segment"):
-            raise ValueError(f"Unsupported task '{task}' (expected 'detect' or 'segment')")
+        if task not in VERSION_TASKS:
+            raise ValueError(f"Unsupported task '{task}' (expected one of {', '.join(VERSION_TASKS)})")
         import datetime
         import logging
 
@@ -164,6 +233,17 @@ class VersioningEngine:
                 dataset_id, polygon_count,
             )
 
+        if task == "ocr":
+            all_annotations = AnnotationService.get_all_dataset_annotations(dataset_id)
+            text_count = count_text_boxes(all_annotations)
+            if text_count == 0:
+                raise ValueError(
+                    "No box in this dataset has text, so an OCR version would have "
+                    "nothing to train a recognizer on. Type what is written in each "
+                    "box in the annotator's box list, or generate a detection version."
+                )
+            logger.info("Generating OCR version for %s from %d transcribed boxes", dataset_id, text_count)
+
         if exported_without_current_preflight:
             augmentations["_exported_without_current_preflight"] = True
 
@@ -213,6 +293,7 @@ class VersioningEngine:
         for split in ['train', 'val', 'test']:
             (version_dir / split / 'images').mkdir(parents=True, exist_ok=True)
             (version_dir / split / 'labels').mkdir(parents=True, exist_ok=True)
+        ocr_samples: Dict[str, List[Dict[str, str]]] = {"train": [], "val": [], "test": []}
 
         # 3. Apply Transformations & Save
         pipeline = self._build_augmentation_pipeline(preprocessing, augmentations, task)
@@ -259,6 +340,7 @@ class VersioningEngine:
             # a geometric transform to a shape with more than four corners.
             bboxes = []
             class_labels = []
+            box_texts = []
             instances = []
 
             if task == "segment":
@@ -295,6 +377,7 @@ class VersioningEngine:
 
                     bboxes.append([center_x, center_y, norm_width, norm_height])
                     class_labels.append(box.get('class_id', 0))
+                    box_texts.append((box.get('text') or '').strip())
 
             # Apply Transformation
             try:
@@ -343,6 +426,16 @@ class VersioningEngine:
 
                     if not processed_instances:
                         continue
+                elif task == "ocr":
+                    transformed = pipeline(
+                        image=image, bboxes=bboxes, class_labels=class_labels,
+                        box_index=list(range(len(bboxes))),
+                    )
+                    processed_image = transformed['image']
+                    processed_bboxes = transformed['bboxes']
+                    processed_labels = transformed['class_labels']
+                    processed_texts = [box_texts[int(i)] for i in transformed['box_index']]
+                    h, w = processed_image.shape[:2]
                 else:
                     transformed = pipeline(image=image, bboxes=bboxes, class_labels=class_labels)
                     processed_image = transformed['image']
@@ -392,6 +485,19 @@ class VersioningEngine:
                                 "x": px, "y": py, "width": bw * w, "height": bh * h
                             })
 
+                if task == "ocr":
+                    stem = out_img_name[:-len('.jpg')]
+                    for k, (bbox, text) in enumerate(zip(processed_bboxes, processed_texts)):
+                        if not text:
+                            continue
+                        crop = crop_with_margin(processed_image, bbox)
+                        if crop is None:
+                            continue
+                        crop_name = f"{stem}_{k}.png"
+                        (version_dir / 'ocr' / split).mkdir(parents=True, exist_ok=True)
+                        cv2.imwrite(str(version_dir / 'ocr' / split / crop_name), crop)
+                        ocr_samples[split].append({"image": crop_name, "text": text})
+
                 # Store Processed Image record in immutable DB snapshot
                 unique_img_id = str(uuid.uuid4())
                 DatasetVersionService.add_version_image(
@@ -430,6 +536,11 @@ class VersioningEngine:
             'names': dict(enumerate(classes)),
             'nc': len(classes)
         }
+
+        if task == "ocr":
+            yaml_data['ocr'] = write_ocr_label_files(version_dir, ocr_samples)
+            if not ocr_samples['val']:
+                augmentations["_ocr_val_is_train"] = True
 
         with open(yaml_path, 'w') as f:
             yaml.dump(yaml_data, f, sort_keys=False)

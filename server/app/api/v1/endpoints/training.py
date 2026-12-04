@@ -318,14 +318,16 @@ class GenerateVersionRequest(BaseModel):
     preprocessing: Dict[str, Any] = {}
     augmentations: Dict[str, Any] = {}
     force: bool = False
-    # "detect" writes box labels, "segment" writes polygon labels. Defaulted so
-    # every existing caller keeps producing detection versions.
+    # "detect" writes box labels, "segment" writes polygon labels, "ocr" writes
+    # box labels plus text-recognition crops. Defaulted so every existing
+    # caller keeps producing detection versions.
     task: str = "detect"
 
     @validator('task')
     def validate_task(cls, v):
-        if v not in ("detect", "segment"):
-            raise ValueError("task must be 'detect' or 'segment'")
+        from app.services.versioning import VERSION_TASKS
+        if v not in VERSION_TASKS:
+            raise ValueError(f"task must be one of {', '.join(VERSION_TASKS)}")
         return v
 
 class AutoRetrainConfig(BaseModel):
@@ -712,6 +714,17 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
                     "error": error_msg,
                 },
             )
+
+def task_trains_on(model_task: str, version_task: str) -> bool:
+    """Whether a model of *model_task* can train on a *version_task* version.
+
+    An OCR version holds ordinary box labels too, so a detector (the stage
+    that finds the text) trains on it as well as a recognizer.
+    """
+    if model_task == version_task:
+        return True
+    return model_task == "detect" and version_task == "ocr"
+
 
 # ── Auto-retrain ─────────────────────────────────────────────────────────────
 
@@ -1173,7 +1186,7 @@ async def start_training_from_dataset(
         # noticed in the results.
         version_task = version.get('task') or 'detect'
         model_task = get_task(request.config.model_name)
-        if model_task != version_task:
+        if not task_trains_on(model_task, version_task):
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -1204,7 +1217,9 @@ async def start_training_from_dataset(
         # Handle Class Filtering
         final_yaml_path = str(yaml_path)
 
-        if request.classes:
+        # The OCR crop set is not split by class, so a class filter, which
+        # rebuilds only the box labels, would leave the recognizer without it.
+        if request.classes and model_task != "ocr":
             try:
                 from utils.dataset_utils import create_filtered_dataset
 

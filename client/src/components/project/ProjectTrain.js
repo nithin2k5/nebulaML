@@ -18,6 +18,13 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { roleAtLeast } from "@/lib/pipeline";
 
+// An OCR version also holds box labels, so both its stages train on it: the
+// detector that finds the text and the recognizer that reads it.
+function modelFitsTask(model, versionTask) {
+    const t = model.task || "detect";
+    return t === versionTask || (versionTask === "ocr" && t === "detect");
+}
+
 const PRESET_META = {
     fast: { icon: Zap, color: "text-amber-500", label: "Fast", desc: "~5 min • Quick iteration, lower accuracy", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
     balanced: { icon: Scale, color: "text-blue-500", label: "Balanced", desc: "~30 min • Good speed/accuracy tradeoff", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
@@ -140,16 +147,15 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
     const versionTask = selectedTasks.length === 1 ? selectedTasks[0] : null;
     const mixedTasks = selectedTasks.length > 1;
     const allowedModels = permissiveOnly ? modelRegistry.filter(m => m.permissive) : modelRegistry;
-    const trainableModels = versionTask
-        ? allowedModels.filter(m => (m.task || "detect") === versionTask)
-        : allowedModels;
+    const fitsVersion = (m) => modelFitsTask(m, versionTask);
+    const trainableModels = versionTask ? allowedModels.filter(fitsVersion) : allowedModels;
 
     // Switching to a segmentation version leaves a detection model selected,
     // which the server would refuse at submit. Move to that task's default
     // instead of letting someone discover it from an error.
     useEffect(() => {
         if (!versionTask || modelRegistry.length === 0) return;
-        const fits = m => (m.task || "detect") === versionTask && m.available !== false
+        const fits = m => modelFitsTask(m, versionTask) && m.available !== false
             && (!permissiveOnly || m.permissive);
         const current = modelRegistry.find(m => m.key === config.model_name);
         if (current && fits(current)) return;
@@ -557,6 +563,7 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
                                                                 <div className="text-xs text-muted-foreground font-mono">
                                                                     {new Date(ver.created_at).toLocaleDateString()} • {ver.total_images ?? 0} imgs
                                                                     {(ver.task || "detect") === "segment" && " • segmentation"}
+                                                                    {ver.task === "ocr" && " • OCR"}
                                                                 </div>
                                                                 {ver.augmentations?._val_is_train && (
                                                                     <div
