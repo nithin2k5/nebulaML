@@ -38,6 +38,12 @@ const THUMB_OVERSCAN = 8;
 
 // A stable signature of what was last persisted for an image. Auto-save
 // compares against this rather than trying to infer intent from saveStatus.
+// Focus (and select) the text field of the index-th box in the sidebar list.
+function focusBoxText(index) {
+  const el = document.querySelector(`[data-box-text="${index}"]`);
+  if (el) { el.focus(); el.select(); }
+}
+
 const annotationSignature = (boxList, status) =>
   JSON.stringify({ status, boxes: boxList });
 
@@ -124,6 +130,17 @@ function AnnotationToolContent() {
   const [currentBox, setCurrentBox] = useState(null);
   const [selectedSplit, setSelectedSplit] = useState(null);
   const [stats, setStats] = useState(null);
+  // Box texts typed or loaded this session, offered as suggestions.
+  const [knownTexts, setKnownTexts] = useState([]);
+  const pendingTextFocusRef = useRef(false);
+  const rememberBoxTexts = useCallback((texts) => {
+    const fresh = texts.map(t => (t || '').trim()).filter(Boolean);
+    if (!fresh.length) return;
+    setKnownTexts(prev => {
+      const merged = [...new Set([...fresh, ...prev])];
+      return merged.length === prev.length && merged.every((t, i) => t === prev[i]) ? prev : merged.slice(0, 500);
+    });
+  }, []);
   const [zoom, setZoom] = useState(1);
   const [saveStatus, setSaveStatus] = useState(null); // 'saving' | 'saved' | 'error' | null
   const [reviewStatus, setReviewStatus] = useState('annotated'); // 'unlabeled' | 'predicted' | 'annotated' | 'reviewed'
@@ -622,6 +639,7 @@ function AnnotationToolContent() {
       if (response.ok) {
         const data = await response.json();
         const fetchedBoxes = data.boxes || [];
+        rememberBoxTexts(fetchedBoxes.map(b => b.text));
         boxesRef.current = fetchedBoxes;
         setBoxes(fetchedBoxes);
         setReviewStatus(data.status || 'annotated');
@@ -643,10 +661,16 @@ function AnnotationToolContent() {
     } finally {
       if (latestImageIndexRequested.current === index) {
         isImageLoadingRef.current = false;
+        // Arrived here by pressing Enter on the last text field of the
+        // previous image: carry on typing in this image's first box.
+        if (pendingTextFocusRef.current) {
+          pendingTextFocusRef.current = false;
+          setTimeout(() => focusBoxText(0), 50);
+        }
       }
     }
     setSelectedSplit(img.split || null);
-  }, [datasetId, images, token, dataset?.type]);
+  }, [datasetId, images, token, dataset?.type, rememberBoxTexts]);
 
   const handleUploadImages = async (e) => {
     const files = Array.from(e.target.files);
@@ -2101,6 +2125,30 @@ function AnnotationToolContent() {
 
   // The transcription of what is written in the box (a heat number, say).
   // Boxes with text become training samples in an OCR version.
+  // Typing heat numbers box after box: Enter moves to the next box's text
+  // (Shift+Enter to the previous); Enter on the last one saves and opens the
+  // next image. Numbers already typed are offered as suggestions, since the
+  // same heat number appears on many captures.
+  const handleBoxTextKeyDown = (e, index) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    rememberBoxTexts([e.currentTarget.value]);
+    if (e.shiftKey) {
+      if (index > 0) focusBoxText(index - 1);
+      return;
+    }
+    if (index < boxesRef.current.length - 1) {
+      focusBoxText(index + 1);
+    } else {
+      pendingTextFocusRef.current = true;
+      // On the last image there is no next one to land in; don't let a later,
+      // unrelated image load grab the focus.
+      setTimeout(() => { pendingTextFocusRef.current = false; }, 3000);
+      e.currentTarget.blur();
+      handleNavigation('next');
+    }
+  };
+
   const handleBoxTextChange = (index, text) => {
     const newBoxes = boxesRef.current.map((b, i) => {
       if (i !== index) return b;
@@ -3049,6 +3097,14 @@ function AnnotationToolContent() {
                 <Badge variant="outline" className="text-[10px] h-5 border-white/10">{boxes.length}</Badge>
               </div>
 
+              <datalist id="box-text-suggestions">
+                {knownTexts.map(t => <option key={t} value={t} />)}
+              </datalist>
+              {boxes.some(b => b.text) && (
+                <p className="text-[10px] text-gray-500 mb-1.5">
+                  Enter jumps to the next box, then the next image.
+                </p>
+              )}
               <div className="space-y-1.5">
                 {boxes.length > 0 ? (
                   boxes.map((box, index) => {
@@ -3069,6 +3125,12 @@ function AnnotationToolContent() {
                             maxLength={64}
                             onFocus={() => setBoxHistory(prev => [...prev, boxesRef.current])}
                             onChange={e => handleBoxTextChange(index, e.target.value)}
+                            onKeyDown={e => handleBoxTextKeyDown(e, index)}
+                            onBlur={e => rememberBoxTexts([e.target.value])}
+                            data-box-text={index}
+                            list="box-text-suggestions"
+                            autoComplete="off"
+                            title="Enter: next box (or next image after the last). Shift+Enter: previous box."
                             placeholder="Text in box (optional)"
                             aria-label={`Text written in ${box.class_name} box`}
                             className="mt-1 ml-4 w-[calc(100%-1rem)] bg-black/30 border border-white/10 px-1.5 py-0.5 text-[11px] font-mono text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-indigo-400/60"
