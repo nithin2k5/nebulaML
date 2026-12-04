@@ -23,6 +23,8 @@ detectors (RT-DETR, D-FINE, DETR and more) and torchvision backends behind one w
   | RT-DETR, RT-DETRv2, D-FINE | Apache-2.0 | transformers |
   | DETR, Conditional DETR, Deformable DETR, YOLOS | Apache-2.0 | transformers |
   | Faster R-CNN, RetinaNet, FCOS, SSD | BSD-3-Clause | torchvision |
+  | TrOCR Base handwritten (text recognition) | MIT | transformers |
+  | TrOCR Small handwritten (text recognition) | not declared on its model card | transformers |
 
   Every transformer detector trains and serves through one
   `AutoModelForObjectDetection` path. A model whose architecture the installed
@@ -36,6 +38,12 @@ detectors (RT-DETR, D-FINE, DETR and more) and torchvision backends behind one w
   switch are kept and can still be evaluated. The check uses the base model a
   run was fine-tuned from, since the weights inherit its licence. Licence data
   comes from each model's published licence. It is not legal advice
+- **Text recognition (OCR)**: Reads markings such as handwritten heat numbers.
+  Type the text of each box in the annotator, freeze an `ocr` version, then
+  train a detector (to find the marking) and a TrOCR recognizer (to read it)
+  on that same version. `POST /api/inference/read` runs both over several
+  frames and returns match, mismatch or unreadable against the expected heat
+  numbers. See [docs/heat-number-ocr.md](docs/heat-number-ocr.md)
 - **Instance segmentation**: Freeze a version as `detect` or `segment`. A
   segment version writes polygon labels and trains on YOLO `-seg` checkpoints,
   reporting mask metrics alongside box metrics. A model and a version that
@@ -244,7 +252,7 @@ credential, and those routes are rate limited per IP.
 | `/api/auth` | OTP sign-in, refresh/rotate, profile, API keys, user admin |
 | `/api/annotations` | Datasets, images, annotations, classes, splits, export, image serving |
 | `/api/training` | Jobs, queue, versions, preflight, metrics, auto-retrain config |
-| `/api/inference` | Single and batch prediction, model listing |
+| `/api/inference` | Single and batch prediction, text reading, model listing |
 | `/api/models` | List, info, download, export, delete |
 | `/api/smart` | Segment-assisted and zero-shot annotation |
 | `/api/active-learning` | Uncertainty collection, review, approve/reject |
@@ -260,6 +268,8 @@ credential, and those routes are rate limited per IP.
 A few of the most used:
 
 - `POST /api/inference/predict` — run inference on a single image
+- `POST /api/inference/read` — read a heat number from one or more frames and
+  validate it against the expected list
 - `GET  /api/training/jobs` — list training jobs
 - `GET  /api/training/status/{job_id}` — poll one job
 - `POST /api/training/start-from-dataset` — train from a dataset version
