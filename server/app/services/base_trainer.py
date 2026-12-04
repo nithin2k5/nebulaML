@@ -41,6 +41,27 @@ def set_seed(seed: int, deterministic: bool = False) -> None:
         torch.backends.cudnn.benchmark = False
 
 
+def append_results_row(run_dir, row: Dict[str, Any]) -> None:
+    """Append one epoch to <run_dir>/results.csv, writing the header first.
+
+    ultralytics writes this file itself; the hand-rolled backends did not, so
+    their runs showed an empty live chart. GET /job/{id}/metrics and the chart
+    read it by column name — the chart matches keys such as "mAP50(B)" by
+    substring — so callers use the same column names ultralytics does.
+    """
+    import csv
+    from pathlib import Path
+
+    path = Path(run_dir) / "results.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new_file = not path.exists()
+    with open(path, "a", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(row.keys()), extrasaction="ignore")
+        if new_file:
+            writer.writeheader()
+        writer.writerow(row)
+
+
 class TrainerState:
     """Stand-in for the ultralytics trainer object that callbacks expect.
 
