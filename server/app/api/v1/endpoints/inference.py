@@ -73,9 +73,21 @@ def _get_job_info(job_id: str) -> dict:
     return training_jobs.get(job_id, {})
 
 def _get_job_model_type(job_id: str) -> str:
-    """Get the model backend type for a training job."""
+    """Get the model backend type for a training job.
+
+    Derived from the job's own base model when `model_type` is absent. The
+    Train tab's start path never set it and it is not persisted, so the old
+    "yolo" default meant every RT-DETR or torchvision run — and every run of
+    any kind after a restart — was handed to the YOLO loader and failed to
+    load for testing, deployment and evaluation.
+    """
+    from app.services.model_registry import get_backend
+
     job = _get_job_info(job_id)
-    return job.get("model_type", "yolo")
+    if job.get("model_type"):
+        return job["model_type"]
+    backend = get_backend((job.get("config") or {}).get("model_name", ""))
+    return backend if backend != "unknown" else "yolo"
 
 def _resolve_job_weights(job_id: str) -> str:
     """Return the absolute path to the best weights for a training job.

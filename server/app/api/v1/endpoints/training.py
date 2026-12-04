@@ -1170,6 +1170,7 @@ async def start_training_from_dataset(
             "created_at": datetime.now().isoformat(),
             "user_id": current_user["id"],
             "cancel_requested": False,
+            "model_type": get_backend(request.config.model_name),
         }
         _persist_job(job_id)
 
