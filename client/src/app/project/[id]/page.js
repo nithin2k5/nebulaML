@@ -326,7 +326,7 @@ export default function ProjectPage() {
                         </TabsContent>
 
                         <TabsContent value="train" className="mt-0 h-full">
-                            <ProjectTrain dataset={dataset} versionRefreshKey={versionRefreshKey} onTrainingStarted={() => handleTabChange('versions')} onDeploy={() => handleTabChange('deploy')} />
+                            <ProjectTrain dataset={dataset} onDatasetChange={() => fetchDataset(dataset.id)} versionRefreshKey={versionRefreshKey} onTrainingStarted={() => handleTabChange('versions')} onDeploy={() => handleTabChange('deploy')} />
                         </TabsContent>
 
                         <TabsContent value="evaluate" className="mt-0 h-full">

@@ -111,6 +111,29 @@ async def list_models(current_user: dict = Depends(get_current_user)):
         else TrainingJobService.get_job_ids_visible_to(current_user["id"])
     )
 
+    from app.api.v1.endpoints.training import _ensure_jobs_loaded, training_jobs
+    from app.core.license_policy import blocked_reason, project_policy
+    from app.services.model_registry import MODEL_REGISTRY
+
+    _ensure_jobs_loaded()
+    policies: dict = {}
+
+    def licence_fields(run_name: str) -> dict:
+        """Base model, its licence, and why the project's policy blocks it."""
+        job = training_jobs.get(run_name[len(_RUN_PREFIX):]) if run_name.startswith(_RUN_PREFIX) else None
+        if not job:
+            return {}
+        base = (job.get("config") or {}).get("model_name", "")
+        dataset_id = job.get("dataset_id")
+        if dataset_id not in policies:
+            policies[dataset_id] = project_policy(dataset_id)
+        info = MODEL_REGISTRY.get(base)
+        return {
+            "base_model": base,
+            "license": info.license if info else None,
+            "license_blocked": blocked_reason(base, policies[dataset_id]),
+        }
+
     models = []
     for run_dir in models_dir.iterdir():
         if not run_dir.is_dir():
@@ -128,7 +151,8 @@ async def list_models(current_user: dict = Depends(get_current_user)):
                     "name": run_dir.name,
                     "path": str(best_model),
                     "size": best_model.stat().st_size,
-                    "created": best_model.stat().st_mtime
+                    "created": best_model.stat().st_mtime,
+                    **licence_fields(run_dir.name),
                 })
 
     return {"models": models}

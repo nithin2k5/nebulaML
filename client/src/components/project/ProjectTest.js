@@ -106,7 +106,9 @@ export default function ProjectTest({ dataset }) {
         : allModels;
 
       setModels(datasetModels);
-      if (datasetModels.length > 0) setSelectedModel(datasetModels[0].name);
+      // A run the project's licence policy blocks would only fail at predict.
+      const usable = datasetModels.find(m => !m.license_blocked);
+      if (usable) setSelectedModel(usable.name);
     } catch (error) {
       console.error(error);
       toast.error("Failed to load models");
@@ -158,6 +160,7 @@ export default function ProjectTest({ dataset }) {
       } else {
         formData.append("model_name", selectedModel);
       }
+      formData.append("dataset_id", dataset.id);
       formData.append("confidence", confidence.toString());
       formData.append("iou", iou.toString());
 
@@ -213,6 +216,7 @@ export default function ProjectTest({ dataset }) {
         } else {
           formData.append("model_name", selectedModel);
         }
+        formData.append("dataset_id", dataset.id);
         formData.append("confidence", confidence.toString());
         formData.append("iou", iou.toString());
         chunk.forEach(img => formData.append("files", img.file, img.name));
@@ -469,11 +473,18 @@ export default function ProjectTest({ dataset }) {
                   {models.map(m => (
                     <button
                       key={m.name}
+                      disabled={!!m.license_blocked}
+                      title={m.license_blocked || (m.base_model ? `Trained from ${m.base_model}` : undefined)}
                       onClick={() => { setSelectedModel(m.name); setModelOpen(false); }}
-                      className={`w-full flex items-center gap-2 px-3 py-2.5 text-sm text-left transition-colors hover:bg-white/5 ${selectedModel === m.name ? "text-indigo-300 bg-violet-400/10" : "text-gray-300"}`}
+                      className={`w-full flex items-center gap-2 px-3 py-2.5 text-sm text-left transition-colors hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed ${selectedModel === m.name ? "text-indigo-300 bg-violet-400/10" : "text-gray-300"}`}
                     >
                       <div className={`w-2 h-2 rounded-none flex-shrink-0 ${selectedModel === m.name ? "bg-indigo-400" : "bg-gray-600"}`} />
                       <span className="truncate">{m.name.replace("job_", "Model ")}</span>
+                      {m.license && (
+                        <span className={`ml-auto text-[10px] flex-shrink-0 ${m.license_blocked ? "text-red-400" : "text-gray-500"}`}>
+                          {m.license_blocked ? `${m.license} · blocked` : m.license}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>

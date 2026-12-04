@@ -15,6 +15,8 @@ import { useAuth } from "@/context/AuthContext";
 import ProjectVersions from "@/components/project/ProjectVersions";
 import TrainingLive from "@/components/project/TrainingLive";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Switch } from "@/components/ui/switch";
+import { roleAtLeast } from "@/lib/pipeline";
 
 const PRESET_META = {
     fast: { icon: Zap, color: "text-amber-500", label: "Fast", desc: "~5 min • Quick iteration, lower accuracy", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
@@ -25,7 +27,7 @@ const PRESET_META = {
     opensource: { icon: ShieldCheck, color: "text-violet-500", label: "Open Source", desc: "BSD License • Faster R-CNN, fully open", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
 };
 
-export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, versionRefreshKey = 0 }) {
+export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onDatasetChange, versionRefreshKey = 0 }) {
     const confirm = useConfirm();
     const { token } = useAuth();
     const [versions, setVersions] = useState([]);
@@ -45,6 +47,41 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, ver
     const [queueStatus, setQueueStatus] = useState(null);
     const [activeJobs, setActiveJobs] = useState([]);
     const [modelRegistry, setModelRegistry] = useState([]);
+    // "permissive" keeps AGPL models (the YOLO family) out of this project:
+    // the server refuses them, so they are hidden here rather than offered.
+    const [licensePolicy, setLicensePolicy] = useState(dataset?.license_policy || "any");
+    const [savingPolicy, setSavingPolicy] = useState(false);
+    const permissiveOnly = licensePolicy === "permissive";
+    const canSetPolicy = !dataset?.your_role || roleAtLeast(dataset.your_role, "admin");
+
+    useEffect(() => {
+        setLicensePolicy(dataset?.license_policy || "any");
+    }, [dataset?.license_policy]);
+
+    const changeLicensePolicy = async (permissive) => {
+        const next = permissive ? "permissive" : "any";
+        setSavingPolicy(true);
+        try {
+            const res = await fetch(API_ENDPOINTS.DATASETS.UPDATE(dataset.id), {
+                method: "PATCH",
+                headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ license_policy: next }),
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.detail || "Could not change the licence policy");
+            }
+            setLicensePolicy(next);
+            onDatasetChange?.();
+            toast.success(permissive
+                ? "Only permissively licensed models can be used in this project"
+                : "Any model can be used in this project");
+        } catch (e) {
+            toast.error(e.message);
+        } finally {
+            setSavingPolicy(false);
+        }
+    };
 
     // Initialize with all classes selected
     useEffect(() => {
@@ -102,22 +139,26 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, ver
     const selectedTasks = [...new Set(selectedVersions.map(v => v.task || "detect"))];
     const versionTask = selectedTasks.length === 1 ? selectedTasks[0] : null;
     const mixedTasks = selectedTasks.length > 1;
+    const allowedModels = permissiveOnly ? modelRegistry.filter(m => m.permissive) : modelRegistry;
     const trainableModels = versionTask
-        ? modelRegistry.filter(m => (m.task || "detect") === versionTask)
-        : modelRegistry;
+        ? allowedModels.filter(m => (m.task || "detect") === versionTask)
+        : allowedModels;
 
     // Switching to a segmentation version leaves a detection model selected,
     // which the server would refuse at submit. Move to that task's default
     // instead of letting someone discover it from an error.
     useEffect(() => {
         if (!versionTask || modelRegistry.length === 0) return;
+        const fits = m => (m.task || "detect") === versionTask && m.available !== false
+            && (!permissiveOnly || m.permissive);
         const current = modelRegistry.find(m => m.key === config.model_name);
-        if (current && (current.task || "detect") === versionTask) return;
-        const fallback =
-            versionTask === "segment"
-                ? modelRegistry.find(m => m.key === "yolov8s-seg.pt")
-                : modelRegistry.find(m => m.key === "yolov8s.pt");
-        const replacement = fallback || modelRegistry.find(m => (m.task || "detect") === versionTask);
+        if (current && fits(current)) return;
+        const preferred = permissiveOnly
+            ? ["rtdetr-r50", "fasterrcnn-resnet50"]
+            : [versionTask === "segment" ? "yolov8s-seg.pt" : "yolov8s.pt"];
+        const replacement =
+            preferred.map(k => modelRegistry.find(m => m.key === k)).find(m => m && fits(m))
+            || modelRegistry.find(fits);
         if (replacement) {
             setConfig(prev => ({
                 ...prev,
@@ -126,7 +167,7 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, ver
             }));
             setActivePreset(null);
         }
-    }, [versionTask, modelRegistry, config.model_name]);
+    }, [versionTask, modelRegistry, config.model_name, permissiveOnly]);
 
     useEffect(() => {
         if (!dataset?.id) return;
@@ -406,11 +447,32 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, ver
                             <CardDescription>Choose a preset or customize settings below</CardDescription>
                         </CardHeader>
                         <CardContent>
+                            <div className="flex items-start justify-between gap-4 mb-4 p-3 border border-border">
+                                <div className="space-y-0.5">
+                                    <Label htmlFor="license-policy" className="flex items-center gap-2">
+                                        <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                                        Commercial-safe models only
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        Hides and blocks AGPL-3.0 models (the YOLO family) for training,
+                                        testing, export and auto-retrain. Apache-2.0 and BSD models stay available.
+                                    </p>
+                                </div>
+                                <Switch
+                                    id="license-policy"
+                                    checked={permissiveOnly}
+                                    disabled={!canSetPolicy || savingPolicy}
+                                    onCheckedChange={changeLicensePolicy}
+                                />
+                            </div>
                             <div className="grid grid-cols-3 gap-3">
                                 {Object.entries(PRESET_META)
                                     // A preset whose model this server cannot run would
                                     // only fail at submit.
-                                    .filter(([, p]) => modelRegistry.find(m => m.key === p.model_name)?.available !== false)
+                                    .filter(([, p]) => {
+                                        const m = modelRegistry.find(r => r.key === p.model_name);
+                                        return m?.available !== false && (!permissiveOnly || m?.permissive);
+                                    })
                                     .map(([key, p]) => {
                                     const Icon = p.icon;
                                     const isActive = activePreset === key;
@@ -558,7 +620,12 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, ver
                                                     <div key={family}>
                                                         <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground flex items-center gap-2">
                                                             {family}
-                                                            <span className="text-[10px] opacity-60">{models[0]?.license}</span>
+                                                            <Badge
+                                                                variant="outline"
+                                                                className={`text-[10px] px-1 py-0 ${models[0]?.permissive ? "text-emerald-600 border-emerald-600/40" : "text-amber-600 border-amber-600/40"}`}
+                                                            >
+                                                                {models[0]?.license}
+                                                            </Badge>
                                                         </div>
                                                         {models.map(m => (
                                                             <SelectItem

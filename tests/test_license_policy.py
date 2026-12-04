@@ -148,3 +148,22 @@ def test_update_dataset_writes_the_policy(monkeypatch):
     assert db.DatasetService.update_dataset("d1", license_policy="permissive")
     sql, params = executed[0]
     assert "license_policy = %s" in sql and params[0] == "permissive"
+
+
+def test_the_model_list_marks_blocked_runs(yolo_run, monkeypatch, tmp_path):
+    import asyncio
+
+    from app.api.v1.endpoints import models, training
+
+    monkeypatch.setattr(models, "_RUNS_BASE", tmp_path)
+    monkeypatch.setitem(training.training_jobs, "d1", {
+        "user_id": 1, "dataset_id": "strict", "config": {"model_name": "dfine-s"},
+    })
+    for run in ("job_y1", "job_d1"):
+        (tmp_path / run / "weights").mkdir(parents=True)
+        (tmp_path / run / "weights" / "best.pt").write_text("x")
+
+    listed = asyncio.run(models.list_models({"id": 1, "role": "admin"}))["models"]
+    by_name = {m["name"]: m for m in listed}
+    assert by_name["job_y1"]["license"] == "AGPL-3.0" and by_name["job_y1"]["license_blocked"]
+    assert by_name["job_d1"]["license"] == "Apache-2.0" and by_name["job_d1"]["license_blocked"] is None
