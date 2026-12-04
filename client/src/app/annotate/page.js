@@ -1627,7 +1627,7 @@ function AnnotationToolContent() {
         }
 
         // Label with background
-        const labelText = `${box.class_name}`;
+        const labelText = box.text ? `${box.class_name}: ${box.text}` : `${box.class_name}`;
         const fontSize = Math.round(13 * scale);
         ctx.font = `bold ${fontSize}px Inter, system-ui, sans-serif`;
         const labelWidth = ctx.measureText(labelText).width + 12 * scale;
@@ -2068,6 +2068,19 @@ function AnnotationToolContent() {
     } else if (selectedBoxIndex > index) {
       setSelectedBoxIndex(selectedBoxIndex - 1);
     }
+  };
+
+  // The transcription of what is written in the box (a heat number, say).
+  // Boxes with text become training samples in an OCR version.
+  const handleBoxTextChange = (index, text) => {
+    const newBoxes = boxesRef.current.map((b, i) => {
+      if (i !== index) return b;
+      const next = { ...b };
+      if (text) next.text = text; else delete next.text;
+      return next;
+    });
+    boxesRef.current = newBoxes;
+    setBoxes(newBoxes);
   };
 
   const handleClearAllBoxes = () => {
@@ -3003,7 +3016,7 @@ function AnnotationToolContent() {
                     const color = getClassColor(box.class_id);
                     return (
                       <div key={index} className="flex items-center justify-between p-2 bg-white/[0.03] rounded-lg border border-white/5 hover:border-white/10 transition-colors group">
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 mb-0.5">
                             <div className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: color.stroke }} />
                             <span className="font-medium text-xs truncate">{box.class_name}</span>
@@ -3011,6 +3024,16 @@ function AnnotationToolContent() {
                           <p className="text-[10px] text-gray-600 pl-4">
                             {Math.round(box.width)} × {Math.round(box.height)}
                           </p>
+                          <input
+                            type="text"
+                            value={box.text || ""}
+                            maxLength={64}
+                            onFocus={() => setBoxHistory(prev => [...prev, boxesRef.current])}
+                            onChange={e => handleBoxTextChange(index, e.target.value)}
+                            placeholder="Text in box (optional)"
+                            aria-label={`Text written in ${box.class_name} box`}
+                            className="mt-1 ml-4 w-[calc(100%-1rem)] bg-black/30 border border-white/10 px-1.5 py-0.5 text-[11px] font-mono text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-indigo-400/60"
+                          />
                         </div>
                         <Button
                           onClick={() => handleDeleteBox(index)}

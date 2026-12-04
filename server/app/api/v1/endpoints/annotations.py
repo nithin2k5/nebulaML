@@ -76,6 +76,30 @@ class BoundingBox(BaseModel):
     class_id: int
     class_name: str
     confidence: Optional[float] = 1.0
+    # What is written inside the box (e.g. a handwritten heat number). Boxes
+    # that carry it become text-recognition samples in an "ocr" version.
+    text: Optional[str] = None
+
+MAX_BOX_TEXT = 64
+
+
+def normalise_box_text(value) -> Optional[str]:
+    """A box's transcription, trimmed; None when there is none.
+
+    Raises 400 for anything that is not a short single line of text, since it
+    becomes a training target and a file line in the OCR label set.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise HTTPException(status_code=400, detail="Box text must be a string")
+    text = " ".join(value.split())
+    if not text:
+        return None
+    if len(text) > MAX_BOX_TEXT:
+        raise HTTPException(status_code=400, detail=f"Box text is limited to {MAX_BOX_TEXT} characters")
+    return text
+
 
 class ImageAnnotation(BaseModel):
     image_id: str
@@ -537,6 +561,13 @@ async def save_annotation(
     # Validate split if provided
     if split and split not in ["train", "val", "test"]:
         raise HTTPException(status_code=400, detail="Split must be 'train', 'val', or 'test'")
+
+    for box in boxes:
+        box_text = normalise_box_text(box.get("text"))
+        if box_text is None:
+            box.pop("text", None)
+        else:
+            box["text"] = box_text
 
     # Save to database
     annotation_id = f"{dataset_id}_{image_id}"
