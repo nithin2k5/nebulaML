@@ -137,7 +137,8 @@ class VersioningEngine:
                 exported_without_current_preflight = True
 
         dataset = DatasetService.get_dataset(dataset_id)
-        if not dataset: return None
+        if not dataset:
+            return None
 
         # Ensure there are annotated images before generating
         annotated_images = [img for img in dataset.get('images', []) if img.get('annotated')]
@@ -230,11 +231,13 @@ class VersioningEngine:
 
         for img_data, split in zip(images, splits):
             # Only process images that are actually annotated
-            if not img_data['annotated']: continue
+            if not img_data['annotated']:
+                continue
 
             orig_path = img_data['path']
             annotation = AnnotationService.get_annotation(dataset_id, img_data['id'])
-            if not annotation: continue
+            if not annotation:
+                continue
 
             # Skip images whose annotation has no bounding boxes — they produce empty YOLO labels
             if not annotation.get('boxes'):
@@ -242,7 +245,8 @@ class VersioningEngine:
 
             # Read image
             image = cv2.imread(orig_path)
-            if image is None: continue
+            if image is None:
+                continue
 
             img_w = annotation.get('width', 1)
             img_h = annotation.get('height', 1)
@@ -423,7 +427,7 @@ class VersioningEngine:
             'train': 'train/images',
             'val': 'val/images' if val_has_images else 'train/images',
             'test': 'test/images' if test_has_images else '',
-            'names': {i: name for i, name in enumerate(classes)},
+            'names': dict(enumerate(classes)),
             'nc': len(classes)
         }
 

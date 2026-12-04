@@ -176,7 +176,7 @@ class ExportService:
         # Zip the directory
         zip_path = tempfile.mktemp(suffix="_voc.zip")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root_dir, dirs, files in os.walk(output_dir):
+            for root_dir, _dirs, files in os.walk(output_dir):
                 for file in files:
                     file_path = os.path.join(root_dir, file)
                     arcname = os.path.relpath(file_path, output_dir)

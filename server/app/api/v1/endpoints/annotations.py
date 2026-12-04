@@ -264,7 +264,7 @@ async def get_datasets_summary(current_user: dict = Depends(get_current_user)):
 
         # Aggregate counts from dataset_images
         cursor.execute(f"""
-            SELECT 
+            SELECT
                 COUNT(id) as total_images,
                 SUM(CASE WHEN annotated = TRUE THEN 1 ELSE 0 END) as annotated_images
             FROM dataset_images
@@ -290,7 +290,7 @@ async def get_datasets_summary(current_user: dict = Depends(get_current_user)):
         }
     except Exception as e:
         logger.error(f"Error getting datasets summary: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
     finally:
         cursor.close()
         connection.close()
@@ -980,7 +980,7 @@ async def split_dataset(
         })
     except Exception as e:
         logger.error(f"Error splitting dataset: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to apply splits: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to apply splits: {str(e)}") from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -1036,7 +1036,6 @@ async def export_dataset(
     require_role(dataset_id, current_user["id"], db_dataset["user_id"], "admin")
 
     dataset = db_dataset
-    dataset_dir = Path(f"datasets/{dataset_id}")
 
     all_images = DatasetService.get_dataset_images(dataset_id)
     annotated_images = list(all_images or [])
@@ -1153,10 +1152,10 @@ async def import_dataset(
         raise
     except ValueError as e:
         # The importer raises this for "dataset has no classes" and similar.
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("Dataset import failed for %s", dataset_id)
-        raise HTTPException(status_code=500, detail=f"Import failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Import failed: {e}") from e
     finally:
         try:
             os.unlink(tmp_name)
@@ -1345,7 +1344,7 @@ def _run_class_plan(dataset_id: str, current_user: dict, action: str, planner, d
     try:
         new_classes, mapping = planner()
     except ClassOperationError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
     stats = class_manager.apply(dataset_id, new_classes, mapping)
     _log_class_activity(
@@ -1698,7 +1697,7 @@ async def auto_label_images(
     target_images = []
 
     if image_ids == "all":
-        target_images = [img for img in dataset.get("images", [])]
+        target_images = list(dataset.get("images", []))
     else:
         ids = image_ids.split(",")
         target_images = [img for img in dataset.get("images", []) if img["id"] in ids]

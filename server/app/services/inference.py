@@ -10,7 +10,7 @@ class YOLOInference:
     def __init__(self, model_path: str = "yolov8n.pt"):
         """
         Initialize YOLO model
-        
+
         Args:
             model_path: Path to YOLO model weights
         """
@@ -32,14 +32,14 @@ class YOLOInference:
     ) -> List[Dict[str, Any]]:
         """
         Run inference on an image
-        
+
         Args:
             image: Path to input image, PIL Image, or numpy array
             conf_threshold: Confidence threshold for detections
             iou_threshold: IoU threshold for NMS
             agnostic_nms: If True, perform class-agnostic NMS
             augment: If True, perform Test Time Augmentation (TTA)
-            
+
         Returns:
             List of detection dictionaries
         """
@@ -85,14 +85,14 @@ class YOLOInference:
     ) -> List[List[Dict[str, Any]]]:
         """
         Run inference on multiple images in a true batch
-        
+
         Args:
             images: List of image paths, PIL Images, or numpy arrays
             conf_threshold: Confidence threshold
             iou_threshold: IoU threshold for NMS
             agnostic_nms: If True, perform class-agnostic NMS
             augment: If True, perform Test Time Augmentation (TTA)
-            
+
         Returns:
             List of detection lists for each image
         """

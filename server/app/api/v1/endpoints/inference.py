@@ -1,4 +1,6 @@
 import io
+import logging
+import time
 from pathlib import Path
 from typing import List, Optional
 
@@ -21,8 +23,6 @@ _RUNS_BASE = (_SERVER_ROOT / "runs" / "detect").resolve()
 # Max image upload size for inference: 10 MB
 _MAX_INFERENCE_SIZE = 10 * 1024 * 1024
 
-
-import time
 
 
 class ModelCache:
@@ -63,8 +63,6 @@ def get_inference_model(model_path: str, model_type: str = "yolo", version: str 
     """Load and cache models in memory for fast swapping"""
     return _model_cache.get(model_path, model_type, version)
 
-
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -160,8 +158,8 @@ async def predict_image(
             image = Image.open(io.BytesIO(content))
             image.verify()
             image = Image.open(io.BytesIO(content))  # re-open after verify
-        except Exception:
-            raise HTTPException(status_code=400, detail="Uploaded file is not a valid image")
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Uploaded file is not a valid image") from exc
 
         # Run inference
         detections = inference_model.predict(
@@ -186,7 +184,7 @@ async def predict_image(
     except Exception as e:
         with open("/tmp/inference_debug.log", "a") as f:
             f.write(f"Generic Exception in predict: {str(e)}\n")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/predict-batch")
@@ -231,8 +229,8 @@ async def predict_batch(
                 raise HTTPException(status_code=413, detail=f"{file.filename}: File too large (max {_MAX_INFERENCE_SIZE // 1024 // 1024} MB)")
             try:
                 images.append(Image.open(io.BytesIO(content)))
-            except Exception:
-                raise HTTPException(status_code=400, detail=f"{file.filename}: Not a valid image")
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"{file.filename}: Not a valid image") from exc
 
         # Run batch inference
         all_detections = inference_model.predict_batch(
@@ -259,7 +257,7 @@ async def predict_batch(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/models")

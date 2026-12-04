@@ -45,12 +45,11 @@ def test_stage_d_validation_happens_after_split_assignment(mock_dataset):
     dataset_id, img1, img2 = mock_dataset
 
     # Ensure splits are None initially
-    dataset = DatasetService.get_dataset(dataset_id)
     images = DatasetService.get_dataset_images(dataset_id)
     assert all(not img.get('split') for img in images)
 
     # Run preflight
-    res = PreflightPipeline.run_all(dataset_id)
+    PreflightPipeline.run_all(dataset_id)
 
     # Check if DB has splits now
     images_after = DatasetService.get_dataset_images(dataset_id)
@@ -110,7 +109,6 @@ def test_post_aug_degenerate_box_caught(mock_dataset, monkeypatch):
     engine = VersioningEngine()
 
     # Monkeypatch pipeline to return a degenerate box
-    original_pipeline = engine._build_augmentation_pipeline
     def mock_pipeline(*args, **kwargs):
         return lambda image, bboxes, class_labels: {
             "image": image,

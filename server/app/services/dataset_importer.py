@@ -69,9 +69,6 @@ class DatasetImporter:
         dataset_dir = Path(f"datasets/{dataset_id}/images")
         dataset_dir.mkdir(parents=True, exist_ok=True)
 
-        extracted_images = 0
-        extracted_annotations = 0
-        errors = []
 
         with tempfile.TemporaryDirectory() as tmpdir:
             try:
@@ -118,7 +115,7 @@ class DatasetImporter:
                     data = json.load(f)
                     if 'images' in data and 'annotations' in data:
                         coco_data_list.append(data)
-            except:
+            except Exception:
                 pass
 
         if not coco_data_list:
@@ -163,7 +160,7 @@ class DatasetImporter:
                     try:
                         with PILImage.open(src_path) as pil_img:
                             img_w, img_h = pil_img.size
-                    except:
+                    except Exception:
                         continue
 
                 new_id = str(uuid.uuid4())
@@ -233,7 +230,7 @@ class DatasetImporter:
             try:
                 with PILImage.open(src_path) as pil_img:
                     img_w, img_h = pil_img.size
-            except:
+            except Exception:
                 continue
 
             new_id = str(uuid.uuid4())
@@ -280,7 +277,7 @@ class DatasetImporter:
                                     "class_id": class_id,
                                     "class_name": dataset_classes[class_id]
                                 })
-                except:
+                except Exception:
                     pass
 
             if boxes:

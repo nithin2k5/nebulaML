@@ -36,6 +36,12 @@ select = [
 ignore = [
     "E501",  # line too long, handled by black
     "B008",  # do not perform function calls in argument defaults (FastAPI Depends)
+    # zip(strict=...) only exists from Python 3.10, and the supported floor is
+    # 3.9 (enforced in the root conftest.py). Revisit when the floor moves.
+    "B905",
+    # A complexity score, not a defect. The route handlers that trip it are
+    # long but linear; splitting them only to satisfy the metric is churn.
+    "C901",
 ]
 
 [tool.ruff.format]

@@ -316,6 +316,6 @@ async def clear_monitoring_data(
         return {"success": True, "message": "Monitoring data cleared"}
     except Exception as e:
         logger.error(f"Failed to clear monitoring logs: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
     finally:
         connection.close()

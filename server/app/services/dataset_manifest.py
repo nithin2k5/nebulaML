@@ -18,7 +18,8 @@ def prepare_splits(dataset_id: str, split_ratio: Dict = None) -> None:
         split_ratio = {"train": 0.8, "val": 0.1, "test": 0.1}
 
     dataset = DatasetService.get_dataset(dataset_id)
-    if not dataset: return
+    if not dataset:
+        return
 
     images = dataset.get('images', [])
     annotated_images = [img for img in images if img.get('annotated')]
@@ -87,7 +88,7 @@ def compute_manifest(dataset_id: str) -> Dict[str, Any]:
         # Read dataset images
         cursor.execute("""
             SELECT id, filename, path, split, annotated
-            FROM dataset_images 
+            FROM dataset_images
             WHERE dataset_id = %s AND annotated = TRUE
         """, (dataset_id,))
         images = cursor.fetchall()

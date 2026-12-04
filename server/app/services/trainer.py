@@ -15,7 +15,7 @@ class YOLOTrainer(BaseTrainer):
     def __init__(self, model_name: str = "yolov8n.pt"):
         """
         Initialize YOLO trainer
-        
+
         Args:
             model_name: Base model to start training from
         """
@@ -37,7 +37,7 @@ class YOLOTrainer(BaseTrainer):
     ) -> Dict[str, Any]:
         """
         Train YOLO model
-        
+
         Args:
             data_yaml: Path to dataset YAML configuration
             epochs: Number of training epochs (MANDATORY if strict_epochs=True)
@@ -48,7 +48,7 @@ class YOLOTrainer(BaseTrainer):
             augmentations: Dictionary of augmentation parameters (mosaic, mixup, etc.)
             job_info: Dictionary containing the job_id (to update device_used)
             **kwargs: Additional training arguments
-            
+
         Returns:
             Training results dictionary
         """
@@ -195,10 +195,10 @@ class YOLOTrainer(BaseTrainer):
     def validate(self, data_yaml: str) -> Dict[str, Any]:
         """
         Validate model on dataset
-        
+
         Args:
             data_yaml: Path to dataset YAML
-            
+
         Returns:
             Validation metrics
         """
@@ -223,10 +223,10 @@ class YOLOTrainer(BaseTrainer):
     def export(self, format: str = "onnx") -> str:
         """
         Export model to different format
-        
+
         Args:
             format: Export format (onnx, torchscript, etc.)
-            
+
         Returns:
             Path to exported model
         """

@@ -333,7 +333,7 @@ async def generate_dataset_version(
     current_user: dict = Depends(get_current_user)
 ):
     """
-    Generate an immutable Roboflow-style version of a dataset 
+    Generate an immutable Roboflow-style version of a dataset
     with specific preprocessing and augmentations.
     Requires authentication.
     """
@@ -361,9 +361,9 @@ async def generate_dataset_version(
         )
     except ValueError as e:
         # No polygons for a segment version, or an unsupported task.
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
     if not version_id:
         raise HTTPException(status_code=500, detail="Failed to generate dataset version")
@@ -472,7 +472,7 @@ async def start_micro_training(
         raise
     except Exception as e:
         logger.error(f"Failed to start micro-training: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
@@ -1204,7 +1204,7 @@ async def start_training_from_dataset(
 
             except Exception as e:
                 logger.error(f"Failed to create filtered dataset: {e}")
-                raise HTTPException(status_code=500, detail=f"Failed to prepare filtered dataset: {str(e)}")
+                raise HTTPException(status_code=500, detail=f"Failed to prepare filtered dataset: {str(e)}") from e
 
 
         # Add training to background tasks
@@ -1225,7 +1225,7 @@ async def start_training_from_dataset(
         raise
     except Exception as e:
         logger.error(f"Error starting training from dataset: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 class PreviewAugmentationRequest(BaseModel):
     dataset_id: str

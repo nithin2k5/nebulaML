@@ -226,10 +226,12 @@ class PreflightPipeline:
         class_ratios = defaultdict(list)
 
         for img_id, boxes in data["annotations"].items():
-            if img_id not in data["image_dims"]: continue
+            if img_id not in data["image_dims"]:
+                continue
             img_w, img_h = data["image_dims"][img_id]
             img_area = img_w * img_h
-            if img_area == 0: continue
+            if img_area == 0:
+                continue
 
             for box in boxes:
                 bw, bh = box.get("width", 0), box.get("height", 0)
@@ -318,7 +320,8 @@ class PreflightPipeline:
         for boxes in data["annotations"].values():
             for box in boxes:
                 c = box.get("class_name")
-                if c: class_counts[c] += 1
+                if c:
+                    class_counts[c] += 1
 
         if len(class_counts) > 1:
             counts = list(class_counts.values())
@@ -366,7 +369,8 @@ class PreflightPipeline:
         if HAS_NUMPY:
             class_centers = defaultdict(list)
             for img_id, boxes in data["annotations"].items():
-                if img_id not in data["image_dims"]: continue
+                if img_id not in data["image_dims"]:
+                    continue
                 img_w, img_h = data["image_dims"][img_id]
                 for box in boxes:
                     cls_name = box.get("class_name")
@@ -409,7 +413,8 @@ class PreflightPipeline:
                 boxes = data["annotations"].get(img["id"], [])
                 for b in boxes:
                     c = b.get("class_name")
-                    if c: class_val_presence[c] += 1
+                    if c:
+                        class_val_presence[c] += 1
 
         if split_counts.get("train", 0) > 0 and split_counts.get("val", 0) == 0:
             reports.append({

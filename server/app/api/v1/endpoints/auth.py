@@ -182,18 +182,18 @@ async def get_current_user(
         with db_cursor(dictionary=True) as cursor:
             cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))
             user = cursor.fetchone()
-    except RuntimeError:
+    except RuntimeError as exc:
         # db_cursor raises this when the pool cannot hand out a connection.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database connection failed"
-        )
+        ) from exc
     except mysql.connector.Error as e:
         logger.error("get_current_user: could not load user %s: %s", user_id, e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error fetching user"
-        )
+        ) from e
 
     # Raised outside the try: a bare `except Exception` around this used to
     # catch the 401 below — HTTPException is an Exception — and re-raise it as
@@ -262,7 +262,7 @@ async def register(request: Request, user_data: UserRegister):
         if pending_user:
             cursor.execute(
                 """
-                UPDATE pending_registrations 
+                UPDATE pending_registrations
                 SET username = %s, role = %s, verification_code = %s, verification_code_expires = %s
                 WHERE id = %s
                 """,
@@ -295,7 +295,7 @@ async def register(request: Request, user_data: UserRegister):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Registration failed: {str(e)}"
-        )
+        ) from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -364,7 +364,7 @@ async def login(request: Request, credentials: UserLogin):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Login failed: {str(e)}"
-        )
+        ) from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -495,7 +495,7 @@ async def verify_otp(request: Request, verify_data: UserVerify):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Verification failed: {str(e)}"
-        )
+        ) from e
     finally:
         cursor.close()
         connection.close()
@@ -542,7 +542,7 @@ async def resend_otp(request: Request, body: EmailRequest):
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to resend OTP: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to resend OTP: {str(e)}") from e
     finally:
         cursor.close()
         connection.close()
@@ -620,7 +620,7 @@ async def update_profile(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to update profile: {str(e)}",
-        )
+        ) from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -662,7 +662,7 @@ async def request_change_email_current(request: Request, current_user: dict = De
         send_otp_email(current_user["email"], otp_code)
         return {"message": "OTP sent to current email"}
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to send OTP: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to send OTP: {str(e)}") from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -710,7 +710,7 @@ async def verify_change_email_current(request: Request, body: EmailChangeVerifyC
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to verify and send OTP: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to verify and send OTP: {str(e)}") from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -752,7 +752,7 @@ async def verify_change_email_new(request: Request, body: EmailChangeVerifyNew, 
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to verify new email: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to verify new email: {str(e)}") from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -808,7 +808,7 @@ async def get_my_stats(current_user: dict = Depends(get_current_user)):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to fetch stats: {str(e)}",
-        )
+        ) from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -866,7 +866,7 @@ async def refresh_tokens(request: Request, body: RefreshRequest):
         new_jti = RefreshTokenService.rotate(jti, user_id, REFRESH_TOKEN_EXPIRE_DAYS)
     except Exception as e:
         logger.error(f"Refresh rotation failed for user {user_id}: {e}")
-        raise HTTPException(status_code=500, detail="Could not refresh session")
+        raise HTTPException(status_code=500, detail="Could not refresh session") from e
 
     if not new_jti:
         raise HTTPException(
@@ -952,7 +952,7 @@ async def list_users(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error fetching users: {str(e)}"
-        )
+        ) from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -1004,7 +1004,7 @@ async def get_user_by_username(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error fetching user: {str(e)}",
-        )
+        ) from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -1048,7 +1048,7 @@ async def update_user_role(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error updating role: {str(e)}"
-        )
+        ) from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:
@@ -1088,7 +1088,7 @@ async def delete_user(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error deleting user: {str(e)}"
-        )
+        ) from e
     finally:
         # Return the pooled connection no matter how we leave.
         if connection is not None:

@@ -238,7 +238,7 @@ class DatasetService:
 
             # Update total_images count
             cursor.execute("""
-                UPDATE datasets 
+                UPDATE datasets
                 SET total_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = %s
@@ -268,11 +268,6 @@ class DatasetService:
         try:
             cursor = connection.cursor(dictionary=True)
 
-            # Check if image was annotated
-            cursor.execute("SELECT annotated FROM dataset_images WHERE id = %s AND dataset_id = %s", (image_id, dataset_id))
-            img_record = cursor.fetchone()
-            was_annotated = img_record and img_record.get('annotated', False)
-
             # Delete from dataset_images
             cursor.execute("DELETE FROM dataset_images WHERE id = %s AND dataset_id = %s", (image_id, dataset_id))
 
@@ -284,7 +279,7 @@ class DatasetService:
 
             # Update counts
             cursor.execute("""
-                UPDATE datasets 
+                UPDATE datasets
                 SET total_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s),
                     annotated_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s AND annotated = TRUE),
                     updated_at = CURRENT_TIMESTAMP
@@ -324,7 +319,7 @@ class DatasetService:
                        COALESCE(a.status, 'unlabeled') AS status
                 FROM dataset_images di
                 LEFT JOIN annotations a ON di.dataset_id = a.dataset_id AND di.id = a.image_id
-                WHERE di.dataset_id = %s 
+                WHERE di.dataset_id = %s
                   AND (di.annotated = FALSE OR di.annotated IS NULL OR di.annotated = 0 OR a.status = 'unlabeled')
                 ORDER BY di.uploaded_at ASC
             """, (dataset_id,))
@@ -394,7 +389,7 @@ class DatasetService:
 
             # Update annotated_images count
             cursor.execute("""
-                UPDATE datasets 
+                UPDATE datasets
                 SET annotated_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s AND annotated = TRUE),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = %s
@@ -557,7 +552,7 @@ class AnnotationService:
 
             # Get image counts
             cursor.execute("""
-                SELECT 
+                SELECT
                     COUNT(*) as total_images,
                     SUM(CASE WHEN annotated = TRUE THEN 1 ELSE 0 END) as annotated_images
                 FROM dataset_images
@@ -625,11 +620,14 @@ class DatasetVersionService:
                        augmentations: Dict = None, yaml_path: str = "",
                        task: str = "detect") -> bool:
         """Create a new dataset version snapshot"""
-        if preprocessing is None: preprocessing = {}
-        if augmentations is None: augmentations = {}
+        if preprocessing is None:
+            preprocessing = {}
+        if augmentations is None:
+            augmentations = {}
 
         connection = get_db_connection()
-        if not connection: return False
+        if not connection:
+            return False
 
         try:
             cursor = connection.cursor()
@@ -666,9 +664,11 @@ class DatasetVersionService:
     def add_version_image(image_id: str, version_id: str, original_image_id: str,
                           filename: str, path: str, width: int, height: int, split: str = "train", boxes: List[Dict] = None) -> bool:
         """Add an immutable processed image to a specific version"""
-        if boxes is None: boxes = []
+        if boxes is None:
+            boxes = []
         connection = get_db_connection()
-        if not connection: return False
+        if not connection:
+            return False
 
         try:
             cursor = connection.cursor()
@@ -680,7 +680,7 @@ class DatasetVersionService:
 
             # Update total_images count
             cursor.execute("""
-                UPDATE dataset_versions 
+                UPDATE dataset_versions
                 SET total_images = (SELECT COUNT(*) FROM dataset_version_images WHERE version_id = %s)
                 WHERE id = %s
             """, (version_id, version_id))
@@ -703,7 +703,8 @@ class DatasetVersionService:
     def get_version(version_id: str) -> Optional[Dict]:
         """Get dataset version by ID including images"""
         connection = get_db_connection()
-        if not connection: return None
+        if not connection:
+            return None
 
         try:
             cursor = connection.cursor(dictionary=True)
@@ -743,7 +744,8 @@ class DatasetVersionService:
     def list_dataset_versions(dataset_id: str) -> List[Dict]:
         """List all versions for a specific dataset"""
         connection = get_db_connection()
-        if not connection: return []
+        if not connection:
+            return []
 
         try:
             cursor = connection.cursor(dictionary=True)
@@ -1286,8 +1288,8 @@ class ApiKeyService:
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
-                SELECT id, name, created_at, last_used_at 
-                FROM api_keys 
+                SELECT id, name, created_at, last_used_at
+                FROM api_keys
                 WHERE user_id = %s
                 ORDER BY created_at DESC
             """, (user_id,))
@@ -1314,8 +1316,8 @@ class ApiKeyService:
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
-                SELECT id, user_id, name, key_hash, created_at, last_used_at 
-                FROM api_keys 
+                SELECT id, user_id, name, key_hash, created_at, last_used_at
+                FROM api_keys
                 WHERE key_hash = %s
             """, (key_hash,))
             key = cursor.fetchone()

@@ -721,7 +721,7 @@ class DatasetAnalyzer:
 
         # Check for data leakage (same image in multiple splits)
         data_leakage = False
-        for hash_val, files in image_hashes.items():
+        for _hash_val, files in image_hashes.items():
             if len(files) > 1:
                 # Check if same image appears in different splits
                 splits = set()
@@ -905,7 +905,7 @@ class DatasetAnalyzer:
                     x1_max = x1 + w1
                     y1_max = y1 + h1
 
-                    for j, box2 in enumerate(valid_boxes_list[i+1:], start=i+1):
+                    for box2 in valid_boxes_list[i+1:]:
                         x2 = box2.get("x", 0)
                         y2 = box2.get("y", 0)
                         w2 = box2.get("width", 0)

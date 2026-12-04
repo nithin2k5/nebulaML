@@ -61,10 +61,10 @@ async def analyze_dataset(
         })
 
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
     except Exception as e:
         logger.error(f"Error starting dataset analysis: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/datasets/{dataset_id}/quality-history")
@@ -85,7 +85,7 @@ async def get_quality_history(
         return JSONResponse(content={"success": True, "history": history})
     except Exception as e:
         logger.error(f"Error fetching quality history: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 @router.get("/datasets/{dataset_id}/uncertainty")
 async def analyze_uncertainty(dataset_id: str, current_user: dict = Depends(get_current_user)):
@@ -164,5 +164,5 @@ async def analyze_uncertainty(dataset_id: str, current_user: dict = Depends(get_
 
     except Exception as e:
         logger.error(f"Error analyzing uncertainty: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 

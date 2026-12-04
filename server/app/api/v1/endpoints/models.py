@@ -66,8 +66,8 @@ def get_safe_model_dir(model_name: str) -> Path:
     try:
         # Ensure the resolved path is inside the base directory
         model_dir.relative_to(base_dir)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid model name (path traversal detected)")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid model name (path traversal detected)") from exc
 
     if model_dir == base_dir:
         raise HTTPException(status_code=400, detail="Invalid model name")
@@ -276,7 +276,7 @@ async def export_model(model_name: str, format: str = "onnx", current_user: dict
             "exported_path": str(exported_path)
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Export failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Export failed: {str(e)}") from e
 
 
 

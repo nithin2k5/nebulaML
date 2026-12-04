@@ -33,11 +33,11 @@ def test_cache_invalidation_by_weights_version():
         trainer_factory.create_inference = lambda path, t: MockInference(path)
 
         try:
-            model_v1 = get_inference_model(str(model_path), "yolo", version="1")
+            get_inference_model(str(model_path), "yolo", version="1")
             assert f"{model_path}_1" in _model_cache.cache
 
             # Mtime remains exactly the same, but we bump version
-            model_v2 = get_inference_model(str(model_path), "yolo", version="2")
+            get_inference_model(str(model_path), "yolo", version="2")
 
             # The cache key should be v2, and v1 should be evicted
             assert f"{model_path}_2" in _model_cache.cache

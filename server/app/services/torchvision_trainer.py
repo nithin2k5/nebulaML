@@ -15,7 +15,7 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
 try:
-    import torchvision
+    import torchvision  # noqa: F401  (availability probe for the except below)
     from torchvision.models.detection import (
         fasterrcnn_mobilenet_v3_large_fpn,
         fasterrcnn_resnet50_fpn_v2,

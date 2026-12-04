@@ -304,7 +304,7 @@ class RTDetrTrainer(BaseTrainer):
         model.train()
         for epoch in range(1, epochs + 1):
             epoch_loss = 0.0
-            for step, batch_data in enumerate(train_loader):
+            for batch_data in train_loader:
                 pixel_values = batch_data["pixel_values"].to(device)
                 labels = [
                     {k: v.to(device) for k, v in t.items()} for t in batch_data["labels"]

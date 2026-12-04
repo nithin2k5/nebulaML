@@ -120,10 +120,10 @@ def _grabcut_fg_mask(mask):
 def _preprocess(img):
     filtered = cv2.bilateralFilter(img, d=7, sigmaColor=50, sigmaSpace=50)
     lab = cv2.cvtColor(filtered, cv2.COLOR_BGR2LAB)
-    l, a, b = cv2.split(lab)
+    lightness, a, b = cv2.split(lab)
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-    l = clahe.apply(l)
-    return cv2.cvtColor(cv2.merge([l, a, b]), cv2.COLOR_LAB2BGR)
+    lightness = clahe.apply(lightness)
+    return cv2.cvtColor(cv2.merge([lightness, a, b]), cv2.COLOR_LAB2BGR)
 
 
 def _two_pass_grabcut(img, seed_mask):
@@ -188,7 +188,8 @@ def _segment_grabcut(img_path, orig_w, orig_h, box_norm,
         bx2 = max(0, min(int(box_norm["x2"] * w), w - 1))
         by2 = max(0, min(int(box_norm["y2"] * h), h - 1))
         if bx2 > bx1 and by2 > by1:
-            bw_b = bx2 - bx1;  bh_b = by2 - by1
+            bw_b = bx2 - bx1
+            bh_b = by2 - by1
             mx = max(1, int(bw_b * _BOX_INNER_MARGIN))
             my = max(1, int(bh_b * _BOX_INNER_MARGIN))
             seed_mask[by1:by2, bx1:bx2] = cv2.GC_PR_FGD
@@ -340,8 +341,10 @@ async def segment_object(
 
                     # Clip to box
                     if box_abs:
-                        bx1 = max(0, int(box_abs[0]));  by1 = max(0, int(box_abs[1]))
-                        bx2 = min(orig_w, int(box_abs[2])); by2 = min(orig_h, int(box_abs[3]))
+                        bx1 = max(0, int(box_abs[0]))
+                        by1 = max(0, int(box_abs[1]))
+                        bx2 = min(orig_w, int(box_abs[2]))
+                        by2 = min(orig_h, int(box_abs[3]))
                         clip = np.zeros_like(binary_mask)
                         clip[by1:by2, bx1:bx2] = 255
                         binary_mask = cv2.bitwise_and(binary_mask, clip)
@@ -370,7 +373,8 @@ async def segment_object(
 
         # Nothing worked — return the raw box as last resort
         if box_norm:
-            fb_x = int(box_norm["x1"] * orig_w);  fb_y = int(box_norm["y1"] * orig_h)
+            fb_x = int(box_norm["x1"] * orig_w)
+            fb_y = int(box_norm["y1"] * orig_h)
             fb_w = int((box_norm["x2"] - box_norm["x1"]) * orig_w)
             fb_h = int((box_norm["y2"] - box_norm["y1"]) * orig_h)
         else:

@@ -138,7 +138,7 @@ async def add_member(dataset_id: str, req: AddMemberRequest, current_user: dict 
         raise
     except Exception as e:
         conn.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
     finally:
         conn.close()
 
@@ -158,10 +158,10 @@ async def accept_invite(req: AcceptInviteRequest, current_user: dict = Depends(g
 
         if not email or email.lower() != current_user.get("email", "").lower():
             raise HTTPException(status_code=403, detail="This invite was sent to a different email address. Please login with the correct account.")
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=400, detail="Invite link has expired.")
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid invite link.")
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(status_code=400, detail="Invite link has expired.") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid invite link.") from exc
 
     conn = get_db_connection()
     if not conn:
@@ -195,7 +195,7 @@ async def accept_invite(req: AcceptInviteRequest, current_user: dict = Depends(g
         return {"success": True, "message": "Successfully joined the project", "dataset_id": dataset_id}
     except Exception as e:
         conn.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
     finally:
         conn.close()
 
@@ -229,7 +229,7 @@ async def remove_member(dataset_id: str, user_id: int, current_user: dict = Depe
         return {"success": True}
     except Exception as e:
         conn.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
     finally:
         conn.close()
 
@@ -266,7 +266,7 @@ async def get_activity(dataset_id: str, current_user: dict = Depends(get_current
             if log['details'] and isinstance(log['details'], str):
                 try:
                     log['details'] = json.loads(log['details'])
-                except:
+                except ValueError:
                     pass
             # Convert datetime to ISO string
             if hasattr(log['created_at'], 'isoformat'):

@@ -12,12 +12,12 @@ def create_filtered_dataset(
 ) -> str:
     """
     Create a filtered version of a dataset containing only selected classes.
-    
+
     Args:
         original_yaml_path: Path to the original data.yaml
         target_dir: Directory where the filtered dataset should be created
         selected_classes: List of class names to keep
-        
+
     Returns:
         Path to the new data.yaml file
     """
@@ -32,7 +32,7 @@ def create_filtered_dataset(
     original_classes = data_config.get('names', {})
     # Handle if names is a list instead of dict (YOLO supports both)
     if isinstance(original_classes, list):
-        original_classes = {i: name for i, name in enumerate(original_classes)}
+        original_classes = dict(enumerate(original_classes))
 
     # 2. Map selected classes to new indices
     # We need to know:
@@ -179,7 +179,7 @@ def split_dataset_stratified(
         if 'classes' in img:
             all_classes.update(img['classes'])
 
-    class_to_idx = {name: i for i, name in enumerate(sorted(list(all_classes)))}
+    class_to_idx = {name: i for i, name in enumerate(sorted(all_classes))}
     num_classes = len(class_to_idx)
 
     if num_classes == 0:

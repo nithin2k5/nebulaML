@@ -136,7 +136,7 @@ async def extract_frames(
         raise
     except Exception as e:
         logger.error(f"Video extraction failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Video extraction failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Video extraction failed: {str(e)}") from e
     finally:
         # Clean up temp file
         if tmp_path and os.path.exists(tmp_path):

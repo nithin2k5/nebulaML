@@ -42,17 +42,17 @@ def _load_florence():
                     logger.info("Florence-2 loaded successfully.")
                 except Exception as e:
                     logger.error(f"Failed to load Florence-2: {e}")
-                    raise RuntimeError(f"Vision-Language model failed to load: {e}")
+                    raise RuntimeError(f"Vision-Language model failed to load: {e}") from e
     return _florence_model, _florence_processor
 
 def zero_shot_predict(image_path: Union[str, Image.Image], text_prompt: str) -> List[Dict[str, Any]]:
     """
     Run zero-shot object detection (Phrase Grounding) using Florence-2.
-    
+
     Args:
         image_path: Path to the image or PIL Image object.
         text_prompt: The object(s) to search for, e.g., "blue car" or "rusty pipes".
-        
+
     Returns:
         A list of bounding box dictionaries with class_name and bbox.
     """

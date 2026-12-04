@@ -29,7 +29,7 @@ class StrictTrainer:
     def __init__(self, model_name: str = "yolov8n.pt"):
         """
         Initialize strict trainer.
-        
+
         Args:
             model_name: Base model name (yolov8n.pt, yolov8s.pt, yolov8m.pt, yolov8l.pt, yolov8x.pt)
         """
@@ -72,7 +72,7 @@ class StrictTrainer:
     ) -> dict:
         """
         Run strict training with mandatory epochs.
-        
+
         Args:
             data_yaml: Path to dataset YAML file (MANDATORY)
             epochs: Number of training epochs (MANDATORY)
@@ -83,7 +83,7 @@ class StrictTrainer:
             project: Project directory (default: runs/detect)
             name: Training run name (default: strict_train)
             **kwargs: Additional training parameters
-            
+
         Returns:
             Dictionary with training results
         """
@@ -183,11 +183,11 @@ def main():
 Examples:
   # Basic training with 100 epochs
   python strict_train.py --data datasets/my_dataset/data.yaml --epochs 100
-  
+
   # Training with custom parameters
   python strict_train.py --data datasets/my_dataset/data.yaml --epochs 200 \\
     --batch-size 32 --img-size 640 --learning-rate 0.001
-  
+
   # Training with YOLOv8s model
   python strict_train.py --data datasets/my_dataset/data.yaml --epochs 150 \\
     --model yolov8s.pt --batch-size 16
