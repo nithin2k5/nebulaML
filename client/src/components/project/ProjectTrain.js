@@ -491,6 +491,14 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, ver
                                                                     {new Date(ver.created_at).toLocaleDateString()} • {ver.total_images ?? 0} imgs
                                                                     {(ver.task || "detect") === "segment" && " • segmentation"}
                                                                 </div>
+                                                                {ver.augmentations?._val_is_train && (
+                                                                    <div
+                                                                        className="text-xs text-amber-600 mt-0.5"
+                                                                        title="This version has no validation images, so training validates on its own training images and the metrics will look better than the model is."
+                                                                    >
+                                                                        No val split: metrics measured on training images
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                             <input
                                                                 type="checkbox"

@@ -65,3 +65,13 @@ def test_numbers_follow_the_highest_existing_version(engine, monkeypatch):
     monkeypatch.setattr(versioning.VersioningEngine, "_build_version", lambda *a: None)
     engine.generate_version("d", "v", {}, {})
     assert engine.state["created"][0]["version_number"] == 4
+
+
+def test_a_version_without_val_images_is_flagged():
+    import inspect
+
+    source = inspect.getsource(versioning.VersioningEngine._build_version)
+    flag = source.index('augmentations["_val_is_train"] = True')
+    assert source.index("if not val_has_images:") < flag
+    # Written in the same UPDATE as yaml_path, so the flag reaches the DB.
+    assert "augmentations = %s" in source[flag:]

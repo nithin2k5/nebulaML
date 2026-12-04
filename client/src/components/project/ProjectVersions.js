@@ -125,6 +125,15 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
                                 {job.strict_mode && (
                                     <Badge variant="outline" className="text-xs border-primary/30 text-primary">Strict</Badge>
                                 )}
+                                {usedVersion?.augmentations?._val_is_train && (
+                                    <Badge
+                                        variant="outline"
+                                        className="text-xs border-amber-500/30 text-amber-600"
+                                        title="The version this run trained on had no validation images, so these metrics were measured on the training images and overstate accuracy."
+                                    >
+                                        Validated on training data
+                                    </Badge>
+                                )}
                             </div>
                             <div className="flex items-center gap-3 mt-0.5 flex-wrap">
                                 <span className="text-xs text-muted-foreground font-mono">

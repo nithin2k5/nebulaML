@@ -431,8 +431,23 @@ class VersioningEngine:
         with open(yaml_path, 'w') as f:
             yaml.dump(yaml_data, f, sort_keys=False)
             
+        if not val_has_images:
+            # YOLO needs a val set, so train/images stands in for it — which
+            # means every metric this version's runs report is measured on the
+            # images the model trained on. That used to happen silently; it is
+            # now recorded on the version so the Train and Registry tabs can say
+            # so next to the numbers.
+            augmentations["_val_is_train"] = True
+            logger.warning(
+                f"Version {version_id} has no val images; validating on train. "
+                "Its metrics will overstate accuracy."
+            )
+
         # Register yaml path. Without it the version cannot be trained, so a
         # failure here fails the build instead of leaving it half-registered.
         from app.db.session import db_cursor
         with db_cursor(commit=True) as cur:
-            cur.execute("UPDATE dataset_versions SET yaml_path = %s WHERE id = %s", (str(yaml_path), version_id))
+            cur.execute(
+                "UPDATE dataset_versions SET yaml_path = %s, augmentations = %s WHERE id = %s",
+                (str(yaml_path), json.dumps(augmentations), version_id),
+            )
