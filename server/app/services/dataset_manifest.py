@@ -24,22 +24,47 @@ def prepare_splits(dataset_id: str, split_ratio: Dict = None) -> None:
     needs_split = [img for img in annotated_images if not img.get('split')]
     if not needs_split:
         return
-        
-    # Deterministic random split assignment
+
+    # Deterministic shuffle, so the same dataset always splits the same way.
     seed = int(hashlib.md5(dataset_id.encode()).hexdigest(), 16) % (2 ** 31)
     rng = np.random.default_rng(seed)
-    # Convert to list and shuffle
     needs_split = list(needs_split)
     rng.shuffle(needs_split)
-    
-    n_train = int(len(needs_split) * split_ratio.get('train', 0.8))
-    n_val = int(len(needs_split) * split_ratio.get('val', 0.1))
-    n_test = len(needs_split) - n_train - n_val
-    
-    splits = ['train'] * n_train + ['val'] * n_val + ['test'] * n_test
-    
-    for img_data, split in zip(needs_split, splits):
+
+    for img_data, split in zip(needs_split, assign_splits(annotated_images, needs_split, split_ratio)):
         DatasetService.update_image_split(dataset_id, img_data['id'], split)
+
+
+SPLIT_ORDER = ("train", "val", "test")
+
+
+def assign_splits(annotated_images: List[Dict], needs_split: List[Dict], split_ratio: Dict) -> List[str]:
+    """Pick a split for each image in *needs_split*, in order.
+
+    Each image goes to the split furthest below its target share, counting the
+    images that already have a split. This used to size each batch on its own
+    with int() and hand the rounding remainder to test — so a dataset annotated
+    a few images at a time (preflight runs this on every call) sent every
+    single-image batch to test and never put anything in val, and the version
+    built from it validated on its own training images.
+    """
+    counts = {name: 0 for name in SPLIT_ORDER}
+    for img in annotated_images:
+        if img.get('split') in counts:
+            counts[img['split']] += 1
+    total = sum(counts.values())
+
+    chosen = []
+    for _ in needs_split:
+        total += 1
+        # Ties go to the earlier split in SPLIT_ORDER (max keeps the first).
+        split = max(
+            SPLIT_ORDER,
+            key=lambda name: float(split_ratio.get(name, 0.0)) * total - counts[name],
+        )
+        counts[split] += 1
+        chosen.append(split)
+    return chosen
 
 
 def compute_manifest(dataset_id: str) -> Dict[str, Any]:
