@@ -45,6 +45,7 @@ export default function ProjectTest({ dataset }) {
   const { token } = useAuth();
   const [models, setModels]               = useState([]);
   const [modelsLoaded, setModelsLoaded]   = useState(false);
+  const [loadError, setLoadError]         = useState(false);
   const [projectJobs, setProjectJobs]     = useState([]);
   // "detect" runs object models on images; "read" reads text (heat numbers)
   // with an OCR run. The switch only appears once the project has one.
@@ -90,12 +91,16 @@ export default function ProjectTest({ dataset }) {
 
   // ── fetch models ──
   const fetchModels = useCallback(async () => {
+    setLoadError(false);
     try {
       const [modelsRes, jobsRes] = await Promise.all([
         fetch(API_ENDPOINTS.MODELS.LIST, { headers: { Authorization: `Bearer ${token}` } }),
         fetch(API_ENDPOINTS.TRAINING.JOBS, { headers: { Authorization: `Bearer ${token}` } }),
       ]);
       if (!modelsRes.ok) throw new Error("Failed to fetch models");
+      // The runs say which models belong to this project; without them the
+      // list can't be filtered, so that's a load failure, not "no models".
+      if (!jobsRes.ok) throw new Error("Failed to fetch training runs");
 
       const modelsData = await modelsRes.json();
       const allModels  = modelsData.models || [];
@@ -114,9 +119,10 @@ export default function ProjectTest({ dataset }) {
         });
       }
 
-      const datasetModels = datasetJobIds.size > 0
-        ? allModels.filter(m => datasetJobIds.has(m.name))
-        : allModels;
+      // Only this project's runs. A project with none used to get every
+      // model the user had, from all their projects, instead of the
+      // "train one first" message.
+      const datasetModels = allModels.filter(m => datasetJobIds.has(m.name));
 
       setModels(datasetModels);
       // A run the project's licence policy blocks would only fail at predict.
@@ -124,7 +130,8 @@ export default function ProjectTest({ dataset }) {
       if (usable) setSelectedModel(usable.name);
     } catch (error) {
       console.error(error);
-      toast.error("Failed to load models");
+      setLoadError(true);
+      showError(error, "Couldn't load models");
     } finally {
       setModelsLoaded(true);
     }
@@ -409,6 +416,18 @@ export default function ProjectTest({ dataset }) {
   // Until the first load answers, "No Models Available" would be a false alarm.
   if (!modelsLoaded) return <PanelSkeleton />;
 
+  if (loadError && models.length === 0) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center text-center gap-4 p-12">
+        <h3 className="text-xl font-semibold">Couldn&apos;t load your models</h3>
+        <p className="text-sm text-muted-foreground max-w-sm">
+          The server didn&apos;t answer. Check that it&apos;s running, then try again.
+        </p>
+        <Button variant="outline" onClick={() => { setModelsLoaded(false); fetchModels(); }}>Retry</Button>
+      </div>
+    );
+  }
+
   // ── no models state ──
   if (models.length === 0) {
     return (
@@ -419,7 +438,7 @@ export default function ProjectTest({ dataset }) {
         <div>
           <h3 className="text-xl font-semibold">No Models Available</h3>
           <p className="text-sm text-muted-foreground mt-2 max-w-sm">
-            Train a model on this dataset first, then come back to test it against new images.
+            This project has no trained models yet. Train one, then come back to test it on new images.
           </p>
         </div>
         <Button
