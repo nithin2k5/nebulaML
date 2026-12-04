@@ -142,21 +142,41 @@ def _cleanup_job_workspace(job_id: str) -> None:
         logger.warning(f"Could not clean up workspace for job {job_id}: {e}")
 
 
-def _job_owner_ok(job: Dict[str, Any], current_user: dict) -> bool:
-    """Whether the caller may see this job.
+def _job_owner_ok(
+    job: Dict[str, Any],
+    current_user: dict,
+    minimum: str = "viewer",
+    _role_cache: Optional[Dict[str, Optional[str]]] = None,
+) -> bool:
+    """Whether the caller may see (or, with minimum="admin", manage) this job.
 
-    An unowned job used to return True — a fail-open default in an
-    authorization function. Every creation path stamps user_id, so the only
-    rows that reach this with None are legacy ones written before the column
-    existed; those are now admin-only rather than visible to everybody.
+    The creator always may. Otherwise the caller needs *minimum* role on the
+    project the job trained on: a run used to be visible to its creator alone,
+    so an admin's training was invisible to the rest of the team, and an
+    auto-retrain run belonged to whichever annotator's save happened to fire
+    it. A job tied to no project, and with no owner, stays admin-only rather
+    than visible to everybody.
     """
+    from app.core.access import dataset_role, role_at_least
+
     uid = job.get("user_id")
-    if uid is None:
-        return current_user.get("role") == "admin"
-    return uid == current_user.get("id")
+    if uid is not None and uid == current_user.get("id"):
+        return True
+    if uid is None and current_user.get("role") == "admin":
+        return True
+    dataset_id = job.get("dataset_id")
+    if not dataset_id:
+        return False
+    if _role_cache is not None and dataset_id in _role_cache:
+        role = _role_cache[dataset_id]
+    else:
+        role = dataset_role(dataset_id, current_user["id"])
+        if _role_cache is not None:
+            _role_cache[dataset_id] = role
+    return role_at_least(role, minimum)
 
 
-def _get_owned_job(job_id: str, current_user: dict) -> Dict[str, Any]:
+def _get_owned_job(job_id: str, current_user: dict, minimum: str = "viewer") -> Dict[str, Any]:
     """Fetch a job the caller is allowed to see, or raise 404/403.
 
     Also loads persisted jobs first, so a job started before the last restart is
@@ -166,9 +186,10 @@ def _get_owned_job(job_id: str, current_user: dict) -> Dict[str, Any]:
     job = training_jobs.get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    if not _job_owner_ok(job, current_user):
+    if not _job_owner_ok(job, current_user, minimum):
         raise HTTPException(status_code=403, detail="Not authorized to access this job")
     return job
+
 
 def _require_dataset_role(dataset_id: str, current_user: dict, minimum: str) -> dict:
     """404 for an unknown dataset, 403 below *minimum* role. Returns the dataset."""
@@ -732,7 +753,8 @@ async def stream_job_details(job_id: str, current_user: dict = Depends(get_curre
 
 @router.post("/cancel/{job_id}")
 async def cancel_training_job(job_id: str, current_user: dict = Depends(get_current_user)):
-    job = _get_owned_job(job_id, current_user)
+    # Stopping a run is managing it: its creator or a project admin.
+    job = _get_owned_job(job_id, current_user, minimum="admin")
     status = job.get("status")
     if status not in ("running", "pending"):
         raise HTTPException(status_code=400, detail=f"Cannot cancel job with status '{status}'")
@@ -769,12 +791,14 @@ async def list_training_jobs(current_user: dict = Depends(get_current_user)):
     """
     _ensure_jobs_loaded()
     # Same rule as _job_owner_ok, rather than a second copy of it that drifts:
-    # an unowned legacy job is admin-only, not everyone's.
+    # an unowned legacy job is admin-only, not everyone's. The cache keeps it
+    # to one role lookup per project rather than one per job.
+    roles: Dict[str, Optional[str]] = {}
     return {
         "jobs": [
             {"job_id": job_id, **job_data}
             for job_id, job_data in training_jobs.items()
-            if _job_owner_ok(job_data, current_user)
+            if _job_owner_ok(job_data, current_user, _role_cache=roles)
         ]
     }
 
@@ -783,10 +807,13 @@ async def delete_training_job(job_id: str, current_user: dict = Depends(get_curr
     """
     Remove a finished training job from the list. Use POST /cancel while running.
     """
-    job = _get_owned_job(job_id, current_user)
+    job = _get_owned_job(job_id, current_user, minimum="admin")
     if job.get("status") in ("running", "pending"):
         raise HTTPException(status_code=400, detail="Cancel the job first; training is still in progress")
     del training_jobs[job_id]
+    # Removing it from memory alone meant the row reloaded on the next
+    # restart, so a deleted job came back.
+    TrainingJobService.delete_job(job_id)
     # Belt and braces: the run's finally already removed this, but a job
     # deleted after a crash mid-run would otherwise leave it behind.
     _cleanup_job_workspace(job_id)

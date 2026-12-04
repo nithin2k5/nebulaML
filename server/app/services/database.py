@@ -831,6 +831,56 @@ class TrainingJobService:
             return None
 
     @staticmethod
+    def get_job_dataset(job_id: str) -> Optional[str]:
+        """The dataset a job trained on, or None if unknown."""
+        try:
+            with db_cursor(dictionary=True) as cursor:
+                cursor.execute(
+                    "SELECT dataset_id FROM training_jobs WHERE id = %s", (job_id,)
+                )
+                row = cursor.fetchone()
+            return row["dataset_id"] if row else None
+        except (Error, RuntimeError) as e:
+            logger.error(f"Error resolving dataset for job {job_id}: {e}")
+            return None
+
+    @staticmethod
+    def get_job_ids_visible_to(user_id: int) -> set:
+        """Jobs a user started, plus every job on a project they belong to.
+
+        Project membership is what grants access everywhere else; a job that
+        only its creator could see hid an admin's run from their own team.
+        """
+        try:
+            with db_cursor(dictionary=True) as cursor:
+                cursor.execute(
+                    """
+                    SELECT id FROM training_jobs
+                    WHERE user_id = %s
+                       OR dataset_id IN (SELECT id FROM datasets WHERE user_id = %s)
+                       OR dataset_id IN (
+                           SELECT dataset_id FROM project_members WHERE user_id = %s
+                       )
+                    """,
+                    (user_id, user_id, user_id),
+                )
+                return {row["id"] for row in cursor.fetchall()}
+        except (Error, RuntimeError) as e:
+            logger.error(f"Error listing visible jobs for user {user_id}: {e}")
+            return set()
+
+    @staticmethod
+    def delete_job(job_id: str) -> bool:
+        """Remove a job row. Without this a deleted job came back on restart."""
+        try:
+            with db_cursor(commit=True) as cursor:
+                cursor.execute("DELETE FROM training_jobs WHERE id = %s", (job_id,))
+            return True
+        except (Error, RuntimeError) as e:
+            logger.error(f"Error deleting training job {job_id}: {e}")
+            return False
+
+    @staticmethod
     def get_job_ids_for_user(user_id: int) -> set:
         """Every job id belonging to a user, for filtering model listings."""
         try:

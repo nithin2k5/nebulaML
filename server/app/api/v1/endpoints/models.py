@@ -5,6 +5,7 @@ from typing import List, Dict, Optional
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.services.database import TrainingJobService
+from app.core.access import dataset_role, role_at_least
 import logging
 
 logger = logging.getLogger(__name__)
@@ -30,8 +31,13 @@ def _owner_of_model(model_name: str) -> Optional[int]:
     return TrainingJobService.get_job_owner(model_name[len(_RUN_PREFIX):])
 
 
-def _require_model_access(model_name: str, current_user: dict) -> None:
-    """Raise 404 unless the caller owns this model (or is an admin).
+def _require_model_access(model_name: str, current_user: dict, minimum: str = "viewer") -> None:
+    """Raise 404 unless the caller may use this model.
+
+    The run's creator always may, and so may an admin. Otherwise the caller
+    needs *minimum* role on the project the run trained on — the same rule
+    that governs that project's data, so a model is never visible to fewer
+    people than the images it learned from. Destructive calls pass "admin".
 
     404 rather than 403 on purpose: the model list is already filtered, so
     confirming that a name exists but belongs to someone else would hand back
@@ -40,8 +46,15 @@ def _require_model_access(model_name: str, current_user: dict) -> None:
     if current_user.get("role") == "admin":
         return
     owner = _owner_of_model(model_name)
-    if owner is None or owner != current_user.get("id"):
-        raise HTTPException(status_code=404, detail="Model not found")
+    if owner is not None and owner == current_user.get("id"):
+        return
+    if model_name.startswith(_RUN_PREFIX):
+        dataset_id = TrainingJobService.get_job_dataset(model_name[len(_RUN_PREFIX):])
+        if dataset_id and role_at_least(
+            dataset_role(dataset_id, current_user["id"]), minimum
+        ):
+            return
+    raise HTTPException(status_code=404, detail="Model not found")
 
 
 def get_safe_model_dir(model_name: str) -> Path:
@@ -76,7 +89,7 @@ async def list_models(current_user: dict = Depends(get_current_user)):
     is_admin = current_user.get("role") == "admin"
     own_job_ids = (
         set() if is_admin
-        else TrainingJobService.get_job_ids_for_user(current_user["id"])
+        else TrainingJobService.get_job_ids_visible_to(current_user["id"])
     )
 
     models = []
@@ -148,7 +161,7 @@ async def delete_model(model_name: str, current_user: dict = Depends(get_current
     """
     Delete a trained model
     """
-    _require_model_access(model_name, current_user)
+    _require_model_access(model_name, current_user, minimum="admin")
     model_dir = get_safe_model_dir(model_name)
     
     if not model_dir.exists():
@@ -233,7 +246,7 @@ async def export_model(model_name: str, format: str = "onnx", current_user: dict
     """
     Export a trained model to a different format (e.g., onnx, engine, openvino, coreml, torchscript)
     """
-    _require_model_access(model_name, current_user)
+    _require_model_access(model_name, current_user, minimum="admin")
     model_dir = get_safe_model_dir(model_name)
 
     # Whitelist export formats

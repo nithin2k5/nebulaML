@@ -45,6 +45,56 @@ def test_listing_and_single_job_use_the_same_rule():
     assert "is None" not in source, "listing re-implements the ownership rule"
 
 
+# ── Project members ──────────────────────────────────────────────────────────
+
+def _with_role(monkeypatch, role):
+    import app.core.access as access
+    monkeypatch.setattr(access, "dataset_role", lambda _d, _u: role)
+
+
+def test_a_project_member_sees_a_teammates_job(monkeypatch):
+    _with_role(monkeypatch, "viewer")
+    assert training._job_owner_ok({"user_id": 1, "dataset_id": "p"}, BOB) is True
+
+
+def test_a_viewer_cannot_manage_a_teammates_job(monkeypatch):
+    _with_role(monkeypatch, "viewer")
+    job = {"user_id": 1, "dataset_id": "p"}
+    assert training._job_owner_ok(job, BOB, minimum="admin") is False
+
+
+def test_a_project_admin_can_manage_a_teammates_job(monkeypatch):
+    _with_role(monkeypatch, "admin")
+    job = {"user_id": 1, "dataset_id": "p"}
+    assert training._job_owner_ok(job, BOB, minimum="admin") is True
+
+
+def test_a_non_member_does_not_see_the_job(monkeypatch):
+    _with_role(monkeypatch, None)
+    assert training._job_owner_ok({"user_id": 1, "dataset_id": "p"}, BOB) is False
+
+
+def test_listing_looks_up_each_project_once(monkeypatch):
+    import app.core.access as access
+    calls = []
+    monkeypatch.setattr(access, "dataset_role", lambda d, _u: calls.append(d) or "viewer")
+    cache = {}
+    for _ in range(3):
+        training._job_owner_ok({"user_id": 1, "dataset_id": "p"}, BOB, _role_cache=cache)
+    assert calls == ["p"]
+
+
+@pytest.mark.parametrize("endpoint", ["cancel_training_job", "delete_training_job"])
+def test_managing_a_job_needs_project_admin(endpoint):
+    source = inspect.getsource(getattr(training, endpoint))
+    assert 'minimum="admin"' in source
+
+
+def test_deleting_a_job_removes_its_row():
+    source = inspect.getsource(training.delete_training_job)
+    assert "TrainingJobService.delete_job(job_id)" in source
+
+
 # ── Start paths ──────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(

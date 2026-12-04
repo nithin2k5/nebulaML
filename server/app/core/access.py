@@ -39,3 +39,29 @@ def require_role(dataset_id: str, user_id: int, owner_id: int, minimum: str) -> 
             detail=f"Not authorized to access this dataset (requires {minimum} role or higher)",
         )
     return role
+
+
+def role_at_least(role: Optional[str], minimum: str) -> bool:
+    """Whether *role* meets *minimum* in the per-project hierarchy."""
+    return role is not None and _ROLE_RANK.get(role, 0) >= _ROLE_RANK.get(minimum, 99)
+
+
+def dataset_role(dataset_id: str, user_id: int) -> Optional[str]:
+    """The caller's role on a dataset, resolving the owner itself.
+
+    For callers that hold only a dataset_id (a training job, a run directory)
+    and would otherwise load the whole dataset, images included, just to learn
+    who owns it.
+    """
+    conn = get_db_connection()
+    if not conn:
+        return None
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT user_id FROM datasets WHERE id = %s", (dataset_id,))
+        row = cursor.fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return None
+    return effective_role(dataset_id, user_id, row["user_id"])

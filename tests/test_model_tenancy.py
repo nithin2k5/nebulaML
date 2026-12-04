@@ -26,6 +26,8 @@ def owned_by_alice():
 
     with patch.object(
         models.TrainingJobService, "get_job_owner", side_effect=fake_owner
+    ), patch.object(
+        models.TrainingJobService, "get_job_dataset", return_value=None
     ):
         yield
 
@@ -89,7 +91,7 @@ def test_every_per_model_endpoint_checks_access(endpoint):
     import inspect
 
     source = inspect.getsource(getattr(models, endpoint))
-    assert "_require_model_access(model_name, current_user)" in source, (
+    assert "_require_model_access(model_name, current_user" in source, (
         f"{endpoint} touches a model without an ownership check"
     )
 
@@ -107,5 +109,44 @@ def test_listing_filters_by_owner():
     import inspect
 
     source = inspect.getsource(models.list_models)
-    assert "get_job_ids_for_user" in source
+    assert "get_job_ids_visible_to" in source
     assert "own_job_ids" in source
+
+
+# ── project members ──────────────────────────────────────────────────────────
+
+@pytest.fixture
+def alices_run_on_project_p():
+    with patch.object(models.TrainingJobService, "get_job_owner", return_value=1),          patch.object(models.TrainingJobService, "get_job_dataset", return_value="p"):
+        yield
+
+
+def test_a_project_member_may_read_a_teammates_model(alices_run_on_project_p):
+    with patch.object(models, "dataset_role", return_value="viewer"):
+        models._require_model_access("job_aaa", BOB)  # must not raise
+
+
+def test_a_viewer_may_not_delete_a_teammates_model(alices_run_on_project_p):
+    with patch.object(models, "dataset_role", return_value="viewer"):
+        with pytest.raises(models.HTTPException) as exc:
+            models._require_model_access("job_aaa", BOB, minimum="admin")
+    assert exc.value.status_code == 404
+
+
+def test_a_project_admin_may_delete_a_teammates_model(alices_run_on_project_p):
+    with patch.object(models, "dataset_role", return_value="admin"):
+        models._require_model_access("job_aaa", BOB, minimum="admin")
+
+
+def test_a_non_member_is_refused(alices_run_on_project_p):
+    with patch.object(models, "dataset_role", return_value=None):
+        with pytest.raises(models.HTTPException):
+            models._require_model_access("job_aaa", BOB)
+
+
+@pytest.mark.parametrize("endpoint", ["delete_model", "export_model"])
+def test_destructive_endpoints_need_project_admin(endpoint):
+    import inspect
+
+    source = inspect.getsource(getattr(models, endpoint))
+    assert 'minimum="admin"' in source
