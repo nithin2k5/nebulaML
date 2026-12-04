@@ -309,6 +309,32 @@ def migrate_evaluations(connection) -> None:
         raise
 
 
+def migrate_training_jobs(connection) -> None:
+    """Let `training_jobs.status` hold 'cancelled'.
+
+    The API has cancelled jobs since the cancel endpoint shipped, but the ENUM
+    was never widened: under strict SQL mode the upsert for a cancelled job is
+    rejected outright, and under a permissive mode MySQL stores '' instead —
+    which then reloads after a restart as a job with no status at all.
+    """
+    try:
+        cur = connection.cursor()
+        cur.execute("SHOW COLUMNS FROM training_jobs LIKE 'status'")
+        row = cur.fetchone()
+        if row and "'cancelled'" not in str(row[1]):
+            cur.execute(
+                "ALTER TABLE training_jobs MODIFY COLUMN status "
+                "ENUM('pending', 'running', 'completed', 'failed', 'cancelled') "
+                "DEFAULT 'pending'"
+            )
+            logger.info("Migrated: training_jobs.status accepts 'cancelled'")
+        connection.commit()
+        cur.close()
+    except Error as e:
+        logger.error(f"migrate_training_jobs: {e}")
+        raise
+
+
 def create_tables():
     """Create all required tables"""
     connection = get_db_connection()
@@ -496,7 +522,7 @@ def create_tables():
                 user_id INT,
                 dataset_id VARCHAR(255),
                 model_name VARCHAR(255) NOT NULL,
-                status ENUM('pending', 'running', 'completed', 'failed') DEFAULT 'pending',
+                status ENUM('pending', 'running', 'completed', 'failed', 'cancelled') DEFAULT 'pending',
                 progress INT DEFAULT 0,
                 epochs INT NOT NULL,
                 batch_size INT NOT NULL,
@@ -512,6 +538,7 @@ def create_tables():
                 INDEX idx_created_at (created_at)
             )
         """)
+        migrate_training_jobs(connection)
         logger.info("✓ Table 'training_jobs' ready")
         
         # Inference history table

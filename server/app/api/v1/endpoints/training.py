@@ -94,15 +94,19 @@ def _persist_job(job_id: str):
         job = training_jobs[job_id]
         # Build an enriched data dict so the DB load can restore all runtime fields
         enriched = dict(job)
-        # Pack extended fields that the base upsert stores in the results JSON blob
-        enriched.setdefault("results", {
+        # Pack extended fields into the results JSON blob. This used to be a
+        # setdefault, so once a completed job carried the trainer's own
+        # `results` the extended fields were skipped — a finished run
+        # reloaded after a restart without its version_id or epoch count.
+        enriched["results"] = {
+            **(job.get("results") or {}),
             "metrics": job.get("metrics", {}),
             "model_path": job.get("model_path", ""),
             "per_class_metrics": job.get("per_class_metrics", []),
             "confusion_matrix_path": job.get("confusion_matrix_path"),
             "current_epoch": job.get("current_epoch", 0),
             "version_id": job.get("version_id"),
-        })
+        }
         TrainingJobService.upsert_job(job_id, enriched)
     except Exception as e:
         logger.warning(f"Could not persist job {job_id}: {e}")

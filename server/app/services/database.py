@@ -770,9 +770,10 @@ class TrainingJobService:
             config = data.get("config", {})
             cursor.execute("""
                 INSERT INTO training_jobs
-                    (id, dataset_id, model_name, status, progress, epochs, batch_size, config, results, error_message, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    (id, user_id, dataset_id, model_name, status, progress, epochs, batch_size, config, results, error_message, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON DUPLICATE KEY UPDATE
+                    user_id      = COALESCE(user_id, VALUES(user_id)),
                     status       = VALUES(status),
                     progress     = VALUES(progress),
                     config       = VALUES(config),
@@ -780,6 +781,11 @@ class TrainingJobService:
                     error_message = VALUES(error_message)
             """, (
                 job_id,
+                # Ownership was never written, so every row had user_id NULL:
+                # after a restart each job reloaded as admin-only, and the
+                # models endpoints (which resolve a run's owner from this
+                # column) hid every user's own trained models from them.
+                data.get("user_id"),
                 data.get("dataset_id"),
                 config.get("model_name", ""),
                 data.get("status", "pending"),
@@ -850,7 +856,7 @@ class TrainingJobService:
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
-                SELECT id, dataset_id, model_name, status, progress, epochs, batch_size,
+                SELECT id, user_id, dataset_id, model_name, status, progress, epochs, batch_size,
                        config, results, error_message, created_at
                 FROM training_jobs
                 ORDER BY created_at ASC
@@ -863,6 +869,7 @@ class TrainingJobService:
                 results_data = json.loads(row["results"]) if row["results"] else {}
 
                 job = {
+                    "user_id": row["user_id"],
                     "status": row["status"],
                     "progress": row["progress"],
                     "dataset_id": row["dataset_id"],
