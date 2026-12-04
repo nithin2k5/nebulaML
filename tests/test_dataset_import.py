@@ -85,8 +85,9 @@ def test_the_import_route_exists():
     """It did not, for the entire life of the Upload tab's import control."""
     from main import app
 
-    paths = {getattr(r, "path", None) for r in app.routes}
-    assert "/api/annotations/datasets/{dataset_id}/import" in paths
+    # The OpenAPI schema rather than app.routes: newer FastAPI wraps included
+    # routers lazily, so their paths no longer appear on app.routes.
+    assert "/api/annotations/datasets/{dataset_id}/import" in app.openapi()["paths"]
 
 def test_the_endpoint_checks_dataset_access():
     import inspect
@@ -118,8 +119,8 @@ def test_the_client_url_resolves():
     """Both halves of the old `a || b` fallback were undefined."""
     from pathlib import Path
 
-    config = Path("client/src/lib/config.js").read_text()
-    component = Path("client/src/components/project/ProjectUpload.js").read_text()
+    config = Path("client/src/lib/config.js").read_text(encoding="utf-8")
+    component = Path("client/src/components/project/ProjectUpload.js").read_text(encoding="utf-8")
 
     assert "IMPORT: (id) =>" in config
     assert "API_ENDPOINTS.DATASETS.IMPORT(dataset.id)" in component

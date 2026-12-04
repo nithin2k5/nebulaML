@@ -46,7 +46,7 @@ def _uses_context_manager(fn: ast.AST) -> bool:
 def _leaking_functions():
     leaks = set()
     for path in sorted(APP_ROOT.rglob("*.py")):
-        tree = ast.parse(path.read_text())
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         rel = path.relative_to(APP_ROOT).as_posix()
         for fn in ast.walk(tree):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -91,7 +91,7 @@ def test_every_pool_caller_is_accounted_for():
     """Sanity-check the detector itself: it must still see the call sites."""
     callers = 0
     for path in APP_ROOT.rglob("*.py"):
-        callers += path.read_text().count("get_db_connection()")
+        callers += path.read_text(encoding="utf-8").count("get_db_connection()")
     assert callers > 20, "detector found almost no call sites — has it broken?"
 
 
