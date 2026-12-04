@@ -52,7 +52,6 @@ export const API_ENDPOINTS = {
     TRAINING: {
         START_FROM_DATASET: `${API_BASE_URL}/api/training/start-from-dataset`,
         START_MICRO: `${API_BASE_URL}/api/training/start-micro`,
-        EXPORT_AND_TRAIN: `${API_BASE_URL}/api/training/export-and-train`,
         VERSIONS_GENERATE: `${API_BASE_URL}/api/training/versions/generate`,
         VERSIONS_LIST: (id) => `${API_BASE_URL}/api/training/versions/list/${id}`,
         QUEUE_STATUS: `${API_BASE_URL}/api/training/queue-status`,

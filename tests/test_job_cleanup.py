@@ -3,7 +3,7 @@
 Two append-only structures and one temp directory, none of which anything ever
 removed: a long-running process grew a dict entry per export and per auto-label
 run, and /tmp/yolo_training collected a directory per training job — including,
-for export-and-train, a whole filtered copy of the dataset.
+for a class-filtered run, a whole filtered copy of the dataset.
 """
 
 import tempfile

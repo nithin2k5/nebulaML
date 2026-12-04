@@ -99,7 +99,7 @@ def test_deleting_a_job_removes_its_row():
 
 @pytest.mark.parametrize(
     "endpoint",
-    ["start_micro_training", "start_training_from_dataset", "export_and_train"],
+    ["start_micro_training", "start_training_from_dataset"],
 )
 def test_every_dataset_start_path_checks_dataset_access(endpoint):
     """Every start path takes a dataset_id and must check access to it."""
@@ -123,7 +123,6 @@ def test_start_micro_checks_access_before_consuming_a_queue_slot():
     [
         "start_micro_training",
         "start_training_from_dataset",
-        "export_and_train",
     ],
 )
 def test_every_start_path_enforces_the_queue_cap(endpoint):

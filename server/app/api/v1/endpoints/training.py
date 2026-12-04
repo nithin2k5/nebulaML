@@ -298,11 +298,6 @@ class DatasetTrainingRequest(BaseModel):
     config: TrainingConfig
     classes: Optional[List[str]] = None  # Optional list of class names to filter
     
-class ExportAndTrainRequest(BaseModel):
-    dataset_id: str
-    config: TrainingConfig
-    force: bool = False
-
 class GenerateVersionRequest(BaseModel):
     dataset_id: str
     name: str = "Version 1"
@@ -664,7 +659,7 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
         _persist_job(job_id)
 
         # The scratch directory this job staged its data.yaml (and, for
-        # export-and-train, a whole filtered copy of the dataset) into was
+        # a class filter, a whole filtered copy of the dataset) into was
         # never removed — /tmp/yolo_training accumulated one per run forever.
         # The trained weights live under runs/detect, not here, so nothing
         # downstream reads this after the run.
@@ -1223,111 +1218,6 @@ async def start_training_from_dataset(
     except Exception as e:
         logger.error(f"Error starting training from dataset: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
-
-@router.post("/export-and-train")
-async def export_and_train(
-    background_tasks: BackgroundTasks,
-    request: ExportAndTrainRequest,
-    current_user: dict = Depends(get_current_user)
-):
-    """
-    Export dataset and start training in one operation (strict training mode)
-    """
-    _ensure_jobs_loaded()
-    _assert_capacity()
-    try:
-        from app.core.access import require_role
-        dataset = DatasetService.get_dataset(request.dataset_id)
-        if not dataset:
-            raise HTTPException(status_code=404, detail="Dataset not found")
-        require_role(request.dataset_id, current_user["id"], dataset["user_id"], "admin")
-
-        # Analyze dataset first
-        try:
-            analysis = DatasetAnalyzer.analyze_dataset(request.dataset_id)
-            # Apply recommended augmentations if not manually specified
-            if not request.config.augmentations:
-                request.config.augmentations = analysis.augmentation_recommendations
-                logger.info(f"Applied recommended augmentations: {request.config.augmentations}")
-        except Exception as e:
-            logger.warning(f"Failed to analyze dataset: {e}")
-
-        # Automatically generate a version for training
-        versions = DatasetVersionService.list_dataset_versions(request.dataset_id)
-        version_num = len(versions) + 1
-        name = f"Auto-Train v{version_num}"
-        
-        try:
-            from app.services.versioning import DatasetDriftError
-            engine = VersioningEngine()
-            new_version_id = engine.generate_version(
-                dataset_id=request.dataset_id,
-                name=name,
-                preprocessing={},
-                augmentations=request.config.augmentations or {},
-                force=request.force
-            )
-        except DatasetDriftError as e:
-            from fastapi.responses import JSONResponse
-            return JSONResponse(
-                status_code=409,
-                content={"detail": str(e), "diff_summary": e.diff_summary}
-            )
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to generate dataset version for training: {str(e)}")
-            
-        if not new_version_id:
-            raise HTTPException(status_code=500, detail="Failed to automatically generate version for training.")
-            
-        version = DatasetVersionService.get_version(new_version_id)
-        if not version or not version.get('yaml_path'):
-            raise HTTPException(status_code=404, detail="Dataset version or generated YAML not found.")
-            
-        yaml_path = Path(version['yaml_path'])
-        
-        # Force strict training mode
-        request.config.strict_epochs = True
-        
-        # Generate job ID
-        job_id = str(uuid.uuid4())
-        
-        # Initialize training job
-        training_jobs[job_id] = {
-            "status": "pending",
-            "config": request.config.dict(),
-            "progress": 0,
-            "version_id": new_version_id,
-            "dataset_id": request.dataset_id,
-            "strict_mode": True,
-            "created_at": datetime.now().isoformat(),
-            "user_id": current_user["id"],
-            "cancel_requested": False,
-        }
-        _persist_job(job_id)
-        
-        # Add training to background tasks
-        background_tasks.add_task(
-            run_training,
-            job_id,
-            str(yaml_path),
-            request.config
-        )
-        
-        return JSONResponse(content={
-            "success": True,
-            "job_id": job_id,
-            "message": "Dataset exported and strict training started",
-            "strict_epochs": True,
-            "epochs": request.config.epochs,
-            "augmentations": request.config.augmentations
-        })
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Export and train error: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
 
 class PreviewAugmentationRequest(BaseModel):
     dataset_id: str
