@@ -96,11 +96,11 @@ def test_cleanup_does_not_touch_sibling_jobs(tmp_path, monkeypatch):
 
 
 def test_workspace_root_matches_where_jobs_actually_stage(tmp_path):
-    """The cleanup path must be the same one start_training writes to."""
+    """The cleanup path must be the same one jobs stage their inputs in."""
     import inspect
 
-    source = inspect.getsource(training.start_training)
-    assert 'Path(tempfile.gettempdir()) / "yolo_training"' in source
+    source = inspect.getsource(training.start_training_from_dataset)
+    assert "_JOB_WORKSPACE_ROOT / job_id" in source
     assert training._JOB_WORKSPACE_ROOT == Path(tempfile.gettempdir()) / "yolo_training"
 
 

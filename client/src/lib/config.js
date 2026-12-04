@@ -50,7 +50,6 @@ export const API_ENDPOINTS = {
     },
 
     TRAINING: {
-        START: `${API_BASE_URL}/api/training/start`,
         START_FROM_DATASET: `${API_BASE_URL}/api/training/start-from-dataset`,
         START_MICRO: `${API_BASE_URL}/api/training/start-micro`,
         EXPORT_AND_TRAIN: `${API_BASE_URL}/api/training/export-and-train`,

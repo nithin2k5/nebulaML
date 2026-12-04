@@ -365,81 +365,10 @@ async def list_dataset_versions(dataset_id: str, current_user: dict = Depends(ge
     versions = DatasetVersionService.list_dataset_versions(dataset_id)
     return {"versions": versions}
 
-@router.post("/start")
-async def start_training(
-    background_tasks: BackgroundTasks,
-    dataset_yaml: UploadFile = File(...),
-    epochs: int = Form(100),
-    batch_size: int = Form(16),
-    img_size: int = Form(640),
-    model_name: str = Form("yolov8n.pt"),
-    learning_rate: Optional[float] = Form(None),
-    patience: Optional[int] = Form(50),
-    device: Optional[str] = Form(None),
-    strict_epochs: bool = Form(False),
-    current_user: dict = Depends(get_current_user)
-):
-    """
-    Start model training job. Requires authentication.
-    """
-    _ensure_jobs_loaded()
-    # Validate YAML content-type
-    if dataset_yaml.content_type and not (
-        dataset_yaml.content_type in ["application/x-yaml", "text/yaml", "text/plain", "application/octet-stream"]
-    ):
-        raise HTTPException(status_code=400, detail="Uploaded file must be a YAML file")
-
-    _assert_capacity()
-
-    try:
-        # Create TrainingConfig from form data
-        config = TrainingConfig(
-            epochs=epochs,
-            batch_size=batch_size,
-            img_size=img_size,
-            model_name=model_name,
-            learning_rate=learning_rate,
-            patience=patience,
-            device=device,
-            strict_epochs=strict_epochs
-        )
-        
-        # Generate job ID
-        job_id = str(uuid.uuid4())
-        
-        # Save dataset config
-        temp_dir = Path(tempfile.gettempdir()) / "yolo_training" / job_id
-        temp_dir.mkdir(parents=True, exist_ok=True)
-        
-        yaml_path = temp_dir / "data.yaml"
-        with open(yaml_path, 'wb') as f:
-            content = await dataset_yaml.read()
-            f.write(content)
-        
-        # Register job
-        training_jobs[job_id] = {
-            "status": "pending",
-            "config": config.dict(),
-            "output": [],
-            "metrics": {},
-            "progress": 0,
-            "dataset_id": None,
-            "created_at": datetime.now().isoformat(),
-            "user_id": current_user["id"],
-            "cancel_requested": False,
-            "model_type": get_backend(config.model_name),
-        }
-        _persist_job(job_id)
-
-        background_tasks.add_task(run_training, job_id, str(yaml_path), config)
-        
-        return {"job_id": job_id, "status": "started"}
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Failed to start training: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+# There was a POST /start here that trained from an uploaded data.yaml. The
+# YAML's `path:` key is resolved on the server, so it could point training at
+# any directory the process can read, under no project's access control.
+# Nothing in the client called it; every real path trains from a version.
 
 @router.post("/start-micro")
 async def start_micro_training(
@@ -1112,7 +1041,7 @@ async def start_training_from_dataset(
                         logger.info(f"Filtering dataset for classes: {request.classes}")
                         
                         # Create temporary directory for filtered dataset
-                        temp_dir = Path(tempfile.gettempdir()) / "yolo_training" / job_id / "filtered"
+                        temp_dir = _JOB_WORKSPACE_ROOT / job_id / "filtered"
                         
                         filtered_yaml = create_filtered_dataset(
                             original_yaml_path=str(yaml_path),

@@ -52,7 +52,7 @@ def test_listing_and_single_job_use_the_same_rule():
     ["start_micro_training", "start_training_from_dataset", "export_and_train"],
 )
 def test_every_dataset_start_path_checks_dataset_access(endpoint):
-    """/start takes an uploaded YAML and has no dataset_id, so it is excluded."""
+    """Every start path takes a dataset_id and must check access to it."""
     source = inspect.getsource(getattr(training, endpoint))
     assert "require_role" in source, f"{endpoint} starts training with no access check"
 
@@ -71,7 +71,6 @@ def test_start_micro_checks_access_before_consuming_a_queue_slot():
 @pytest.mark.parametrize(
     "endpoint",
     [
-        "start_training",
         "start_micro_training",
         "start_training_from_dataset",
         "export_and_train",
@@ -108,6 +107,13 @@ def test_dataset_role_helper_refuses_an_unknown_dataset(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         training._require_dataset_role("nope", ALICE, "viewer")
     assert exc.value.status_code == 404
+
+
+def test_the_uploaded_yaml_start_path_is_gone():
+    """A YAML's `path:` is resolved server-side: arbitrary directory read."""
+    assert not hasattr(training, "start_training")
+    paths = {getattr(r, "path", None) for r in training.router.routes}
+    assert "/start" not in paths
 
 
 # ── Per-job endpoints ────────────────────────────────────────────────────────
