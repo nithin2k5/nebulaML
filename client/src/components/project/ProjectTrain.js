@@ -21,6 +21,7 @@ const PRESET_META = {
     balanced: { icon: Scale, color: "text-blue-500", label: "Balanced", desc: "~30 min • Good speed/accuracy tradeoff", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
     accurate: { icon: Target, color: "text-emerald-500", label: "Accurate", desc: "~2 hrs • Maximum accuracy for production", epochs: 300, batch_size: 8, img_size: 1024, model_name: "yolov8m.pt", learning_rate: 0.001, patience: 80 },
     rtdetr: { icon: ShieldCheck, color: "text-teal-500", label: "RT-DETR", desc: "Apache 2.0 • Transformer detector, great accuracy", epochs: 50, batch_size: 4, img_size: 640, model_name: "rtdetr-r50", learning_rate: 0.00005, patience: 20 },
+    dfine: { icon: ShieldCheck, color: "text-sky-500", label: "D-FINE", desc: "Apache 2.0 • Strongest real-time transformer", epochs: 50, batch_size: 8, img_size: 640, model_name: "dfine-m", learning_rate: 0.00005, patience: 15 },
     opensource: { icon: ShieldCheck, color: "text-violet-500", label: "Open Source", desc: "BSD License • Faster R-CNN, fully open", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
 };
 
@@ -406,7 +407,11 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, ver
                         </CardHeader>
                         <CardContent>
                             <div className="grid grid-cols-3 gap-3">
-                                {Object.entries(PRESET_META).map(([key, p]) => {
+                                {Object.entries(PRESET_META)
+                                    // A preset whose model this server cannot run would
+                                    // only fail at submit.
+                                    .filter(([, p]) => modelRegistry.find(m => m.key === p.model_name)?.available !== false)
+                                    .map(([key, p]) => {
                                     const Icon = p.icon;
                                     const isActive = activePreset === key;
                                     return (
@@ -523,10 +528,16 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, ver
                                         value={config.model_name}
                                         onValueChange={v => {
                                             const model = modelRegistry.find(m => m.key === v);
+                                            // Transformer detectors want a learning rate 100x below
+                                            // YOLO's, and DETR far more epochs; carrying the
+                                            // previous model's numbers over trains them badly.
                                             setConfig(prev => ({
                                                 ...prev,
                                                 model_name: v,
-                                                img_size: model?.default_imgsz || prev.img_size
+                                                img_size: model?.default_imgsz || prev.img_size,
+                                                learning_rate: model?.default_lr ?? prev.learning_rate,
+                                                epochs: model?.default_epochs ?? prev.epochs,
+                                                batch_size: model?.default_batch ?? prev.batch_size,
                                             }));
                                             setActivePreset(null);
                                         }}
@@ -550,8 +561,14 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, ver
                                                             <span className="text-[10px] opacity-60">{models[0]?.license}</span>
                                                         </div>
                                                         {models.map(m => (
-                                                            <SelectItem key={m.key} value={m.key}>
+                                                            <SelectItem
+                                                                key={m.key}
+                                                                value={m.key}
+                                                                disabled={m.available === false}
+                                                                title={m.unavailable_reason || m.description}
+                                                            >
                                                                 {m.display_name} — {m.params}
+                                                                {m.available === false && " (not installed)"}
                                                             </SelectItem>
                                                         ))}
                                                     </div>

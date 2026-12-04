@@ -30,6 +30,7 @@ from app.services.model_registry import (
     get_backend,
     get_registry_for_api,
     get_task,
+    model_availability,
 )
 from app.services.trainer_factory import create_trainer
 from app.services.versioning import VersioningEngine
@@ -251,6 +252,11 @@ class TrainingConfig(BaseModel):
     def validate_model_name(cls, v):
         if v not in ALLOWED_MODELS:
             raise ValueError(f"Unsupported model '{v}'. Allowed: {sorted(ALLOWED_MODELS)}")
+        # Refused here rather than minutes into the run, after the job has
+        # taken one of the two training slots.
+        available, reason = model_availability(v)
+        if not available:
+            raise ValueError(f"{v} cannot be trained on this server: {reason}")
         return v
 
     @validator('optimizer')

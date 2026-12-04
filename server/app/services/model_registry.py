@@ -3,13 +3,19 @@ Model Registry — central catalog of all supported detection model backends.
 
 Each model entry includes:
 - display_name: Human-readable name shown in UI
-- backend: "yolo" | "rtdetr" | "torchvision"
+- backend: "yolo" | "transformers" | "torchvision" ("rtdetr" is the old name
+  for "transformers" and still dispatches there)
 - license: "AGPL-3.0" | "Apache-2.0" | "BSD-3-Clause"
 - params: approximate parameter count string
 - description: short description
 - default_imgsz: recommended image size
 - checkpoint: the checkpoint identifier (e.g. HuggingFace model id or .pt filename)
 - task: "detect" or "segment"
+- architecture: for Hugging Face models, the transformers `model_type`. Whether
+  the installed transformers supports it decides if the model is offered.
+- default_lr / default_epochs / default_batch: what the Train tab fills in when
+  the model is picked. Transformer detectors want an order of magnitude lower
+  learning rate than YOLO, and DETR needs far more epochs than its successors.
 
 `task` is what keeps a model and the data it is pointed at in agreement. A
 segmentation checkpoint trained against box labels does not fail loudly — it
@@ -18,7 +24,8 @@ task is recorded here, recorded on each frozen version, and checked before a
 run starts.
 """
 from dataclasses import dataclass
-from typing import Dict, Optional
+from functools import lru_cache
+from typing import Dict, Optional, Tuple
 
 
 @dataclass
@@ -33,6 +40,10 @@ class ModelInfo:
     checkpoint: str = ""        # backend-specific checkpoint id
     family: str = ""            # grouping label for UI (e.g. "YOLOv8", "RT-DETR", "Faster R-CNN")
     task: str = "detect"        # "detect" | "segment"
+    architecture: str = ""      # transformers model_type, for Hugging Face checkpoints
+    default_lr: Optional[float] = None
+    default_epochs: Optional[int] = None
+    default_batch: Optional[int] = None
 
 MODEL_REGISTRY: Dict[str, ModelInfo] = {}
 
@@ -94,25 +105,71 @@ for family, prefix in [("YOLOv8-seg", "yolov8"), ("YOLO11-seg", "yolo11")]:
             checkpoint=f"{prefix}{variant}-seg.pt", family=family, task="segment"
         ))
 
-# ── RT-DETR models (Apache 2.0) ─────────────────────────────────────
-_register(ModelInfo(
-    key="rtdetr-r18", display_name="RT-DETR ResNet-18",
-    backend="rtdetr", license="Apache-2.0", params="20M",
-    description="RT-DETR with ResNet-18 backbone — fastest Transformer detector",
-    checkpoint="PekingU/rtdetr_r18vd", family="RT-DETR", default_imgsz=640
-))
-_register(ModelInfo(
-    key="rtdetr-r50", display_name="RT-DETR ResNet-50",
-    backend="rtdetr", license="Apache-2.0", params="42M",
-    description="RT-DETR with ResNet-50 backbone — balanced speed and accuracy",
-    checkpoint="PekingU/rtdetr_r50vd", family="RT-DETR", default_imgsz=640
-))
-_register(ModelInfo(
-    key="rtdetr-r101", display_name="RT-DETR ResNet-101",
-    backend="rtdetr", license="Apache-2.0", params="76M",
-    description="RT-DETR with ResNet-101 backbone — highest accuracy Transformer",
-    checkpoint="PekingU/rtdetr_r101vd", family="RT-DETR", default_imgsz=640
-))
+# ── Hugging Face transformer detectors (Apache-2.0) ─────────────────
+#
+# All train and serve through one backend (transformers_trainer.py), loaded by
+# AutoModelForObjectDetection. Licences are the ones each checkpoint's model
+# card declares on the Hugging Face Hub.
+
+def _hf(key, display_name, checkpoint, family, architecture, params, description,
+        imgsz=640, lr=5e-5, epochs=50, batch=4):
+    _register(ModelInfo(
+        key=key, display_name=display_name, backend="transformers", license="Apache-2.0",
+        params=params, description=description, default_imgsz=imgsz, checkpoint=checkpoint,
+        family=family, architecture=architecture,
+        default_lr=lr, default_epochs=epochs, default_batch=batch,
+    ))
+
+
+# RT-DETR: real-time DETR with a hybrid encoder; no NMS.
+for variant, params, blurb in [
+    ("r18", "20M", "fastest RT-DETR"),
+    ("r50", "42M", "balanced speed and accuracy"),
+    ("r101", "76M", "most accurate RT-DETR"),
+]:
+    _hf(f"rtdetr-{variant}", f"RT-DETR ResNet-{variant[1:]}", f"PekingU/rtdetr_{variant}vd",
+        "RT-DETR", "rt_detr", params, f"RT-DETR with a ResNet-{variant[1:]} backbone — {blurb}",
+        batch=8 if variant == "r18" else 4)
+
+# RT-DETRv2: RT-DETR with a refined decoder and training recipe.
+for variant, params in [("r18", "20M"), ("r50", "43M"), ("r101", "76M")]:
+    _hf(f"rtdetrv2-{variant}", f"RT-DETRv2 ResNet-{variant[1:]}", f"PekingU/rtdetr_v2_{variant}vd",
+        "RT-DETRv2", "rt_detr_v2", params,
+        f"RT-DETRv2 with a ResNet-{variant[1:]} backbone — improved RT-DETR",
+        batch=8 if variant == "r18" else 4)
+
+# D-FINE: RT-DETR-style detector with fine-grained box refinement; the
+# strongest real-time transformer detector here.
+for variant, label, params in [
+    ("small", "S", "10M"), ("medium", "M", "19M"), ("large", "L", "31M"), ("xlarge", "X", "62M"),
+]:
+    _hf(f"dfine-{variant[0] if variant != 'xlarge' else 'x'}", f"D-FINE {label}",
+        f"ustc-community/dfine-{variant}-coco", "D-FINE", "d_fine", params,
+        f"D-FINE {label} — fine-grained box regression, state of the art for its size",
+        batch=8 if variant in ("small", "medium") else 4)
+
+# DETR family: shortest-edge 800 processors, slower to converge than the
+# real-time models above. DETR itself needs the most epochs by far.
+_hf("detr-r50", "DETR ResNet-50", "facebook/detr-resnet-50", "DETR", "detr", "41M",
+    "The original detection transformer — simple, but slow to converge; give it many epochs",
+    imgsz=800, lr=1e-4, epochs=150, batch=2)
+_hf("detr-r101", "DETR ResNet-101", "facebook/detr-resnet-101", "DETR", "detr", "60M",
+    "DETR with a ResNet-101 backbone — slow to converge",
+    imgsz=800, lr=1e-4, epochs=150, batch=2)
+_hf("conditional-detr-r50", "Conditional DETR ResNet-50", "microsoft/conditional-detr-resnet-50",
+    "Conditional DETR", "conditional_detr", "44M",
+    "Conditional spatial queries — converges several times faster than DETR",
+    imgsz=800, lr=1e-4, epochs=50, batch=2)
+_hf("deformable-detr", "Deformable DETR ResNet-50", "SenseTime/deformable-detr",
+    "Deformable DETR", "deformable_detr", "40M",
+    "Multi-scale deformable attention — strong on small objects",
+    imgsz=800, lr=1e-4, epochs=50, batch=2)
+
+# YOLOS: a plain ViT used as a detector.
+_hf("yolos-tiny", "YOLOS Tiny", "hustvl/yolos-tiny", "YOLOS", "yolos", "6.5M",
+    "Plain Vision Transformer detector — tiny and simple", imgsz=512, epochs=100, batch=8)
+_hf("yolos-small", "YOLOS Small", "hustvl/yolos-small", "YOLOS", "yolos", "30.7M",
+    "Plain Vision Transformer detector", imgsz=800, epochs=100, batch=4)
 
 # ── TorchVision models (BSD-3-Clause) ────────────────────────────────
 _register(ModelInfo(
@@ -183,6 +240,48 @@ def get_task(model_name: str) -> str:
     return "detect"
 
 
+@lru_cache(maxsize=None)
+def _object_detection_architectures() -> Optional[frozenset]:
+    """model_types the installed transformers can load for object detection.
+
+    None when transformers is not installed at all.
+    """
+    try:
+        from transformers.models.auto.modeling_auto import (
+            MODEL_FOR_OBJECT_DETECTION_MAPPING_NAMES,
+        )
+    except ImportError:
+        return None
+    return frozenset(MODEL_FOR_OBJECT_DETECTION_MAPPING_NAMES)
+
+
+def model_availability(model_name: str) -> Tuple[bool, str]:
+    """Whether this install can train the model, and if not, why not.
+
+    A registered checkpoint whose architecture the installed transformers does
+    not know (D-FINE and RT-DETRv2 are recent additions) would otherwise fail
+    minutes into a run, after the job has taken a slot. Asking up front lets
+    the Train tab grey it out and the API refuse it.
+    """
+    info = MODEL_REGISTRY.get(model_name)
+    if info is None or info.backend != "transformers" or not info.architecture:
+        return True, ""
+    supported = _object_detection_architectures()
+    if supported is None:
+        return False, "Needs the 'transformers' package, which is not installed"
+    if info.architecture not in supported:
+        try:
+            import transformers
+            version = transformers.__version__
+        except Exception:  # pragma: no cover - import already proved possible
+            version = "unknown"
+        return False, (
+            f"The installed transformers ({version}) has no {info.architecture} support; "
+            "upgrade transformers to use this model"
+        )
+    return True, ""
+
+
 def get_models_by_task(task: str) -> list:
     """Return all models that train a given task."""
     return [m for m in MODEL_REGISTRY.values() if m.task == task]
@@ -219,6 +318,12 @@ def get_registry_for_api() -> list:
             "default_imgsz": m.default_imgsz,
             "family": m.family,
             "task": m.task,
+            "default_lr": m.default_lr,
+            "default_epochs": m.default_epochs,
+            "default_batch": m.default_batch,
+            "available": available,
+            "unavailable_reason": reason,
         }
         for m in MODEL_REGISTRY.values()
+        for available, reason in [model_availability(m.key)]
     ]
