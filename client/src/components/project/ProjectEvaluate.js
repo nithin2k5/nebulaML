@@ -75,6 +75,8 @@ export default function ProjectEvaluate({ dataset }) {
 
     // Error browser
     const [kind, setKind] = useState("");
+    const [normalized, setNormalized] = useState(false);
+    const [cell, setCell] = useState(null);
     const [sort, setSort] = useState("precision");
     const [images, setImages] = useState([]);
     const [imagesTotal, setImagesTotal] = useState(0);
@@ -279,7 +281,7 @@ export default function ProjectEvaluate({ dataset }) {
     // --- render -----------------------------------------------------------
     if (jobs.length === 0) {
         return (
-            <div className="flex flex-col items-center justify-center p-12 text-center border rounded-none bg-card text-card-foreground">
+            <div className="flex flex-col items-center justify-center p-12 text-center border rounded-xl bg-card text-card-foreground">
                 <Microscope className="w-12 h-12 text-muted-foreground mb-4" />
                 <h3 className="text-lg font-semibold">No trained runs yet</h3>
                 <p className="text-muted-foreground mt-2 max-w-md">
@@ -297,7 +299,9 @@ export default function ProjectEvaluate({ dataset }) {
     const confusion = evaluation?.class_confusion || [];
     const matrix = evaluation?.confusion_matrix?.matrix || [];
     const matrixLabels = [...(dataset?.classes || []), "background"];
-    const matrixMax = Math.max(1, ...matrix.flat());
+    const totals = matrix.map(row => row.reduce((sum, n) => sum + n, 0));
+    const matrixMax = matrix.reduce((max, row) => row.reduce((value, n) => Math.max(value, n), max), 1);
+    const selected = cell?.evaluation === evaluation?.id ? cell : null;
     const perClass = evaluation?.per_class_metrics || [];
     const maxSweepF1 = Math.max(...sweep.map((p) => p.f1 || 0), 0.0001);
 
@@ -316,7 +320,7 @@ export default function ProjectEvaluate({ dataset }) {
                     <select
                         value={selectedJob}
                         onChange={(e) => setSelectedJob(e.target.value)}
-                        className="text-sm bg-background border border-input rounded-none px-2 py-1.5"
+                        className="text-sm bg-background border border-input rounded-xl px-2 py-1.5"
                     >
                         {jobs.map((job) => (
                             <option key={job.id} value={job.id}>
@@ -329,7 +333,7 @@ export default function ProjectEvaluate({ dataset }) {
                             value={source}
                             onChange={(e) => setSource(e.target.value)}
                             title="Which ground truth to score against"
-                            className="text-sm bg-background border border-input rounded-none px-2 py-1.5"
+                            className="text-sm bg-background border border-input rounded-xl px-2 py-1.5"
                         >
                             <option value="">Live labels</option>
                             {versions.map((version) => (
@@ -362,7 +366,7 @@ export default function ProjectEvaluate({ dataset }) {
             )}
 
             {!evaluation && !loading && !runningId && (
-                <div className="border rounded-none bg-card text-card-foreground p-8 text-center">
+                <div className="border rounded-xl bg-card text-card-foreground p-8 text-center">
                     <Target className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
                     <h3 className="font-semibold">This run has not been evaluated</h3>
                     <p className="text-sm text-muted-foreground mt-1 max-w-lg mx-auto">
@@ -383,7 +387,7 @@ export default function ProjectEvaluate({ dataset }) {
                             ["Precision", metrics.precision],
                             ["Recall", metrics.recall],
                         ].map(([label, value]) => (
-                            <Card key={label} className="rounded-none">
+                            <Card key={label} className="rounded-xl">
                                 <CardHeader className="pb-2">
                                     <CardTitle className="text-sm font-medium text-muted-foreground">
                                         {label}
@@ -420,7 +424,7 @@ export default function ProjectEvaluate({ dataset }) {
                     </p>
 
                     {/* Error kinds */}
-                    <Card className="rounded-none">
+                    <Card className="rounded-xl">
                         <CardHeader>
                             <CardTitle className="text-base flex items-center gap-2">
                                 <AlertTriangle className="w-4 h-4 text-orange-400" />
@@ -441,7 +445,7 @@ export default function ProjectEvaluate({ dataset }) {
                                             type="button"
                                             title={entry.hint}
                                             onClick={() => setKind(isActive ? "" : entry.id)}
-                                            className={`text-left border rounded-none p-3 transition-colors ${
+                                            className={`text-left border rounded-xl p-3 transition-colors ${
                                                 isActive
                                                     ? "border-primary bg-primary/10"
                                                     : "border-white/10 hover:bg-white/5"
@@ -465,7 +469,7 @@ export default function ProjectEvaluate({ dataset }) {
 
                     {/* Confidence sweep */}
                     {sweep.length > 0 && (
-                        <Card className="rounded-none">
+                        <Card className="rounded-xl">
                             <CardHeader>
                                 <CardTitle className="text-base flex items-center gap-2">
                                     <Crosshair className="w-4 h-4 text-violet-400" />
@@ -513,7 +517,7 @@ export default function ProjectEvaluate({ dataset }) {
 
                     {/* Class confusion */}
                     {confusion.length > 0 && (
-                        <Card className="rounded-none">
+                        <Card className="rounded-xl">
                             <CardHeader>
                                 <CardTitle className="text-base">
                                     Classes it actually confuses
@@ -545,7 +549,7 @@ export default function ProjectEvaluate({ dataset }) {
 
                     {/* Full confusion matrix */}
                     {matrix.length > 0 && (
-                        <Card className="rounded-none">
+                        <Card className="rounded-xl">
                             <CardHeader>
                                 <CardTitle className="text-base">
                                     Confusion matrix
@@ -557,6 +561,14 @@ export default function ProjectEvaluate({ dataset }) {
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>
+                                <label className="mb-3 flex items-center gap-2 text-sm">
+                                    <input type="checkbox" checked={normalized} className="accent-violet-500"
+                                        onChange={event => setNormalized(event.target.checked)} />
+                                    Show percentages within each actual class
+                                </label>
+                                <p className="mb-3 text-sm text-muted-foreground" role="status">
+                                    {selected ? selected.description : "Select a cell to inspect the count and share."}
+                                </p>
                                 <div className="overflow-x-auto">
                                     <table className="text-xs font-mono border-collapse">
                                         <thead>
@@ -595,12 +607,23 @@ export default function ProjectEvaluate({ dataset }) {
                                                                 // reading never rests on colour alone.
                                                                 background: value
                                                                     ? `rgba(139, 92, 246, ${
-                                                                          0.12 + (value / matrixMax) * 0.68
+                                                                          0.12 + (value / (normalized ? totals[rowIndex] : matrixMax)) * 0.68
                                                                       })`
                                                                     : "transparent",
                                                             }}
                                                         >
-                                                            {value || "·"}
+                                                            <button
+                                                                className="min-h-8 w-full rounded hover:bg-white/10 aria-pressed:ring-2 aria-pressed:ring-violet-300"
+                                                                aria-label={matrixLabels[rowIndex] + " predicted as " + matrixLabels[colIndex] + ", " + value}
+                                                                aria-pressed={selected?.row === rowIndex && selected?.column === colIndex}
+                                                                onClick={() => setCell({
+                                                                    evaluation: evaluation.id, row: rowIndex, column: colIndex,
+                                                                    description: matrixLabels[rowIndex] + " → " + matrixLabels[colIndex] +
+                                                                        " · " + value + " of " + totals[rowIndex] +
+                                                                        (totals[rowIndex] ? " (" + (100 * value / totals[rowIndex]).toFixed(1) + "%)" : ""),
+                                                                })}>
+                                                                {normalized ? (totals[rowIndex] ? (100 * value / totals[rowIndex]).toFixed(1) + "%" : "—") : value}
+                                                            </button>
                                                         </td>
                                                     ))}
                                                 </tr>
@@ -619,7 +642,7 @@ export default function ProjectEvaluate({ dataset }) {
 
                     {/* Per-class table */}
                     {perClass.length > 0 && (
-                        <Card className="rounded-none">
+                        <Card className="rounded-xl">
                             <CardHeader>
                                 <CardTitle className="text-base">Per class</CardTitle>
                             </CardHeader>
@@ -660,7 +683,7 @@ export default function ProjectEvaluate({ dataset }) {
                     )}
 
                     {/* Error browser */}
-                    <Card className="rounded-none">
+                    <Card className="rounded-xl">
                         <CardHeader>
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
@@ -680,7 +703,7 @@ export default function ProjectEvaluate({ dataset }) {
                                 <select
                                     value={sort}
                                     onChange={(e) => setSort(e.target.value)}
-                                    className="text-sm bg-background border border-input rounded-none px-2 py-1"
+                                    className="text-sm bg-background border border-input rounded-xl px-2 py-1"
                                 >
                                     {SORTS.map((option) => (
                                         <option key={option.id} value={option.id}>
@@ -739,7 +762,7 @@ export default function ProjectEvaluate({ dataset }) {
 
                     {/* Compare runs */}
                     {history.length > 1 && (
-                        <Card className="rounded-none">
+                        <Card className="rounded-xl">
                             <CardHeader>
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div>
@@ -753,7 +776,7 @@ export default function ProjectEvaluate({ dataset }) {
                                     <select
                                         value={compareWith}
                                         onChange={(e) => runComparison(e.target.value)}
-                                        className="text-sm bg-background border border-input rounded-none px-2 py-1"
+                                        className="text-sm bg-background border border-input rounded-xl px-2 py-1"
                                     >
                                         <option value="">Pick a baseline…</option>
                                         {history
