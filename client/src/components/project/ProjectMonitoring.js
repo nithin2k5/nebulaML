@@ -17,29 +17,21 @@ export default function ProjectMonitoring({ dataset }) {
 
     const fetchStats = async () => {
         try {
-            const res = await fetch(API_ENDPOINTS.MONITORING.STATS(dataset.id), {
+            const res = await fetch(`${API_ENDPOINTS.MONITORING.STATS(dataset.id)}?include_drift=true`, {
                 headers: { "Authorization": `Bearer ${token}` }
             });
-            if (res.ok) setStats(await res.json());
+            if (!res.ok) throw new Error("Could not load monitoring data");
+            const data = await res.json();
+            setStats(data);
+            setDrift(data.drift);
         } catch (e) {
-            console.error(e);
-        }
-    };
-
-    const fetchDrift = async () => {
-        try {
-            const res = await fetch(API_ENDPOINTS.MONITORING.DRIFT(dataset.id), {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (res.ok) setDrift(await res.json());
-        } catch (e) {
-            console.error(e);
+            toast.error(e.message);
         }
     };
 
     useEffect(() => {
-        Promise.all([fetchStats(), fetchDrift()]).finally(() => setLoading(false));
-    }, [dataset.id]);
+        if (token) fetchStats().finally(() => setLoading(false));
+    }, [dataset.id, token]);
 
     if (loading) return <div className="p-8 text-center text-muted-foreground">Loading monitoring data...</div>;
 
@@ -52,7 +44,7 @@ export default function ProjectMonitoring({ dataset }) {
                     <h2 className="text-xl font-semibold">Production Monitoring</h2>
                     <p className="text-muted-foreground text-sm">Track model performance, confidence trends, and detect data drift</p>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => { fetchStats(); fetchDrift(); }}>
+                <Button variant="outline" size="sm" onClick={fetchStats}>
                     <Activity className="mr-2 w-4 h-4" /> Refresh
                 </Button>
             </div>

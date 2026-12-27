@@ -110,12 +110,12 @@ def _load_logs(dataset_id: str, limit: int = 10000) -> List[Dict]:
 
 
 @router.post("/log")
-async def log_inference(
+def log_inference(
     log: InferenceLog,
     current_user: dict = Depends(get_current_user),
 ):
     """Log an inference result for monitoring."""
-    dataset = DatasetService.get_dataset(log.dataset_id)
+    dataset = DatasetService.get_metadata(log.dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(log.dataset_id, current_user["id"], dataset["user_id"], "annotator")
@@ -124,17 +124,25 @@ async def log_inference(
 
 
 @router.get("/stats/{dataset_id}")
-async def get_monitoring_stats(
+def get_monitoring_stats(
     dataset_id: str,
     current_user: dict = Depends(get_current_user),
+    include_drift: bool = False,
 ):
     """Get aggregated monitoring statistics for a dataset."""
-    dataset = DatasetService.get_dataset(dataset_id)
+    dataset = DatasetService.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], "viewer")
     logs = _load_logs(dataset_id)
 
+    stats = _summarize(dataset_id, logs)
+    if include_drift:
+        stats["drift"] = _drift(dataset_id, logs)
+    return stats
+
+
+def _summarize(dataset_id, logs):
     if not logs:
         return {
             "dataset_id": dataset_id,
@@ -187,17 +195,21 @@ async def get_monitoring_stats(
 
 
 @router.get("/drift/{dataset_id}")
-async def check_drift(
+def check_drift(
     dataset_id: str,
     current_user: dict = Depends(get_current_user),
 ):
     """Basic drift detection: compare class distribution in recent vs older predictions."""
-    dataset = DatasetService.get_dataset(dataset_id)
+    dataset = DatasetService.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], "viewer")
     logs = _load_logs(dataset_id)
 
+    return _drift(dataset_id, logs)
+
+
+def _drift(dataset_id, logs):
     if len(logs) < 20:
         return {
             "dataset_id": dataset_id,
@@ -296,12 +308,12 @@ async def check_drift(
 
 
 @router.delete("/clear/{dataset_id}")
-async def clear_monitoring_data(
+def clear_monitoring_data(
     dataset_id: str,
     current_user: dict = Depends(get_current_user),
 ):
     """Clear all monitoring data for a dataset."""
-    dataset = DatasetService.get_dataset(dataset_id)
+    dataset = DatasetService.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], "admin")
