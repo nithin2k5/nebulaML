@@ -11,7 +11,7 @@ import cv2
 import yaml
 
 from app.services import segmentation_labels as seglabels
-from app.services.database import AnnotationService, DatasetService, DatasetVersionService
+from app.services.database import DatasetService, DatasetVersionService
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +175,7 @@ class VersioningEngine:
         from app.services.dataset_manifest import PreflightResultService, compute_manifest
         logger = logging.getLogger(__name__)
 
-        current_manifest = compute_manifest(dataset_id)
+        current_manifest = compute_manifest(dataset_id, include_images=True)
         last_result = PreflightResultService.get_latest(dataset_id)
 
         exported_without_current_preflight = False
@@ -205,12 +205,12 @@ class VersioningEngine:
                 logger.warning(f"Forcing export for {dataset_id} despite drift/staleness.")
                 exported_without_current_preflight = True
 
-        dataset = DatasetService.get_dataset(dataset_id)
+        dataset = DatasetService.get_metadata(dataset_id)
         if not dataset:
             return None
 
         # Ensure there are annotated images before generating
-        annotated_images = [img for img in dataset.get('images', []) if img.get('annotated')]
+        annotated_images = dataset['images'] = current_manifest['images']
         if not annotated_images:
             raise ValueError("No annotated images found in the dataset. Please annotate some images before generating a version.")
 
@@ -220,7 +220,7 @@ class VersioningEngine:
             # train masks that are all rectangles, which is worse than
             # detection at the same cost. Refuse it rather than let someone
             # discover that from the metrics.
-            all_annotations = AnnotationService.get_all_dataset_annotations(dataset_id)
+            all_annotations = annotated_images
             polygon_count = seglabels.count_polygon_instances(all_annotations)
             if polygon_count == 0:
                 raise ValueError(
@@ -234,7 +234,7 @@ class VersioningEngine:
             )
 
         if task == "ocr":
-            all_annotations = AnnotationService.get_all_dataset_annotations(dataset_id)
+            all_annotations = annotated_images
             text_count = count_text_boxes(all_annotations)
             if text_count == 0:
                 raise ValueError(
@@ -299,7 +299,7 @@ class VersioningEngine:
         pipeline = self._build_augmentation_pipeline(preprocessing, augmentations, task)
         images = dataset['images']
 
-        images = list(images)
+        snapshot_rows = []
         # We now rely entirely on the DB's explicitly assigned splits
         splits = [img.get('split', 'train') for img in images]
 
@@ -316,9 +316,7 @@ class VersioningEngine:
                 continue
 
             orig_path = img_data['path']
-            annotation = AnnotationService.get_annotation(dataset_id, img_data['id'])
-            if not annotation:
-                continue
+            annotation = img_data
 
             # Skip images whose annotation has no bounding boxes — they produce empty YOLO labels
             if not annotation.get('boxes'):
@@ -500,11 +498,10 @@ class VersioningEngine:
 
                 # Store Processed Image record in immutable DB snapshot
                 unique_img_id = str(uuid.uuid4())
-                DatasetVersionService.add_version_image(
-                    unique_img_id, version_id, img_data['id'],
-                    out_img_name, str(out_img_path),
-                    w, h, split, db_boxes
-                )
+                snapshot_rows.append((
+                    unique_img_id, version_id, img_data["id"], out_img_name,
+                    str(out_img_path), split, w, h, json.dumps(db_boxes),
+                ))
 
                 # Record for post-aug validation
                 aug_data["image_dims"][unique_img_id] = (w, h)
@@ -513,6 +510,9 @@ class VersioningEngine:
             except Exception as e:
                 logger.error(f"Error processing image {img_data['id']}: {e}")
                 continue
+
+        if not snapshot_rows:
+            raise ValueError("No usable images after preprocessing")
 
         # Post-augmentation re-validation (Stage A)
         from app.services.preflight import PreflightPipeline
@@ -561,7 +561,13 @@ class VersioningEngine:
         # failure here fails the build instead of leaving it half-registered.
         from app.db.session import db_cursor
         with db_cursor(commit=True) as cur:
+            for start in range(0, len(snapshot_rows), 100):
+                cur.executemany("""
+                    INSERT INTO dataset_version_images
+                        (id, version_id, original_image_id, filename, path, split, width, height, boxes)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """, snapshot_rows[start:start + 100])
             cur.execute(
-                "UPDATE dataset_versions SET yaml_path = %s, augmentations = %s WHERE id = %s",
-                (str(yaml_path), json.dumps(augmentations), version_id),
+                "UPDATE dataset_versions SET yaml_path = %s, augmentations = %s, total_images = %s WHERE id = %s",
+                (str(yaml_path), json.dumps(augmentations), len(snapshot_rows), version_id),
             )

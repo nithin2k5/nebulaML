@@ -337,7 +337,7 @@ class AutoRetrainConfig(BaseModel):
 
 
 @router.post("/versions/generate")
-async def generate_dataset_version(
+def generate_dataset_version(
     request: GenerateVersionRequest,
     current_user: dict = Depends(get_current_user)
 ):
@@ -346,7 +346,7 @@ async def generate_dataset_version(
     with specific preprocessing and augmentations.
     Requires authentication.
     """
-    dataset = DatasetService.get_dataset(request.dataset_id)
+    dataset = DatasetService.get_metadata(request.dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     from app.core.access import require_role
@@ -354,15 +354,17 @@ async def generate_dataset_version(
 
     engine = VersioningEngine()
     try:
+        from app.services.dataset_manifest import build_lock
         from app.services.versioning import DatasetDriftError
-        version_id = engine.generate_version(
-            dataset_id=request.dataset_id,
-            name=request.name,
-            preprocessing=request.preprocessing,
-            augmentations=request.augmentations,
-            force=request.force,
-            task=request.task
-        )
+        with build_lock(request.dataset_id):
+            version_id = engine.generate_version(
+                dataset_id=request.dataset_id,
+                name=request.name,
+                preprocessing=request.preprocessing,
+                augmentations=request.augmentations,
+                force=request.force,
+                task=request.task
+            )
     except DatasetDriftError as e:
         return JSONResponse(
             status_code=409,
@@ -384,18 +386,18 @@ async def generate_dataset_version(
     }
 
 @router.get("/versions/list/{dataset_id}")
-async def list_dataset_versions(dataset_id: str, current_user: dict = Depends(get_current_user)):
+def list_dataset_versions(dataset_id: str, current_user: dict = Depends(get_current_user)):
     """
     List all generated versions of a dataset
     """
     from app.core.access import require_role
-    dataset = DatasetService.get_dataset(dataset_id)
+    dataset = DatasetService.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], "viewer")
 
     versions = DatasetVersionService.list_dataset_versions(dataset_id)
-    return {"versions": versions}
+    return {"versions": [v for v in versions if v.get("yaml_path")]}
 
 # There was a POST /start here that trained from an uploaded data.yaml. The
 # YAML's `path:` key is resolved on the server, so it could point training at

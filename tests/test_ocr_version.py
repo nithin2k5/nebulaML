@@ -38,15 +38,13 @@ def test_a_dataset_without_text_is_refused(monkeypatch, tmp_path):
 
     from app.services import dataset_manifest
 
-    monkeypatch.setattr(dataset_manifest, "compute_manifest", lambda _d: {"manifest_hash": "h"})
+    monkeypatch.setattr(dataset_manifest, "compute_manifest", lambda _d, **kw: {"manifest_hash": "h", "images": [{"id": "i", "annotated": True, "boxes": [{"class_id": 0}]}]})
     monkeypatch.setattr(
         dataset_manifest.PreflightResultService, "get_latest",
         staticmethod(lambda _d: {"manifest_hash": "h", "computed_at": datetime.datetime.now().isoformat()}),
     )
-    monkeypatch.setattr(versioning.DatasetService, "get_dataset",
+    monkeypatch.setattr(versioning.DatasetService, "get_metadata",
                         staticmethod(lambda _d: {"images": [{"id": "i", "annotated": True}], "classes": ["h"]}))
-    monkeypatch.setattr(versioning.AnnotationService, "get_all_dataset_annotations",
-                        staticmethod(lambda _d: [{"boxes": [{"class_id": 0}]}]))
     with pytest.raises(ValueError, match="No box in this dataset has text"):
         versioning.VersioningEngine().generate_version("d", "v", {}, {}, task="ocr")
 
@@ -66,15 +64,17 @@ def built(monkeypatch, tmp_path):
             {"x": 30, "y": 35, "width": 120, "height": 50, "class_id": 0, "text": f"H{i}23"},
             {"x": 160, "y": 10, "width": 30, "height": 30, "class_id": 1},  # no text
         ]}
-    monkeypatch.setattr(versioning.AnnotationService, "get_annotation",
-                        staticmethod(lambda _d, image_id: annotations[image_id]))
-    monkeypatch.setattr(versioning.DatasetVersionService, "add_version_image",
-                        staticmethod(lambda *a, **k: None))
+    for img in images:
+        img.update(annotations[img["id"]])
     from app.db import session
 
     class Cur:
-        def execute(self, *a):
-            pass
+        def executemany(self, query, rows):
+            assert "dataset_version_images" in query
+            assert len(rows) == 2
+
+        def execute(self, query, params):
+            assert params[2] == 2
 
     monkeypatch.setattr(session, "db_cursor", lambda **k: contextlib.nullcontext(Cur()))
     version_dir = tmp_path / "v"

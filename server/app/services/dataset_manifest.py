@@ -9,7 +9,6 @@ import numpy as np
 from app.db.session import db_cursor
 from app.services.database import DatasetService
 
-
 # Fixed lock count avoids retaining datasets indefinitely in the single API process.
 _build_locks = [threading.RLock() for _ in range(64)]
 
@@ -99,7 +98,7 @@ def compute_manifest(dataset_id: str, *, include_images: bool = False) -> Dict[s
     """
     with db_cursor(dictionary=True) as cursor:
         cursor.execute("""
-            SELECT i.id, i.filename, i.path, i.split, i.annotated, a.boxes
+            SELECT i.id, i.filename, i.path, i.split, i.annotated, a.boxes, a.width, a.height
             FROM dataset_images i LEFT JOIN annotations a
               ON a.dataset_id = i.dataset_id AND a.image_id = i.id
             WHERE i.dataset_id = %s AND i.annotated = TRUE

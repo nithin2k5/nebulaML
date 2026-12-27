@@ -13,14 +13,14 @@ def engine(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     state = {"created": [], "deleted": [], "existing": [], "create_ok": True}
 
-    monkeypatch.setattr(dataset_manifest, "compute_manifest", lambda _d: {"manifest_hash": "h"})
+    monkeypatch.setattr(dataset_manifest, "compute_manifest", lambda _d, **kw: {"manifest_hash": "h", "images": [{"id": "i", "annotated": True, "boxes": [{"class_id": 0}]}]})
     monkeypatch.setattr(
         dataset_manifest.PreflightResultService, "get_latest",
         staticmethod(lambda _d: {"manifest_hash": "h",
                                  "computed_at": datetime.datetime.now().isoformat()}),
     )
     monkeypatch.setattr(
-        versioning.DatasetService, "get_dataset",
+        versioning.DatasetService, "get_metadata",
         staticmethod(lambda _d: {"images": [{"id": "i", "annotated": True}], "classes": ["a"]}),
     )
     svc = versioning.DatasetVersionService

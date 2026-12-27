@@ -652,45 +652,6 @@ class DatasetVersionService:
             return False
 
     @staticmethod
-    def add_version_image(image_id: str, version_id: str, original_image_id: str,
-                          filename: str, path: str, width: int, height: int, split: str = "train", boxes: List[Dict] = None) -> bool:
-        """Add an immutable processed image to a specific version"""
-        if boxes is None:
-            boxes = []
-        connection = get_db_connection()
-        if not connection:
-            return False
-
-        try:
-            cursor = connection.cursor()
-            cursor.execute("""
-                INSERT INTO dataset_version_images (id, version_id, original_image_id, filename, path, split, width, height, boxes)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """, (image_id, version_id, original_image_id, filename, path, split, width, height, json.dumps(boxes)))
-            connection.commit()
-
-            # Update total_images count
-            cursor.execute("""
-                UPDATE dataset_versions
-                SET total_images = (SELECT COUNT(*) FROM dataset_version_images WHERE version_id = %s)
-                WHERE id = %s
-            """, (version_id, version_id))
-            connection.commit()
-
-            cursor.close()
-            return True
-        except Error as e:
-            logger.error(f"Error adding version image: {e}")
-            return False
-        finally:
-            # Return the pooled connection no matter how we leave.
-            if connection is not None:
-                try:
-                    connection.close()
-                except Error:
-                    pass
-
-    @staticmethod
     def get_version(version_id: str) -> Optional[Dict]:
         """Get dataset version by ID including images"""
         connection = get_db_connection()
