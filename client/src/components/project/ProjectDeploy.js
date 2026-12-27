@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Upload, CheckCircle, Loader, Terminal, X, Download } from "lucide-react";
+import { Upload, Copy, CheckCircle, Loader, Terminal, X, Download } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
@@ -314,6 +314,27 @@ export default function ProjectDeploy({ dataset }) {
         }
     };
 
+    async function copyText(value, label) {
+        try {
+            await navigator.clipboard.writeText(value);
+            toast.success(label + " copied");
+        } catch {
+            toast.error("Clipboard unavailable. Select and copy the text manually.");
+        }
+    }
+
+    const example = `import os
+import requests
+
+url = ${JSON.stringify(API_ENDPOINTS.INFERENCE.PREDICT)}
+headers = {"X-API-Key": os.environ["NEBULAML_API_KEY"]}
+data = {"job_id": ${JSON.stringify(selectedJob || "JOB_ID")}, "confidence": ${Number(confidence)}}
+
+with open("image.jpg", "rb") as image:
+    response = requests.post(url, headers=headers, files={"file": image}, data=data, timeout=60)
+response.raise_for_status()
+print(response.json())`;
+
     if (jobs.length === 0) {
         return (
             <div className="h-full flex flex-col items-center justify-center text-center p-8">
@@ -387,9 +408,12 @@ export default function ProjectDeploy({ dataset }) {
                         <CardContent className="space-y-4">
                             {newKeyToken && (
                                 <div className="bg-primary/10 border border-primary/20 p-3 rounded-none mb-4">
-                                    <p className="text-xs font-semibold mb-1 text-primary">Key Generated! Copy it now:</p>
+                                    <p className="text-xs font-semibold mb-1 text-primary">Save this key now</p>
                                     <code className="text-xs break-all bg-background p-1.5 rounded block mb-2">{newKeyToken}</code>
-                                    <p className="text-[10px] text-muted-foreground">This key will not be shown again.</p>
+                                    <Button variant="outline" size="sm" onClick={() => copyText(newKeyToken, "API key")}>
+                                        <Copy /> Copy key
+                                    </Button>
+                                    <p className="mt-2 text-xs text-muted-foreground">This key is shown only once.</p>
                                 </div>
                             )}
                             
@@ -423,18 +447,14 @@ export default function ProjectDeploy({ dataset }) {
                             )}
 
                             <div className="pt-4 border-t border-border mt-4">
-                                <Label className="text-xs mb-2 block">Python Example (Using API Key)</Label>
-                                <pre className="bg-muted p-3 rounded-none text-[10px] overflow-x-auto text-muted-foreground">
-                                    {`import requests
-
-url = "${API_ENDPOINTS.INFERENCE.PREDICT || (API_ENDPOINTS.BASE_URL + "/inference/predict")}"
-headers = {"X-API-Key": "YOUR_API_KEY_HERE"}
-files = {'file': open('image.jpg', 'rb')}
-data = {'job_id': '${selectedJob || "JOB_ID"}', 'confidence': ${confidence}}
-
-response = requests.post(url, headers=headers, files=files, data=data)
-print(response.json())`}
-                                </pre>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h3 className="text-sm font-medium">Python example</h3>
+                                    <Button size="sm" variant="outline" disabled={!selectedJob} onClick={() => copyText(example, "Python example")}>
+                                        <Copy /> Copy code
+                                    </Button>
+                                </div>
+                                <p className="my-2 text-xs text-muted-foreground">Set NEBULAML_API_KEY in your environment and place image.jpg next to the script.</p>
+                                <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs">{example}</pre>
                             </div>
                         </CardContent>
                     </Card>
