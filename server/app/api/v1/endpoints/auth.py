@@ -135,7 +135,7 @@ def _issue_token_pair(user: dict) -> dict:
 
 
 # Dependency to get current user from token or API key
-async def get_current_user(
+def get_current_user(
     request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)
 ):
