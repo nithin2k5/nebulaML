@@ -31,7 +31,7 @@ def _with_note(answer: str, note: str) -> str:
 
 
 @router.post("")
-async def chat_with_assistant(
+def chat_with_assistant(
     messages: List[Dict[str, str]] = Body(..., embed=True),
     dataset_id: Optional[str] = Body(None, embed=True),
     current_user: dict = Depends(get_current_user),
@@ -41,23 +41,6 @@ async def chat_with_assistant(
         raise HTTPException(status_code=400, detail="Messages list cannot be empty")
 
     last_message = (messages[-1].get("content") or "")[:MAX_MESSAGE_CHARS]
-
-    # Project context is only assembled for a project the caller can actually
-    # read. Without this check the assistant would be a way to read any
-    # project's class list and metrics by guessing its id.
-    project_context = ""
-    if dataset_id:
-        dataset = DatasetService.get_dataset(dataset_id)
-        if dataset and effective_role(dataset_id, current_user["id"], dataset["user_id"]):
-            try:
-                project_context = assistant.build_project_context(dataset_id)
-            except Exception as e:  # noqa: BLE001 - answer without it rather than 500
-                logger.warning("Could not build project context for %s: %s", dataset_id, e)
-        else:
-            logger.info(
-                "Assistant context skipped: user %s cannot read dataset %s",
-                current_user["id"], dataset_id,
-            )
 
     if not assistant.is_configured():
         return {
@@ -70,6 +53,23 @@ async def chat_with_assistant(
             ),
             "grounded": False,
         }
+
+    # Project context is only assembled for a project the caller can actually
+    # read. Without this check the assistant would be a way to read any
+    # project's class list and metrics by guessing its id.
+    project_context = ""
+    if dataset_id:
+        dataset = DatasetService.get_metadata(dataset_id)
+        if dataset and effective_role(dataset_id, current_user["id"], dataset["user_id"]):
+            try:
+                project_context = assistant.build_project_context(dataset_id, dataset)
+            except Exception as e:  # noqa: BLE001 - answer without it rather than 500
+                logger.warning("Could not build project context for %s: %s", dataset_id, e)
+        else:
+            logger.info(
+                "Assistant context skipped: user %s cannot read dataset %s",
+                current_user["id"], dataset_id,
+            )
 
     try:
         content = assistant.answer(messages, project_context)

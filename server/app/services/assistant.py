@@ -286,9 +286,10 @@ def _run_lines(run: Optional[Dict]) -> List[str]:
     return lines
 
 
-def build_project_context(dataset_id: str) -> str:
+def build_project_context(dataset_id: str, dataset: Optional[Dict] = None) -> str:
     """Assemble the facts about one project that an answer can be grounded in."""
-    dataset = _safely("dataset", lambda: DatasetService.get_dataset(dataset_id), None)
+    if dataset is None:
+        dataset = _safely("dataset", lambda: DatasetService.get_metadata(dataset_id), None)
     if not dataset:
         return ""
 

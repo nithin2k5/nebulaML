@@ -128,12 +128,12 @@ def _dataset(**overrides):
 
 
 def test_context_is_empty_for_a_missing_dataset(_no_sources, monkeypatch):
-    monkeypatch.setattr(assistant.DatasetService, "get_dataset", lambda d: None)
+    monkeypatch.setattr(assistant.DatasetService, "get_metadata", lambda d: None)
     assert assistant.build_project_context("nope") == ""
 
 
 def test_context_reports_the_unlabelled_remainder(_no_sources, monkeypatch):
-    monkeypatch.setattr(assistant.DatasetService, "get_dataset", lambda d: _dataset())
+    monkeypatch.setattr(assistant.DatasetService, "get_metadata", lambda d: _dataset())
     context = assistant.build_project_context("ds-1")
     assert "Hard Hats" in context
     assert "Classes (2): helmet, head" in context
@@ -141,7 +141,7 @@ def test_context_reports_the_unlabelled_remainder(_no_sources, monkeypatch):
 
 
 def test_a_young_project_says_it_has_no_versions_or_runs(_no_sources, monkeypatch):
-    monkeypatch.setattr(assistant.DatasetService, "get_dataset", lambda d: _dataset())
+    monkeypatch.setattr(assistant.DatasetService, "get_metadata", lambda d: _dataset())
     context = assistant.build_project_context("ds-1")
     # Stating the absence is what lets the model answer "you can't train yet"
     # instead of assuming a version exists.
@@ -150,7 +150,7 @@ def test_a_young_project_says_it_has_no_versions_or_runs(_no_sources, monkeypatc
 
 
 def test_context_includes_the_latest_versions_task(_no_sources, monkeypatch):
-    monkeypatch.setattr(assistant.DatasetService, "get_dataset", lambda d: _dataset())
+    monkeypatch.setattr(assistant.DatasetService, "get_metadata", lambda d: _dataset())
     monkeypatch.setattr(
         assistant.DatasetVersionService,
         "list_dataset_versions",
@@ -166,7 +166,7 @@ def test_context_includes_the_latest_versions_task(_no_sources, monkeypatch):
 def test_context_surfaces_a_completed_runs_metrics_and_weak_classes(
     _no_sources, monkeypatch
 ):
-    monkeypatch.setattr(assistant.DatasetService, "get_dataset", lambda d: _dataset())
+    monkeypatch.setattr(assistant.DatasetService, "get_metadata", lambda d: _dataset())
     monkeypatch.setattr(
         assistant,
         "_latest_run",
@@ -191,7 +191,7 @@ def test_context_surfaces_a_completed_runs_metrics_and_weak_classes(
 
 
 def test_context_surfaces_a_failed_runs_error(_no_sources, monkeypatch):
-    monkeypatch.setattr(assistant.DatasetService, "get_dataset", lambda d: _dataset())
+    monkeypatch.setattr(assistant.DatasetService, "get_metadata", lambda d: _dataset())
     monkeypatch.setattr(
         assistant,
         "_latest_run",
@@ -208,7 +208,7 @@ def test_context_surfaces_a_failed_runs_error(_no_sources, monkeypatch):
 
 
 def test_context_includes_health_findings(_no_sources, monkeypatch):
-    monkeypatch.setattr(assistant.DatasetService, "get_dataset", lambda d: _dataset())
+    monkeypatch.setattr(assistant.DatasetService, "get_metadata", lambda d: _dataset())
     monkeypatch.setattr(
         assistant.QualitySnapshotService,
         "get_latest_snapshot",
@@ -228,7 +228,7 @@ def test_context_includes_health_findings(_no_sources, monkeypatch):
 
 
 def test_one_failing_source_does_not_lose_the_whole_context(_no_sources, monkeypatch):
-    monkeypatch.setattr(assistant.DatasetService, "get_dataset", lambda d: _dataset())
+    monkeypatch.setattr(assistant.DatasetService, "get_metadata", lambda d: _dataset())
 
     def boom(dataset_id):
         raise RuntimeError("Database connection unavailable")
@@ -398,3 +398,12 @@ def test_an_api_error_becomes_a_fallback_signal(monkeypatch):
     # The endpoint turns this into a canned answer; it must not escape as a 500.
     with pytest.raises(AssistantUnavailable, match="Could not reach"):
         assistant.answer([{"role": "user", "content": "hi"}])
+
+
+def test_offline_answers_skip_project_queries(monkeypatch):
+    from app.api.v1.endpoints import chat
+
+    monkeypatch.setattr(assistant, "is_configured", lambda: False)
+    monkeypatch.setattr(assistant.DatasetService, "get_metadata", lambda ds: pytest.fail("queried DB"))
+    reply = chat.chat_with_assistant([{"content": "Help"}], "d", {"id": 1})
+    assert not reply["grounded"]
