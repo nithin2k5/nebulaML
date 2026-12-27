@@ -6,6 +6,7 @@ import re
 import shutil
 import tempfile
 import uuid
+import zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Dict, List, Literal, Optional
@@ -25,7 +26,8 @@ from fastapi import (
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
+from starlette.background import BackgroundTask
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.access import require_role
@@ -1205,60 +1207,119 @@ async def import_dataset(
     return result
 
 
-@router.delete("/datasets/{dataset_id}/images/{image_id}")
-async def delete_image(
-    dataset_id: str,
-    image_id: str,
-    current_user: dict = Depends(get_current_user)
-):
-    """
-    Delete an image from a dataset
-    """
-    db_dataset = DatasetService.get_dataset(dataset_id)
-    if not db_dataset:
+class GalleryFilter(BaseModel):
+    status: Literal["all", "annotated", "unannotated"] = "all"
+    split: Literal["all", "train", "val", "test"] = "all"
+    hits: Optional[List[str]] = Field(None, max_length=500)
+    page: int = Field(0, ge=0)
+    ids_only: bool = False
+
+    def where(self, dataset_id):
+        clauses, args = ["dataset_id = %s"], [dataset_id]
+        if self.status != "all":
+            clauses.append("annotated = %s")
+            args.append(self.status == "annotated")
+        if self.split != "all":
+            clauses.append("split = %s")
+            args.append(self.split)
+        if self.hits is not None:
+            placeholders = ",".join(["%s"] * len(self.hits))
+            clauses.append(f"id IN ({placeholders})" if self.hits else "FALSE")
+            args.extend(self.hits)
+        return " AND ".join(clauses), args
+
+
+def _gallery_access(dataset_id, current_user, role="viewer"):
+    dataset = DatasetService.get_metadata(dataset_id)
+    if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
+    require_role(dataset_id, current_user["id"], dataset["user_id"], role)
 
-    require_role(dataset_id, current_user["id"], db_dataset["user_id"], "annotator")
 
-    # Find image
-    images = db_dataset.get("images", [])
-    img_to_delete = next((img for img in images if img["id"] == image_id), None)
+@router.post("/datasets/{dataset_id}/gallery")
+def gallery(dataset_id: str, filters: GalleryFilter, current_user: dict = Depends(get_current_user)):
+    _gallery_access(dataset_id, current_user)
+    where, args = filters.where(dataset_id)
+    with db_cursor(dictionary=True) as cursor:
+        if filters.ids_only:
+            cursor.execute(f"SELECT id FROM dataset_images WHERE {where}", tuple(args))
+            return {"ids": [row["id"] for row in cursor.fetchall()]}
+        cursor.execute(f"SELECT COUNT(*) AS total FROM dataset_images WHERE {where}", tuple(args))
+        total = cursor.fetchone()["total"]
+        order = "uploaded_at, id"
+        if filters.hits:
+            placeholders = ",".join(["%s"] * len(filters.hits))
+            order = f"FIELD(id, {placeholders})"
+            args.extend(filters.hits)
+        page = min(filters.page, max(0, (total - 1) // 60))
+        cursor.execute(
+            f"SELECT id, filename, original_name FROM dataset_images WHERE {where} "
+            f"ORDER BY {order} LIMIT 60 OFFSET %s", (*args, page * 60),
+        )
+        return {"images": cursor.fetchall(), "total": total, "page": page}
 
-    if not img_to_delete:
-        raise HTTPException(status_code=404, detail="Image not found")
 
-    # Delete from database
-    success = DatasetService.delete_image(dataset_id, image_id)
-    if not success:
-        raise HTTPException(status_code=500, detail="Failed to delete image from database")
+@router.post("/datasets/{dataset_id}/gallery/archive")
+def gallery_archive(dataset_id: str, filters: GalleryFilter, current_user: dict = Depends(get_current_user)):
+    _gallery_access(dataset_id, current_user)
+    where, args = filters.where(dataset_id)
+    with db_cursor() as cursor:
+        cursor.execute(f"SELECT filename FROM dataset_images WHERE {where}", tuple(args))
+        filenames = [row[0] for row in cursor.fetchall()]
+    if not filenames:
+        raise HTTPException(status_code=404, detail="No matching images")
+    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
+        path = Path(tmp.name)
+    try:
+        with zipfile.ZipFile(path, "w") as archive:
+            for filename in filenames:
+                name = Path(filename).name
+                archive.write(Path("datasets") / dataset_id / "images" / name, f"images/{name}")
+        return FileResponse(path, filename="images.zip", background=BackgroundTask(path.unlink, missing_ok=True))
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
 
-    # Delete file from disk
-    image_path = Path(img_to_delete.get("path", f"datasets/{dataset_id}/images/{img_to_delete.get('filename', '')}"))
-    if image_path.exists():
-        try:
-            image_path.unlink()
-        except Exception as e:
-            logger.warning(f"Failed to delete image file {image_path}: {e}")
 
-    # Delete associated label file if exists
-    if img_to_delete.get('filename'):
-        label_path = Path(f"datasets/{dataset_id}/labels/{Path(img_to_delete.get('filename')).stem}.txt")
-        if label_path.exists():
+@router.post("/datasets/{dataset_id}/gallery/delete")
+def delete_images(dataset_id: str, image_ids: List[str] = Body(..., min_length=1, max_length=500),
+                  current_user: dict = Depends(get_current_user)):
+    _gallery_access(dataset_id, current_user, "annotator")
+    ids = sorted(set(image_ids))
+    placeholders = ",".join(["%s"] * len(ids))
+    where = f"dataset_id = %s AND id IN ({placeholders})"
+    with db_cursor(dictionary=True, commit=True) as cursor:
+        cursor.execute(f"SELECT id, filename, annotated FROM dataset_images WHERE {where} FOR UPDATE",
+                       (dataset_id, *ids))
+        rows = cursor.fetchall()
+        if rows:
+            # Annotation and embedding foreign keys cascade on image deletion.
+            cursor.execute(f"DELETE FROM dataset_images WHERE {where}", (dataset_id, *ids))
+            cursor.execute("""
+                UPDATE datasets SET total_images = GREATEST(0, total_images - %s),
+                    annotated_images = GREATEST(0, annotated_images - %s) WHERE id = %s
+            """, (len(rows), sum(bool(row["annotated"]) for row in rows), dataset_id))
+    root = Path("datasets") / dataset_id
+    for row in rows:
+        name = Path(row["filename"]).name
+        paths = [root / "images" / name, root / "labels" / (Path(name).stem + ".txt")]
+        paths.extend(_thumbnail_path(dataset_id, name, width) for width in THUMBNAIL_WIDTHS)
+        for path in paths:
             try:
-                label_path.unlink()
-            except Exception as e:
-                logger.warning(f"Failed to delete label file {label_path}: {e}")
+                path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Failed to remove file %s", path)
+        annotations_db.pop(f"{dataset_id}_{row['id']}", None)
+    datasets_db.pop(dataset_id, None)
+    return {"deleted": [row["id"] for row in rows]}
 
-    # Remove from memory dict
-    if dataset_id in datasets_db:
-        datasets_db[dataset_id]["images"] = [img for img in datasets_db[dataset_id].get("images", []) if img["id"] != image_id]
-        datasets_db[dataset_id]["updated_at"] = datetime.now().isoformat()
 
-    annotation_id = f"{dataset_id}_{image_id}"
-    if annotation_id in annotations_db:
-        del annotations_db[annotation_id]
-
+@router.delete("/datasets/{dataset_id}/images/{image_id}")
+def delete_image(dataset_id: str, image_id: str, current_user: dict = Depends(get_current_user)):
+    if not delete_images(dataset_id, [image_id], current_user)["deleted"]:
+        raise HTTPException(status_code=404, detail="Image not found")
     return {"success": True, "message": "Image deleted"}
+
 
 @router.delete("/datasets/{dataset_id}")
 async def delete_dataset(

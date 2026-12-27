@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { API_ENDPOINTS, API_BASE_URL } from "@/lib/config";
+import { API_ENDPOINTS } from "@/lib/config";
 import { usePolling } from "@/lib/usePolling";
 import {
     Trash2,
@@ -14,7 +14,6 @@ import {
     X,
     Copy,
 } from "lucide-react";
-import JSZip from "jszip";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -38,7 +37,55 @@ export default function ProjectImages({ dataset, onRefresh }) {
     const [coverage, setCoverage] = useState(null);
     const [indexJobId, setIndexJobId] = useState(null);
 
-    const images = dataset?.images || [];
+    const [page, setPage] = useState(0);
+    const [gallery, setGallery] = useState({ images: [], total: 0, page: 0 });
+    const [revision, setRevision] = useState(0);
+    const [loading, setLoading] = useState(true);
+    const filters = useMemo(() => ({
+        status: filterStatus, split: filterSplit, hits: searchHits?.map(hit => hit.image_id),
+    }), [filterStatus, filterSplit, searchHits]);
+
+    const galleryRequest = useCallback(async (suffix, body, signal) => {
+        const res = await fetch(API_ENDPOINTS.DATASETS.GALLERY(dataset.id) + suffix, {
+            method: "POST", signal,
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error("Gallery request failed");
+        return res;
+    }, [dataset.id, token]);
+
+    useEffect(() => {
+        setPage(0);
+        setSelectedImages(new Set());
+    }, [filters, dataset.id]);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        setLoading(true);
+        galleryRequest("", { ...filters, page }, controller.signal)
+            .then(res => res.json())
+            .then(data => {
+                if (!controller.signal.aborted) {
+                    setGallery(data);
+                    setPage(data.page);
+                }
+            })
+            .catch(err => {
+                if (err.name !== "AbortError") {
+                    setGallery({ images: [], total: 0, page: 0 });
+                    toast.error(err.message);
+                }
+            })
+            .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+        return () => controller.abort();
+    }, [galleryRequest, filters, page, revision]);
+
+    const refresh = () => {
+        setRevision(n => n + 1);
+        refreshCoverage();
+        onRefresh?.();
+    };
 
     const refreshCoverage = useCallback(async () => {
         if (!dataset?.id || !token) return;
@@ -177,31 +224,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
         return new Map(searchHits.map((hit) => [hit.image_id, hit.score]));
     }, [searchHits]);
 
-    const filteredImages = images.filter((img) => {
-        const matchesStatus = 
-            filterStatus === "all" || 
-            (filterStatus === "annotated" && img.annotated) || 
-            (filterStatus === "unannotated" && !img.annotated);
-            
-        const matchesSplit = 
-            filterSplit === "all" || 
-            (img.split === filterSplit) || 
-            (filterSplit === "val" && img.split === "valid"); // In case 'valid' is used instead of 'val'
-            
-        // A search narrows the grid to its hits; the status and split filters
-        // still apply on top, so "unannotated images of a red truck" works.
-        const matchesSearch = !hitScores || hitScores.has(img.id);
-
-        return matchesStatus && matchesSplit && matchesSearch;
-    });
-
-    // Relevance order only matters while a search is active; otherwise keep
-    // the upload order the rest of the tab assumes.
-    const orderedImages = hitScores
-        ? [...filteredImages].sort(
-              (a, b) => (hitScores.get(b.id) ?? 0) - (hitScores.get(a.id) ?? 0)
-          )
-        : filteredImages;
+    const orderedImages = gallery.images;
 
     const toggleSelection = (imageId) => {
         const newSelection = new Set(selectedImages);
@@ -213,12 +236,12 @@ export default function ProjectImages({ dataset, onRefresh }) {
         setSelectedImages(newSelection);
     };
 
-    const toggleSelectAll = () => {
-        if (selectedImages.size === orderedImages.length) {
-            setSelectedImages(new Set());
-        } else {
-            setSelectedImages(new Set(orderedImages.map(img => img.id)));
-        }
+    const toggleSelectAll = async () => {
+        if (selectedImages.size === gallery.total) return setSelectedImages(new Set());
+        try {
+            const res = await galleryRequest("", { ...filters, ids_only: true });
+            setSelectedImages(new Set((await res.json()).ids));
+        } catch (err) { toast.error(err.message); }
     };
 
     const handleDelete = async (imageId) => {
@@ -242,7 +265,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
                     newSet.delete(imageId);
                     return newSet;
                 });
-                if (onRefresh) onRefresh();
+                refresh();
             } else {
                 const data = await res.json();
                 toast.error(data.detail || "Failed to delete image");
@@ -263,102 +286,49 @@ export default function ProjectImages({ dataset, onRefresh }) {
         }))) return;
 
         setIsDeletingBulk(true);
-        let successCount = 0;
-        let failCount = 0;
-
-        for (const imageId of selectedImages) {
-            try {
-                const res = await fetch(API_ENDPOINTS.DATASETS.DELETE_IMAGE(dataset.id, imageId), {
-                    method: 'DELETE',
-                    headers: { "Authorization": `Bearer ${token}` }
-                });
-                if (res.ok) {
-                    successCount++;
-                } else {
-                    failCount++;
-                }
-            } catch (err) {
-                failCount++;
+        const ids = [...selectedImages];
+        let removed = 0;
+        try {
+            for (let i = 0; i < ids.length; i += 500) {
+                const response = await galleryRequest("/delete", ids.slice(i, i + 500));
+                removed += (await response.json()).deleted.length;
             }
+            toast.success(`Deleted ${removed} of ${ids.length} selected images`);
+        } catch {
+            toast.error(`Deletion stopped after ${removed} images`);
+        } finally {
+            setSelectedImages(new Set());
+            setIsDeletingBulk(false);
+            refresh();
         }
-
-        if (successCount > 0) {
-            toast.success(`Successfully deleted ${successCount} images`);
-        }
-        if (failCount > 0) {
-            toast.error(`Failed to delete ${failCount} images`);
-        }
-
-        setSelectedImages(new Set());
-        setIsDeletingBulk(false);
-        if (onRefresh) onRefresh();
     };
 
     const handleExportFiltered = async () => {
-        if (orderedImages.length === 0) {
-            toast.error("No images to export with current filters.");
-            return;
-        }
-
         setIsExporting(true);
         try {
-            const zip = new JSZip();
-            const imgFolder = zip.folder("images");
-            
-            // Limit to max 500 images to prevent browser crash, or just export all filtered
-            const imagesToExport = orderedImages;
-            
-            let loaded = 0;
-            toast.info(`Exporting ${imagesToExport.length} images... Please wait.`);
-            
-            for (const img of imagesToExport) {
-                try {
-                    const res = await fetch(`${API_BASE_URL}/api/annotations/image/${dataset.id}/${img.filename}?token=${token}`);
-                    if (res.ok) {
-                        const blob = await res.blob();
-                        imgFolder.file(img.filename, blob);
-                        loaded++;
-                    }
-                } catch (e) {
-                    console.error("Failed to fetch image", img.filename);
-                }
-            }
-            
-            const content = await zip.generateAsync({ type: "blob" });
-            const url = URL.createObjectURL(content);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = `export_${dataset.name || "dataset"}_images.zip`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-            
-            if (loaded > 0) {
-                toast.success(`Successfully exported ${loaded} images!`);
+            const name = `export_${dataset.name}_images.zip`;
+            const handle = window.showSaveFilePicker
+                ? await window.showSaveFilePicker({ suggestedName: name }) : null;
+            const response = await galleryRequest("/archive", filters);
+            if (handle) {
+                await response.body.pipeTo(await handle.createWritable());
             } else {
-                toast.error("Failed to export any images.");
+                const url = URL.createObjectURL(await response.blob());
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = name;
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
             }
-        } catch (error) {
-            console.error("Export error:", error);
-            toast.error("Failed to export images.");
+        } catch (err) {
+            if (err.name !== "AbortError") toast.error("Failed to export images");
         } finally {
             setIsExporting(false);
         }
     };
 
-    if (images.length === 0) {
-        return (
-            <div className="flex flex-col items-center justify-center p-12 text-center border rounded-none bg-card text-card-foreground">
-                <ImageIcon className="w-12 h-12 text-muted-foreground mb-4" />
-                <h3 className="text-lg font-semibold">No Images Found</h3>
-                <p className="text-muted-foreground mt-2">Upload images to get started.</p>
-            </div>
-        );
-    }
-
     const indexedCount = coverage?.indexed_images ?? 0;
-    const isFullyIndexed = coverage ? indexedCount >= images.length : false;
+    const isFullyIndexed = coverage ? indexedCount >= coverage.total_images : false;
     const searchReady = indexedCount > 0;
 
     return (
@@ -391,9 +361,9 @@ export default function ProjectImages({ dataset, onRefresh }) {
                     </select>
 
                     <div className="text-sm font-medium mr-2">
-                        Total: {orderedImages.length}
+                        Total: {gallery.total}
                     </div>
-                    {orderedImages.length > 0 && (
+                    {gallery.total > 0 && (
                         <>
                             <Button variant="outline" size="sm" onClick={handleExportFiltered} disabled={isExporting}>
                                 <Download className="w-4 h-4 mr-2" />
@@ -401,7 +371,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
                             </Button>
                             <Button variant="outline" size="sm" onClick={toggleSelectAll}>
                                 <CheckSquare className="w-4 h-4 mr-2" />
-                                {selectedImages.size === orderedImages.length ? "Deselect All" : "Select All"}
+                                {selectedImages.size === gallery.total ? "Deselect All" : "Select All"}
                             </Button>
                         </>
                     )}
@@ -458,7 +428,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
                     ) : (
                         <>
                             <span>
-                                Indexed {indexedCount} of {images.length} image(s)
+                                Indexed {indexedCount} of {coverage?.total_images ?? dataset.total_images} image(s)
                             </span>
                             {!isFullyIndexed && (
                                 <Button
@@ -475,14 +445,20 @@ export default function ProjectImages({ dataset, onRefresh }) {
                     )}
                     {searchHits && (
                         <span className="text-foreground">
-                            Showing {orderedImages.length} result(s) for {searchLabel}, best match first
+                            Showing {gallery.total} result(s) for {searchLabel}, best match first
                         </span>
                     )}
                 </div>
             </div>
 
+            <div className="mt-4 flex items-center justify-between">
+                <Button variant="outline" disabled={loading || page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+                <span aria-live="polite">{loading ? "Loading images…" : gallery.total
+                    ? `Page ${page + 1} of ${Math.ceil(gallery.total / 60)}` : "No matching images"}</span>
+                <Button variant="outline" disabled={loading || (page + 1) * 60 >= gallery.total} onClick={() => setPage(page + 1)}>Next</Button>
+            </div>
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4 mt-6">
-                {orderedImages.map((img) => {
+                {!loading && orderedImages.map((img) => {
                     const isSelected = selectedImages.has(img.id);
                     return (
                         <div 

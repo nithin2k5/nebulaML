@@ -297,48 +297,6 @@ class DatasetService:
                     """, annotations)
 
     @staticmethod
-    def delete_image(dataset_id: str, image_id: str) -> bool:
-        """Delete image from dataset database"""
-        connection = get_db_connection()
-        if not connection:
-            return False
-
-        try:
-            cursor = connection.cursor(dictionary=True)
-
-            # Delete from dataset_images
-            cursor.execute("DELETE FROM dataset_images WHERE id = %s AND dataset_id = %s", (image_id, dataset_id))
-
-            # Delete from annotations
-            annotation_id = f"{dataset_id}_{image_id}"
-            cursor.execute("DELETE FROM annotations WHERE id = %s", (annotation_id,))
-
-            connection.commit()
-
-            # Update counts
-            cursor.execute("""
-                UPDATE datasets
-                SET total_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s),
-                    annotated_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s AND annotated = TRUE),
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = %s
-            """, (dataset_id, dataset_id, dataset_id))
-            connection.commit()
-
-            cursor.close()
-            return True
-        except Error as e:
-            logger.error(f"Error deleting image: {e}")
-            return False
-        finally:
-            # Return the pooled connection no matter how we leave.
-            if connection is not None:
-                try:
-                    connection.close()
-                except Error:
-                    pass
-
-    @staticmethod
     def get_dataset_images(dataset_id: str) -> List[Dict]:
         """Get all images for one dataset."""
         return DatasetService.get_images_for_datasets([dataset_id]).get(dataset_id, [])
