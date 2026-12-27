@@ -1,8 +1,9 @@
 "use client";
 
+import WorkspaceImage from "@/components/WorkspaceImage";
 import { useAuth } from "@/context/AuthContext";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Progress } from "@/components/ui/progress";
@@ -35,17 +36,7 @@ export default function DatasetsTab({ initialCreate = false }) {
   const router = useRouter();
   const { token } = useAuth();
 
-  useEffect(() => {
-    if (token) fetchDatasets();
-  }, [token]);
-
-  useEffect(() => {
-    return () => {
-      exportIntervalsRef.current.forEach(clearInterval);
-    };
-  }, []);
-
-  const fetchDatasets = async () => {
+  const fetchDatasets = useCallback(async () => {
     setLoading(true);
     setFailed(false);
     try {
@@ -60,7 +51,17 @@ export default function DatasetsTab({ initialCreate = false }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
+
+  useEffect(() => {
+    if (token) fetchDatasets();
+  }, [token, fetchDatasets]);
+
+  useEffect(() => {
+    return () => {
+      exportIntervalsRef.current.forEach(clearInterval);
+    };
+  }, []);
 
   const handleCreateDataset = async () => {
     if (!newDataset.name.trim()) {
@@ -297,7 +298,7 @@ function ProjectCard({ dataset, compact, token, onExport, onDelete }) {
         <div className={cn("grid grid-rows-1 overflow-hidden place-items-center bg-gradient-to-tr from-violet-950 to-zinc-800",
           compact ? "ml-3 h-16 w-16 shrink-0 overflow-hidden rounded-lg" : "h-36")}>
           {preview && !broken ? (
-            <img loading="lazy" alt="" className="h-full w-full object-cover min-h-0"
+            <WorkspaceImage loading="lazy" alt="" className="h-full w-full object-cover min-h-0"
               src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(id, preview, token, 320)} onError={() => setBroken(true)} />
           ) : <Folder className="text-violet-300" />}
         </div>
