@@ -2,8 +2,8 @@
 
 import { useState, useCallback } from "react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
 import { Upload, Film, Image as ImageIcon } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
@@ -17,7 +17,8 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
     const [isDragging, setIsDragging] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [frameInterval, setFrameInterval] = useState(30);
-    const [videoDetected, setVideoDetected] = useState(false);
+    const [percent, setPercent] = useState(null);
+    const [failures, setFailures] = useState([]);
     const [uploadProgress, setUploadProgress] = useState("");
     const [importFormat, setImportFormat] = useState("yolo");
 
@@ -39,26 +40,31 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
         setIsDragging(false);
     }, []);
 
-    const handleDrop = useCallback(async (e, isImport = false) => {
+    const handleDrop = async (e, isImport = false) => {
         e.preventDefault();
         setIsDragging(false);
+        if (uploading) return;
         const files = Array.from(e.dataTransfer.files);
         if (files.length > 0) {
             if (isImport) await handleImportZip(files[0]);
             else await handleFiles(files);
         }
-    }, [frameInterval, importFormat]);
+    };
 
     const handleFiles = async (files) => {
+        if (uploading) return;
+        setFailures([]);
         const videos = files.filter(isVideoFile);
         const images = files.filter(f => !isVideoFile(f));
 
         // Upload images normally
         if (images.length > 0) {
-            const validImages = images.filter(f => imageTypes.includes(f.type));
+            const validImages = images.filter(f => imageTypes.includes(f.type) && f.size <= 50 * 1024 * 1024);
+            const rejected = images.filter(f => !imageTypes.includes(f.type) || f.size > 50 * 1024 * 1024);
+            setFailures(rejected.map(file => file.name + (file.size > 50 * 1024 * 1024 ? " exceeds 50 MB" : " has an unsupported format")));
             if (validImages.length > 0) await uploadImages(validImages);
             if (validImages.length < images.length) {
-                toast.warning(`${images.length - validImages.length} files had invalid image formats`);
+                toast.warning(`${images.length - validImages.length} files skipped`);
             }
         }
 
@@ -70,44 +76,44 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
 
     const uploadImages = async (files) => {
         setUploading(true);
-        setUploadProgress(`Uploading ${files.length} images...`);
-        const formData = new FormData();
-        files.forEach(file => formData.append("files", file));
-
+        let uploaded = 0;
+        let offset = 0;
+        setPercent(0);
         try {
-            const response = await fetch(API_ENDPOINTS.DATASETS.UPLOAD(dataset.id), {
-                method: "POST",
-                headers: { "Authorization": `Bearer ${token}` },
-                body: formData,
-            });
-
-            if (!response.ok) {
-                const errText = await response.text();
-                throw new Error(errText || `Server error ${response.status}`);
-            }
-
-            const data = await response.json();
-
-            if (data.success) {
-                toast.success(`Uploaded ${data.uploaded} images successfully`, {
-                    action: onNavigate ? {
-                        label: "Check Health",
-                        onClick: () => onNavigate("health"),
-                    } : undefined,
-                    duration: 6000,
-                });
-                if (data.errors?.length > 0) {
-                    toast.warning(`${data.error_count} files failed to upload`);
+            while (offset < files.length) {
+                const formData = new FormData();
+                let bytes = 0;
+                let end = offset;
+                while (end < files.length && end - offset < 50 && bytes + files[end].size <= 50 * 1024 * 1024) {
+                    bytes += files[end].size;
+                    formData.append("files", files[end++]);
                 }
-                if (onUploadComplete) onUploadComplete();
-            } else {
-                toast.error(data.detail || "Upload failed");
+                setUploadProgress("Uploading images " + (offset + 1) + "–" + end + " of " + files.length);
+                const response = await fetch(API_ENDPOINTS.DATASETS.UPLOAD(dataset.id), {
+                    method: "POST",
+                    headers: { Authorization: "Bearer " + token },
+                    body: formData,
+                });
+                const data = await response.json();
+                if (!response.ok || (!data.success && !data.errors?.length)) throw new Error(data.detail || "Upload failed");
+                uploaded += data.uploaded;
+                if (data.errors?.length) setFailures(prev => [...prev, ...data.errors]);
+                offset = end;
+                setPercent(Math.round(100 * end / files.length));
             }
         } catch (error) {
-            toast.error("Upload error: " + error.message);
+            setFailures(prev => [...prev, "Stopped at " + files[offset].name + ". " + error.message]);
+            toast.error("Upload interrupted. Check the file list before retrying.");
         } finally {
+            if (uploaded) {
+                toast.success("Uploaded " + uploaded + " images", {
+                    action: onNavigate ? { label: "View images", onClick: () => onNavigate("images") } : undefined,
+                });
+                onUploadComplete?.();
+            }
             setUploading(false);
             setUploadProgress("");
+            setPercent(null);
         }
     };
 
@@ -201,15 +207,23 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
         <div className="h-full flex flex-col gap-6">
             <div className="flex justify-between items-center">
                 <div>
-                    <h2 className="text-xl font-semibold">Upload Data</h2>
+                    <h2 className="text-xl font-semibold">Upload data</h2>
                     <p className="text-muted-foreground text-sm">Add images or videos to your dataset for annotation.</p>
                 </div>
             </div>
 
+            {uploading && <div role="status" className="space-y-2 text-sm">
+                {uploadProgress}
+                {percent !== null && <Progress aria-label="Files processed" value={percent} />}
+            </div>}
+            {failures.length > 0 && <details open className="rounded-xl border border-amber-500/40 p-3 text-sm">
+                <summary className="cursor-pointer text-amber-300">Upload issues ({failures.length})</summary>
+                <ul className="max-h-32 overflow-auto break-all">{failures.map((message, index) => <li key={index}>{message}</li>)}</ul>
+            </details>}
             <Tabs defaultValue="upload" className="w-full h-full flex flex-col">
                 <TabsList className="mb-4 w-full grid grid-cols-2 max-w-[400px]">
-                    <TabsTrigger value="upload">Raw Upload</TabsTrigger>
-                    <TabsTrigger value="import">Import Dataset (ZIP)</TabsTrigger>
+                    <TabsTrigger value="upload">Images & video</TabsTrigger>
+                    <TabsTrigger value="import">Import ZIP</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="upload" className="flex-1 flex flex-col gap-4 m-0 h-full">
@@ -241,12 +255,12 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                         onDragOver={handleDragOver}
                         onDragLeave={handleDragLeave}
                         onDrop={(e) => handleDrop(e, false)}
-                        className={`flex-1 min-h-[300px] border-2 border-dashed rounded-none flex flex-col items-center justify-center p-12 transition-all ${isDragging
+                        className={`flex-1 min-h-[300px] border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-5 sm:p-12 transition-all ${isDragging
                             ? "border-primary bg-primary/5 scale-[0.99]"
                             : "border-border hover:border-primary/50 hover:bg-muted/30"
                             }`}
                     >
-                        <div className="w-20 h-20 bg-muted rounded-none flex items-center justify-center mb-6">
+                        <div className="w-20 h-20 bg-muted rounded-xl flex items-center justify-center mb-6">
                             <Upload className={`text-3xl ${isDragging ? "text-primary" : "text-muted-foreground"}`} />
                         </div>
                         <h3 className="text-lg font-medium mb-2">
@@ -256,7 +270,7 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                             Support for images (JPG, PNG) and videos (MP4, MOV). Videos will be automatically converted to frames.
                         </p>
                         <div className="flex gap-4">
-                            <Button variant="outline" className="relative cursor-pointer" disabled={uploading}>
+                            <label className="relative cursor-pointer flex items-center rounded-lg border px-3 py-2 text-sm focus-within:ring-2 focus-within:ring-violet-400">
                                 <ImageIcon className="w-4 h-4 mr-2" />
                                 Browse Images & Videos
                                 <input
@@ -264,10 +278,10 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                                     multiple
                                     accept={[...imageTypes, ...videoExtensions].join(",")}
                                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                    onChange={(e) => handleFiles(Array.from(e.target.files))}
+                                    onChange={(e) => { handleFiles(Array.from(e.target.files)); e.target.value = ""; }}
                                     disabled={uploading}
                                 />
-                            </Button>
+                            </label>
                         </div>
                     </div>
                 </TabsContent>
@@ -300,12 +314,12 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                         onDragOver={handleDragOver}
                         onDragLeave={handleDragLeave}
                         onDrop={(e) => handleDrop(e, true)}
-                        className={`flex-1 min-h-[300px] border-2 border-dashed rounded-none flex flex-col items-center justify-center p-12 transition-all ${isDragging
+                        className={`flex-1 min-h-[300px] border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-5 sm:p-12 transition-all ${isDragging
                             ? "border-primary bg-primary/5 scale-[0.99]"
                             : "border-border hover:border-primary/50 hover:bg-muted/30"
                             }`}
                     >
-                        <div className="w-20 h-20 bg-muted rounded-none flex items-center justify-center mb-6">
+                        <div className="w-20 h-20 bg-muted rounded-xl flex items-center justify-center mb-6">
                             <Upload className={`text-3xl ${isDragging ? "text-primary" : "text-muted-foreground"}`} />
                         </div>
                         <h3 className="text-lg font-medium mb-2">
@@ -315,7 +329,7 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                             Upload a .zip file containing your {importFormat.toUpperCase()} dataset structure.
                         </p>
                         <div className="flex gap-4">
-                            <Button variant="outline" className="relative cursor-pointer" disabled={uploading}>
+                            <label className="relative cursor-pointer flex items-center rounded-lg border px-3 py-2 text-sm focus-within:ring-2 focus-within:ring-violet-400">
                                 Browse ZIP
                                 <input
                                     type="file"
@@ -323,10 +337,11 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                                     onChange={(e) => {
                                         if (e.target.files.length > 0) handleImportZip(e.target.files[0]);
+                                        e.target.value = "";
                                     }}
                                     disabled={uploading}
                                 />
-                            </Button>
+                            </label>
                         </div>
                     </div>
                 </TabsContent>
