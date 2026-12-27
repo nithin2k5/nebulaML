@@ -268,7 +268,17 @@ class OCRTrainer(BaseTrainer):
 
                 optimizer.zero_grad()
                 with torch.autocast(device_type=device.type, enabled=use_amp):
-                    loss = model(pixel_values=pixel_values, labels=labels).loss
+                    # The decoder input already starts one token behind the
+                    # targets. Some Transformers releases default to causal LM
+                    # loss here, shifting the targets a second time and teaching
+                    # the model to predict the second character first.
+                    decoder_ids = model.prepare_decoder_input_ids_from_labels(labels=labels)
+                    logits = model(
+                        pixel_values=pixel_values, decoder_input_ids=decoder_ids, use_cache=False,
+                    ).logits
+                    loss = torch.nn.functional.cross_entropy(
+                        logits.flatten(0, 1), labels.flatten(), ignore_index=-100,
+                    )
                 if scaler:
                     scaler.scale(loss).backward()
                     scaler.unscale_(optimizer)
