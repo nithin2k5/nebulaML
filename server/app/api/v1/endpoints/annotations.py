@@ -1260,8 +1260,11 @@ def delete_images(dataset_id: str, image_ids: List[str] = Body(..., min_length=1
                        (dataset_id, *ids))
         rows = cursor.fetchall()
         if rows:
+            from app.services.embedding_cache import invalidate
+
             # Annotation and embedding foreign keys cascade on image deletion.
             cursor.execute(f"DELETE FROM dataset_images WHERE {where}", (dataset_id, *ids))
+            invalidate(cursor, dataset_id)
             cursor.execute("""
                 UPDATE datasets SET total_images = GREATEST(0, total_images - %s),
                     annotated_images = GREATEST(0, annotated_images - %s) WHERE id = %s

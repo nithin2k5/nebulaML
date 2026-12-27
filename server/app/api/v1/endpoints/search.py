@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.access import require_role
 from app.db.session import db_cursor
-from app.services import embeddings
+from app.services import embedding_cache, embeddings
 from app.services.database import DatasetService
 
 router = APIRouter()
@@ -57,37 +57,59 @@ class SimilarSearchRequest(BaseModel):
     limit: int = Field(25, ge=1, le=500)
 
 
-def _require_dataset(dataset_id: str, user_id: int, minimum: str = "viewer", *, metadata_only=False) -> Dict:
+def _require_dataset(dataset_id: str, user_id: int, minimum: str = "viewer") -> Dict:
     """Fetch a dataset and assert the caller holds at least `minimum` on it."""
-    lookup = DatasetService.get_metadata if metadata_only else DatasetService.get_dataset
-    dataset = lookup(dataset_id)
+    dataset = DatasetService.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, user_id, dataset["user_id"], minimum)
     return dataset
 
 
-def _load_dataset_vectors(dataset_id: str, model: str = embeddings.DEFAULT_MODEL):
-    """Read every stored vector for a dataset as (ids, matrix)."""
-    rows: List[Any] = []
-    try:
+def _vector_snapshot(dataset_id: str, model: str = embeddings.DEFAULT_MODEL):
+    # Check the revision after authorization on every request, even on a hit.
+    # Another API process may have rebuilt the index or removed images.
+    with db_cursor() as cursor:
+        cursor.execute("SELECT revision FROM embedding_revisions WHERE dataset_id=%s", (dataset_id,))
+        row = cursor.fetchone()
+    key = (dataset_id, model, row[0] if row else None)
+
+    def read():
         with db_cursor() as cursor:
             cursor.execute(
                 "SELECT image_id, vector FROM image_embeddings "
                 "WHERE dataset_id = %s AND model = %s",
                 (dataset_id, model),
             )
-            rows = cursor.fetchall() or []
-    except Exception as e:
-        logger.error(f"Could not load embeddings for {dataset_id}: {e}")
-        return [], None
+            ids, matrix = embeddings.stack_vectors(cursor)
+        if matrix is not None:
+            matrix.setflags(write=False)
+        return ids, matrix
 
-    return embeddings.stack_vectors((row[0], row[1]) for row in rows)
+    ids, matrix = embedding_cache.cache.get(key, read)
+    return key, ids, matrix
 
 
-def _image_lookup(dataset: Dict) -> Dict[str, Dict]:
-    """image_id -> image row, for decorating search hits with filenames."""
-    return {img["id"]: img for img in dataset.get("images", [])}
+def _load_dataset_vectors(dataset_id: str, model: str = embeddings.DEFAULT_MODEL):
+    _, ids, matrix = _vector_snapshot(dataset_id, model)
+    return ids, matrix
+
+
+def _image_lookup(dataset_id, ids=None):
+    """Only materialize matching metadata. Annotation status stays live."""
+    if ids is not None and not ids:
+        return {}
+    params = [dataset_id]
+    where = "dataset_id = %s"
+    if ids is not None:
+        where += " AND id IN (" + ",".join(["%s"] * len(ids)) + ")"
+        params.extend(ids)
+    with db_cursor(dictionary=True) as cursor:
+        cursor.execute(
+            f"SELECT id, filename, original_name, annotated, split FROM dataset_images WHERE {where}",
+            tuple(params),
+        )
+        return {row["id"]: row for row in cursor}
 
 
 def _decorate(hits: List[Dict], lookup: Dict[str, Dict]) -> List[Dict]:
@@ -193,6 +215,7 @@ def _index_task(job_id: str, dataset_id: str, images: List[Dict], model: str) ->
                         "  vector = VALUES(vector), created_at = CURRENT_TIMESTAMP",
                         payload,
                     )
+                    embedding_cache.invalidate(cursor, dataset_id)
                 written += len(payload)
             except Exception as e:
                 logger.error(f"Index: could not store batch at {start}: {e}")
@@ -222,7 +245,7 @@ async def build_index(
     re-run after an upload. `force=true` re-encodes everything, which is what
     you want after changing models.
     """
-    dataset = _require_dataset(dataset_id, current_user["id"], "annotator", metadata_only=True)
+    dataset = _require_dataset(dataset_id, current_user["id"], "annotator")
 
     if not embeddings.is_available():
         raise HTTPException(
@@ -278,7 +301,7 @@ async def index_status(job_id: str, current_user: dict = Depends(get_current_use
 @router.get("/status/{dataset_id}")
 def index_coverage(dataset_id: str, current_user: dict = Depends(get_current_user)):
     """How much of a dataset is indexed — drives the "build index" prompt in the UI."""
-    dataset = _require_dataset(dataset_id, current_user["id"], metadata_only=True)
+    dataset = _require_dataset(dataset_id, current_user["id"])
     total = dataset["total_images"]
     with db_cursor() as cursor:
         cursor.execute("""
@@ -299,7 +322,7 @@ def index_coverage(dataset_id: str, current_user: dict = Depends(get_current_use
 
 
 @router.post("/text")
-async def search_by_text(
+def search_by_text(
     request: TextSearchRequest,
     current_user: dict = Depends(get_current_user),
 ):
@@ -310,7 +333,7 @@ async def search_by_text(
     one result set but not across different queries — "0.31" means "the best
     match for this phrasing", not "31% confident".
     """
-    dataset = _require_dataset(request.dataset_id, current_user["id"])
+    _require_dataset(request.dataset_id, current_user["id"])
 
     ids, matrix = _load_dataset_vectors(request.dataset_id)
     if matrix is None:
@@ -329,10 +352,11 @@ async def search_by_text(
         query[0], matrix, ids, limit=request.limit, min_score=request.min_score
     )
 
+    results = _decorate(hits, _image_lookup(request.dataset_id, [h["image_id"] for h in hits]))
     return {
         "query": request.query,
-        "count": len(hits),
-        "results": _decorate(hits, _image_lookup(dataset)),
+        "count": len(results),
+        "results": results,
     }
 
 
@@ -342,7 +366,7 @@ def search_similar(
     current_user: dict = Depends(get_current_user),
 ):
     """Find the images most like a given one."""
-    dataset = _require_dataset(request.dataset_id, current_user["id"])
+    _require_dataset(request.dataset_id, current_user["id"])
 
     ids, matrix = _load_dataset_vectors(request.dataset_id)
     if matrix is None:
@@ -366,10 +390,11 @@ def search_similar(
     )
     hits = [h for h in hits if h["image_id"] != request.image_id][: request.limit]
 
+    results = _decorate(hits, _image_lookup(request.dataset_id, [h["image_id"] for h in hits]))
     return {
         "image_id": request.image_id,
-        "count": len(hits),
-        "results": _decorate(hits, _image_lookup(dataset)),
+        "count": len(results),
+        "results": results,
     }
 
 
@@ -387,23 +412,24 @@ def embedding_duplicates(
     pHash is exact about pixel layout and catches re-saves, while this catches
     the same subject shot twice, which pHash scores as unrelated.
     """
-    dataset = _require_dataset(dataset_id, current_user["id"])
+    _require_dataset(dataset_id, current_user["id"])
 
     if not 0.0 < threshold <= 1.0:
         raise HTTPException(status_code=400, detail="threshold must be in (0, 1]")
 
-    ids, matrix = _load_dataset_vectors(dataset_id)
+    key, ids, matrix = _vector_snapshot(dataset_id)
     if matrix is None:
         raise HTTPException(
             status_code=409,
             detail="This dataset has no embeddings yet. Build the index first.",
         )
 
-    pairs = embeddings.find_near_duplicates(
-        matrix, ids, threshold=threshold, max_pairs=max(1, min(limit, 2000))
+    limit = max(1, min(limit, 2000))
+    pairs = embedding_cache.cache.get(
+        (*key, "duplicates", threshold, limit),
+        lambda: embeddings.find_near_duplicates(matrix, ids, threshold=threshold, max_pairs=limit),
     )
-
-    lookup = _image_lookup(dataset)
+    lookup = _image_lookup(dataset_id, {p[field] for p in pairs for field in ("image_a", "image_b")})
     enriched = []
     for pair in pairs:
         a, b = lookup.get(pair["image_a"]), lookup.get(pair["image_b"])
@@ -437,12 +463,12 @@ def embedding_clusters(
     900 images that is 2% annotated is a coverage gap you can go and fix, and
     it is invisible to a per-class histogram.
     """
-    dataset = _require_dataset(dataset_id, current_user["id"])
+    _require_dataset(dataset_id, current_user["id"])
 
     if not 2 <= clusters <= 50:
         raise HTTPException(status_code=400, detail="clusters must be between 2 and 50")
 
-    ids, matrix = _load_dataset_vectors(dataset_id)
+    key, ids, matrix = _vector_snapshot(dataset_id)
     if matrix is None:
         raise HTTPException(
             status_code=409,
@@ -454,12 +480,16 @@ def embedding_clusters(
             detail=f"Only {len(ids)} indexed image(s); need at least {clusters}.",
         )
 
-    labels, centroids = embeddings.kmeans(matrix, clusters)
-    lookup = _image_lookup(dataset)
+    labels, centroids = embedding_cache.cache.get(
+        (*key, "clusters", clusters), lambda: embeddings.kmeans(matrix, clusters)
+    )
+    lookup = _image_lookup(dataset_id)
+    buckets = [[] for _ in centroids]
+    for i, label in enumerate(labels):
+        buckets[int(label)].append(i)
 
     groups: List[Dict[str, Any]] = []
-    for cluster in range(len(centroids)):
-        member_idx = [i for i, label in enumerate(labels) if int(label) == cluster]
+    for cluster, member_idx in enumerate(buckets):
         if not member_idx:
             continue
 

@@ -336,23 +336,24 @@ def find_near_duplicates(
 
     pairs: List[Dict[str, Any]] = []
     n = len(ids)
-    block = 512
+    block = min(512, max(1, (16 * 1024 * 1024) // (n * matrix.itemsize)))
 
     for start in range(0, n, block):
         stop = min(start + block, n)
-        sims = matrix[start:stop] @ matrix.T
+        # Earlier columns were already visited in preceding blocks.
+        sims = matrix[start:stop] @ matrix[start:].T
 
         for local_row, global_row in enumerate(range(start, stop)):
             row = sims[local_row]
             # Only look forward, so each pair is reported once and an image is
             # never compared with itself.
-            candidates = np.nonzero(row[global_row + 1:] >= threshold)[0]
+            candidates = np.nonzero(row[local_row + 1:] >= threshold)[0]
             for offset in candidates:
                 col = global_row + 1 + int(offset)
                 pairs.append({
                     "image_a": ids[global_row],
                     "image_b": ids[col],
-                    "similarity": round(float(row[col]), 4),
+                    "similarity": round(float(row[col - start]), 4),
                 })
                 if len(pairs) >= max_pairs:
                     pairs.sort(key=lambda p: -p["similarity"])
@@ -399,11 +400,12 @@ def kmeans(
         )
 
     labels = np.zeros(n, dtype=int)
+    norms = np.einsum("ij,ij->i", matrix, matrix)[:, None]
     for _ in range(iterations):
         # (n, k) distances via the dot-product identity, avoiding an (n, k, d)
         # temporary that would dominate memory on a real dataset.
         dists = (
-            np.sum(matrix ** 2, axis=1, keepdims=True)
+            norms
             - 2 * (matrix @ centroids.T)
             + np.sum(centroids ** 2, axis=1)
         )

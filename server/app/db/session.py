@@ -791,6 +791,14 @@ def create_tables():
         """)
         logger.info("✓ Table 'image_embeddings' ready")
 
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS embedding_revisions (
+                dataset_id VARCHAR(255) PRIMARY KEY,
+                revision CHAR(32) NOT NULL,
+                FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE
+            )
+        """)
+
         # Evaluation runs
         #
         # One row per "evaluate this trained model against this split". The
