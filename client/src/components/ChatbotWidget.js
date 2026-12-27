@@ -16,7 +16,8 @@ function projectIdFromPath(pathname) {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-export default function ChatbotWidget({ inline = false }) {
+export default function ChatbotWidget({ launcher }) {
+  const inline = Boolean(launcher);
   const [isOpen, setIsOpen] = useState(false);
   const pathname = usePathname();
   const { token } = useAuth();
@@ -98,7 +99,7 @@ export default function ChatbotWidget({ inline = false }) {
     }
   };
 
-  return (
+  const widget = (
     <div className={inline ? "flex items-center" : "fixed bottom-5 right-5 z-40 font-sans"}>
       {typeof document !== "undefined" && createPortal(<AnimatePresence>
         {isOpen && (
@@ -236,4 +237,5 @@ export default function ChatbotWidget({ inline = false }) {
       </motion.button>
     </div>
   );
+  return inline ? createPortal(widget, launcher) : widget;
 }
