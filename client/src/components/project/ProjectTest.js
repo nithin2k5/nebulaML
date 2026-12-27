@@ -1,5 +1,6 @@
 "use client";
 
+import WorkspaceImage from "@/components/WorkspaceImage";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
@@ -71,7 +72,19 @@ export default function ProjectTest({ dataset, jobs }) {
   }, []);
 
   const runKey = [...projectRuns].sort().join(",");
-  useEffect(() => { fetchModels(); }, [token, runKey]);
+  const fetchModels = useCallback(async () => {
+    try {
+      const response = await fetch(API_ENDPOINTS.MODELS.LIST, { headers: { Authorization: "Bearer " + token } });
+      if (!response.ok) throw new Error("Failed to fetch models");
+      const data = await response.json();
+      setAvailableModels(data.models || []);
+    } catch (error) {
+      console.error(error);
+      toast.error("Failed to load models");
+    }
+  }, [token]);
+
+  useEffect(() => { fetchModels(); }, [fetchModels, runKey]);
 
   useEffect(() => {
     if (!models.some(model => model.name === selectedModel && !model.license_blocked)) {
@@ -88,19 +101,6 @@ export default function ProjectTest({ dataset, jobs }) {
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, [modelOpen]);
-
-  // ── fetch models ──
-  const fetchModels = async () => {
-    try {
-      const response = await fetch(API_ENDPOINTS.MODELS.LIST, { headers: { Authorization: "Bearer " + token } });
-      if (!response.ok) throw new Error("Failed to fetch models");
-      const data = await response.json();
-      setAvailableModels(data.models || []);
-    } catch (error) {
-      console.error(error);
-      toast.error("Failed to load models");
-    }
-  };
 
   // ── file handling ──
   const processFiles = useCallback(async (files) => {
@@ -746,7 +746,7 @@ function ImageCard({ img, selectedModel, onRun, onRemove, onView }) {
     <div className="group relative rounded-none overflow-hidden border border-white/8 bg-white/[0.03] hover:border-white/15 transition-all">
       {/* image */}
       <div className="aspect-[4/3] relative overflow-hidden bg-black/40">
-        <img
+        <WorkspaceImage
           src={img.url}
           alt={img.name}
           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
