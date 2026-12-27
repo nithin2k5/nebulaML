@@ -216,14 +216,17 @@ async def create_dataset(
 @router.get("/datasets/cards")
 def dataset_cards(current_user: dict = Depends(get_current_user)):
     """One row per visible dataset, without loading images or box JSON."""
+    # Keep dataset_id first in the preview order even though it is constant per
+    # project. MySQL 8.4 otherwise sorts every matching image in this subquery
+    # instead of walking idx_project_upload backwards and stopping at one.
     user_id = current_user["id"]
     with db_cursor(dictionary=True) as cursor:
         cursor.execute("""
             SELECT d.id, d.name, d.description, d.classes, d.total_images, d.annotated_images,
                    d.created_at, d.updated_at, d.user_id, m.role,
-                   (SELECT i.filename FROM dataset_images i WHERE i.dataset_id = d.id
-                    ORDER BY i.uploaded_at DESC, i.id DESC LIMIT 1) AS preview,
-                   (SELECT COUNT(DISTINCT a.image_id) FROM annotations a
+                   (SELECT /*+ INDEX(i idx_project_upload) */ i.filename FROM dataset_images i WHERE i.dataset_id = d.id
+                    ORDER BY i.dataset_id DESC, i.uploaded_at DESC, i.id DESC LIMIT 1) AS preview,
+                   (SELECT /*+ INDEX(a idx_project_review) */ COUNT(DISTINCT a.image_id) FROM annotations a
                     WHERE a.dataset_id = d.id AND a.status = 'reviewed') AS reviewed_images
             FROM datasets d
             LEFT JOIN project_members m ON m.dataset_id = d.id AND m.user_id = %s

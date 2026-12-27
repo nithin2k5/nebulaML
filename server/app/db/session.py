@@ -357,6 +357,28 @@ def migrate_training_jobs(connection) -> None:
         raise
 
 
+PROJECT_INDEXES = (
+    ("dataset_images", "idx_project_upload", "dataset_id, uploaded_at, id"),
+    ("annotations", "idx_project_review", "dataset_id, status, image_id"),
+)
+
+
+def migrate_project_indexes(connection):
+    """Support the newest preview and reviewed count on existing installations."""
+    with connection.cursor() as cursor:
+        for table, name, columns in PROJECT_INDEXES:
+            cursor.execute(
+                "SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() "
+                "AND table_name = %s AND index_name = %s LIMIT 1", (table, name)
+            )
+            if not cursor.fetchone():
+                try:
+                    cursor.execute(f"CREATE INDEX {name} ON {table} ({columns})")
+                except Error as exc:
+                    if exc.errno != 1061:  # another instance may have created it
+                        raise
+
+
 def create_tables():
     """Create all required tables"""
     connection = get_db_connection()
@@ -496,6 +518,8 @@ def create_tables():
             )
         """)
         logger.info("✓ Table 'annotations' ready")
+
+        migrate_project_indexes(connection)
 
         # Dataset Versions table
         cursor.execute("""
