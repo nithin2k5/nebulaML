@@ -23,188 +23,134 @@ const ChatbotTab = lazyTab(() => import("@/components/ChatbotTab"));
 const HelpContactTab = lazyTab(() => import("@/components/HelpContactTab"));
 const OnboardingTour = dynamic(() => import("@/components/OnboardingTour"), { ssr: false });
 import {
-  Activity, Database, Zap, Cpu, Box,
+  Search, Activity, Database, Zap, Cpu, Box,
   Settings, LogOut, Menu, X, ChevronLeft, ChevronRight, UserCircle, MessageSquare, LifeBuoy
 } from "lucide-react";
 
-function GridBackground() {
-  return (
-    <div className="fixed inset-0 z-0 pointer-events-none opacity-20">
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#a78bfa15_1px,transparent_1px),linear-gradient(to_bottom,#a78bfa15_1px,transparent_1px)] bg-[size:4rem_4rem]" />
-    </div>
-  );
-}
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { API_ENDPOINTS } from "@/lib/config";
+
+const tabs = [
+  ["dashboard", "Overview", Activity, DashboardStats],
+  ["datasets", "Projects", Database, DatasetsTab],
+  ["training", "Training", Cpu, TrainingTab],
+  ["test", "Test", Zap, TestTab],
+  ["models", "Models", Box, ModelsTab],
+  ["chat", "Assistant", MessageSquare, ChatbotTab],
+  ["settings", "Settings", Settings, SettingsTab],
+  ["profile", "Profile", UserCircle, ProfileTab],
+  ["help", "Help & contact", LifeBuoy, HelpContactTab],
+];
 
 export default function DashboardPage() {
-  const [activeTab, setActiveTab] = useState("datasets");
-  const { user, logout } = useAuth();
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [time, setTime] = useState("");
-  const router = useRouter();
+  const [activeTab, setActiveTab] = useState("dashboard");
+  const [create, setCreate] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const [search, setSearch] = useState(false);
+  const { logout } = useAuth();
+  const [, title, , Content] = tabs.find(([id]) => id === activeTab) || tabs[0];
+
+  function navigate(id, newProject = false) {
+    setCreate(newProject);
+    setActiveTab(id);
+    setMobile(false);
+    setSearch(false);
+  }
 
   useEffect(() => {
-    const updateTime = () => setTime(new Date().toISOString().split('T')[1].slice(0, 8));
-    updateTime();
-    // Second precision: a millisecond readout would cost 10 re-renders a second.
-    const interval = setInterval(updateTime, 1000);
-    return () => clearInterval(interval);
+    function shortcut(event) {
+      if (event.key === "Escape") setMobile(false);
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" &&
+          !document.querySelector('[role="dialog"]')) {
+        event.preventDefault();
+        setSearch(true);
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
   }, []);
 
-  const tabs = [
-    { id: "dashboard", label: "OVERVIEW", icon: Activity },
-    { id: "datasets", label: "PROJECTS", icon: Database },
-    { id: "training", label: "TRAINING", icon: Cpu },
-    { id: "chat", label: "ASSISTANT", icon: MessageSquare },
-    { id: "test", label: "TEST", icon: Zap },
-    { id: "models", label: "MODELS", icon: Box },
-    { id: "settings", label: "SETTINGS", icon: Settings },
-    { id: "profile", label: "PROFILE", icon: UserCircle },
-    { id: "help", label: "HELP_CONTACT", icon: LifeBuoy },
-  ];
-
+  const small = collapsed && !mobile;
   return (
     <ProtectedRoute>
       <OnboardingTour />
-      <div className="h-screen overflow-hidden bg-black text-white flex font-sans cursor-crosshair">
-        <GridBackground />
-
-        {/* Mobile sidebar overlay */}
-        {mobileSidebarOpen && (
-          <div className="fixed inset-0 bg-black/80 z-40 lg:hidden" onClick={() => setMobileSidebarOpen(false)} />
-        )}
-
-        {/* Sidebar */}
-        <aside className={cn(
-          "fixed lg:relative z-50 flex flex-col border-r border-white/20 bg-black/80 backdrop-blur-md transition-all duration-300",
-          sidebarOpen ? "w-64" : "w-16",
-          mobileSidebarOpen ? "left-0" : "-left-full lg:left-0",
-          "h-screen"
-        )}>
-          {/* Logo */}
-          <div className="h-12 flex items-center justify-between px-4 border-b border-white/20 shrink-0">
-            <div className="flex items-center gap-3 overflow-hidden">
-              <div className="w-2 h-2 bg-violet-500 rounded-none shrink-0" />
-              {sidebarOpen && <span className="font-mono text-sm font-bold tracking-widest uppercase text-violet-400">NBLA_ML</span>}
-            </div>
-            <button
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="hidden lg:flex h-6 w-6 text-gray-500 hover:text-white shrink-0 items-center justify-center border border-white/20 transition-colors"
-            >
-              {sidebarOpen ? <ChevronLeft className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-            </button>
+      <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+        {mobile && <button className="fixed inset-0 z-40 bg-black/70 lg:hidden" aria-label="Close navigation" onClick={() => setMobile(false)} />}
+        <aside className={cn("fixed inset-y-0 z-50 flex-col border-r bg-card p-3 lg:static lg:flex",
+          small ? "w-16" : "w-56", mobile ? "flex" : "hidden")}>
+          <div className="mb-5 flex items-center justify-between px-1">
+            {!small && <span className="text-lg font-semibold">Nebula<span className="text-violet-400">ML</span></span>}
+            <Button variant="ghost" size="icon" className="hidden lg:flex" aria-label={small ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={() => setCollapsed(!collapsed)}>{small ? <ChevronRight /> : <ChevronLeft />}</Button>
+            <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Close menu" onClick={() => setMobile(false)}><X /></Button>
           </div>
-
-          {/* Nav */}
-          <nav className="flex-1 py-4 px-3 space-y-2 overflow-y-auto custom-scrollbar">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  id={`tour-${tab.id}`}
-                  onClick={() => { setActiveTab(tab.id); setMobileSidebarOpen(false); }}
-                  className={cn(
-                    "w-full flex items-center gap-3 transition-colors duration-200 text-xs font-mono border border-transparent",
-                    sidebarOpen ? "px-3 py-3" : "px-0 py-3 justify-center",
-                    isActive
-                      ? "bg-violet-500/10 text-violet-400 border-violet-500/30 shadow-[inset_2px_0_0_0_#8b5cf6]"
-                      : "text-gray-500 hover:text-white hover:border-white/10"
-                  )}
-                  title={!sidebarOpen ? tab.label : undefined}
-                >
-                  <Icon className={cn(
-                    "shrink-0 transition-colors",
-                    sidebarOpen ? "w-4 h-4" : "w-5 h-5",
-                    isActive ? "text-violet-400" : ""
-                  )} />
-                  {sidebarOpen && <span>[{tab.label}]</span>}
-                </button>
-              );
-            })}
+          <nav aria-label="Workspace" className="flex-1 space-y-1 overflow-y-auto">
+            {tabs.map(([id, label, Icon]) => (
+              <button key={id} id={"tour-" + id} title={label} aria-label={label} aria-current={activeTab === id ? "page" : undefined}
+                className={cn("flex w-full items-center gap-3 rounded-lg p-2.5 text-sm",
+                  activeTab === id ? "bg-violet-500/15 text-violet-300" : "text-zinc-400 hover:bg-white/5 hover:text-white")}
+                onClick={() => navigate(id)}><Icon size={18} />{!small && label}</button>
+            ))}
           </nav>
-
-          {/* User */}
-          <div className="border-t border-white/20 p-4 shrink-0 bg-black/40">
-            {sidebarOpen ? (
-              <div className="flex items-center justify-between">
-                <button
-                  onClick={() => setActiveTab("profile")}
-                  className="flex items-center gap-3 min-w-0 group"
-                  title="View profile"
-                >
-                  <div className="w-8 h-8 bg-violet-500/20 border border-violet-500/50 flex items-center justify-center text-violet-400 text-xs font-mono font-bold shrink-0 transition-colors group-hover:bg-violet-500 group-hover:text-black">
-                    {user?.username?.charAt(0)?.toUpperCase() || "U"}
-                  </div>
-                  <div className="min-w-0 text-left">
-                    <p className="text-xs font-mono text-white truncate">{user?.username || "SYS_ADMIN"}</p>
-                    <p className="text-[10px] font-mono text-gray-500 truncate uppercase">{user?.role || "SUPERUSER"}</p>
-                  </div>
-                </button>
-                <button
-                  onClick={logout}
-                  className="text-gray-500 hover:text-red-400 h-8 w-8 shrink-0 flex items-center justify-center border border-transparent hover:border-red-400/30 transition-colors"
-                  title="Logout"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={logout}
-                className="w-full text-gray-500 hover:text-red-400 flex items-center justify-center py-2 border border-transparent hover:border-red-400/30 transition-colors"
-                title="Logout"
-              >
-                <LogOut className="w-5 h-5" />
-              </button>
-            )}
-          </div>
+          <Button variant="ghost" aria-label="Sign out" onClick={logout}><LogOut />{!small && "Sign out"}</Button>
         </aside>
-
-        {/* Main Content */}
-        <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative z-10">
-          {/* Header */}
-          <header className="h-12 flex items-center justify-between px-6 border-b border-white/20 bg-black/80 backdrop-blur-md shrink-0">
-            <div className="flex items-center gap-4">
-              <button
-                onClick={() => setMobileSidebarOpen(true)}
-                className="lg:hidden h-8 w-8 text-gray-400 border border-white/20 flex items-center justify-center"
-              >
-                <Menu className="w-4 h-4" />
-              </button>
-              <h2 className="text-sm font-bold uppercase tracking-widest text-white">
-                MODULE // {tabs.find(t => t.id === activeTab)?.label || "DASHBOARD"}
-              </h2>
-            </div>
-            
-            <div className="hidden md:flex items-center gap-6">
-               <span className="font-mono text-xs text-gray-500">T_SYS: {time}</span>
-               <div className="flex items-center gap-2">
-                 <div className="w-1.5 h-1.5 bg-emerald-500 rounded-none animate-pulse" />
-                 <span className="font-mono text-[10px] text-emerald-500">SYS_OK</span>
-               </div>
-            </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4 sm:px-8">
+            <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation" onClick={() => setMobile(true)}><Menu /></Button>
+            <span className="text-sm text-zinc-400">{title}</span>
+            <Button variant="outline" size="sm" className="ml-auto" onClick={() => setSearch(true)}>
+              <Search /> Search <kbd className="hidden text-zinc-400 sm:inline">⌘ / Ctrl K</kbd>
+            </Button>
           </header>
-
-          {/* Content */}
-          <main className="flex-1 overflow-y-auto custom-scrollbar relative">
-            <div className="h-full">
-              <div className="max-w-7xl mx-auto space-y-8 p-6 md:p-8 relative z-10">
-                {activeTab === "dashboard" && <DashboardStats onNavigate={setActiveTab} />}
-                {activeTab === "datasets" && <DatasetsTab />}
-                {activeTab === "training" && <TrainingTab />}
-                {activeTab === "chat" && <ChatbotTab />}
-                {activeTab === "test" && <TestTab />}
-                {activeTab === "models" && <ModelsTab />}
-                {activeTab === "settings" && <SettingsTab />}
-                {activeTab === "profile" && <ProfileTab />}
-                {activeTab === "help" && <HelpContactTab onNavigate={setActiveTab} />}
-              </div>
+          <main key={activeTab} className="flex-1 overflow-y-auto">
+            <div className="mx-auto max-w-7xl p-4 md:p-8">
+              <Content onNavigate={navigate} initialCreate={create} />
             </div>
           </main>
         </div>
       </div>
+      {search && <WorkspaceSearch navigate={navigate} close={() => setSearch(false)} />}
     </ProtectedRoute>
+  );
+}
+
+function WorkspaceSearch({ navigate, close }) {
+  const { token } = useAuth();
+  const router = useRouter();
+  const [query, setQuery] = useState("");
+  const [projects, setProjects] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(API_ENDPOINTS.DATASETS.CARDS, { headers: { Authorization: "Bearer " + token }, signal: controller.signal })
+      .then(response => response.ok ? response.json() : Promise.reject())
+      .then(data => setProjects(data.datasets))
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [token]);
+  const results = [
+    ...tabs.map(([id, label]) => ({ key: id, label, open: () => navigate(id) })),
+    ...(projects || []).map(({ id, name }) => ({
+      key: "project-" + id, label: name, open: () => { close(); router.push("/project/" + id); }, project: true
+    }))
+  ].filter(item => item.label.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 30);
+  return (
+    <Dialog open onOpenChange={close}>
+      <DialogContent>
+        <DialogTitle>Go to…</DialogTitle>
+        <DialogDescription>Find a project or workspace page. Enter opens the first match.</DialogDescription>
+        <Input aria-label="Search workspace" placeholder="Search projects and pages" value={query}
+          onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") results[0]?.open(); }} />
+        <div className="max-h-[45vh] overflow-y-auto">
+          {results.map(item => <Button key={item.key} variant="ghost" className="w-full justify-start" onClick={item.open}>
+            <span className="truncate">{item.label}</span>{item.project && <span className="ml-auto text-xs">Project</span>}
+          </Button>)}
+          {failed ? "Projects unavailable" : !projects ? "Loading projects…" : !results.length && "No matches"}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

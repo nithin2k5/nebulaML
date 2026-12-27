@@ -10,7 +10,7 @@ const TOUR_STEPS = [
   {
     targetId: "tour-dashboard",
     title: "Welcome to NebulaML 👋",
-    content: "This is your command center. Monitor all your ML projects, API calls, and infrastructure health at a glance.",
+    content: "Open recent projects and follow active training runs here.",
     position: "right"
   },
   {
@@ -41,7 +41,7 @@ export default function OnboardingTour() {
   useEffect(() => {
     // Check if user already saw the tour
     const hasSeenTour = localStorage.getItem("nebulaml_tour_completed");
-    if (!hasSeenTour) {
+    if (!hasSeenTour && window.matchMedia("(min-width: 1024px)").matches) {
       // Small delay to let the UI render completely
       const timer = setTimeout(() => setIsVisible(true), 1000);
       return () => clearTimeout(timer);
