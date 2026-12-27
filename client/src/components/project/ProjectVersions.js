@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, Fragment } from "react";
+import WorkspaceImage from "@/components/WorkspaceImage";
+import { useState, useEffect, useCallback, Fragment } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -53,11 +54,29 @@ function SectionHeader({ icon: Icon, title }) {
 function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, onDelete }) {
     const [perClass, setPerClass] = useState(null);
     const [modelInfo, setModelInfo] = useState(null);
-    const [cmError, setCmError] = useState(false);
+    const [cmUrl, setCmUrl] = useState(null);
     const isCompleted = job.status === "completed" || job.status === "success";
     const isRunning = job.status === "running" || job.status === "pending";
     const modelName = `job_${job.job_id}`;
-    const cmUrl = `${API_BASE_URL}/api/training/job/${job.job_id}/confusion-matrix`;
+
+    useEffect(() => {
+        setCmUrl(null);
+        if (!isCompleted || !token) return;
+        const controller = new AbortController();
+        let url;
+        fetch(API_ENDPOINTS.TRAINING.CONFUSION_MATRIX(job.job_id), {
+            headers: { Authorization: "Bearer " + token },
+            signal: controller.signal,
+        }).then(response => response.ok ? response.blob() : null).then(blob => {
+            if (!blob || controller.signal.aborted) return;
+            url = URL.createObjectURL(blob);
+            setCmUrl(url);
+        }).catch(() => {}); // Some training tasks do not produce a matrix.
+        return () => {
+            controller.abort();
+            if (url) URL.revokeObjectURL(url);
+        };
+    }, [job.job_id, isCompleted, token]);
 
     useEffect(() => {
         if (!isCompleted) return;
@@ -73,7 +92,7 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
         }).then(r => r.ok ? r.json() : null).then(d => {
             if (d) setModelInfo(d);
         }).catch(() => {});
-    }, [job.job_id, isCompleted]);
+    }, [job.job_id, isCompleted, modelName, token]);
 
     const downloadPt = () => {
         fetch(API_ENDPOINTS.MODELS.DOWNLOAD(modelName), {
@@ -315,15 +334,15 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
             )}
 
             {/* ── Confusion matrix ── */}
-            {isCompleted && !cmError && (
+            {isCompleted && cmUrl && (
                 <div>
                     <SectionHeader icon={BarChart2} title="Confusion Matrix" />
                     <div className="rounded-xl border border-border bg-card flex items-center justify-center p-6">
-                        <img
+                        <WorkspaceImage
                             src={cmUrl}
                             alt="Confusion matrix"
                             className="max-w-full max-h-[460px] rounded-xl object-contain"
-                            onError={() => setCmError(true)}
+                            onError={() => setCmUrl(null)}
                         />
                     </div>
                 </div>
@@ -345,7 +364,7 @@ export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs, su
         setSelectedJob(current => current ? jobs.find(job => job.job_id === current.job_id) ?? null : null);
     }, [jobs]);
 
-    const fetchVersions = async () => {
+    const fetchVersions = useCallback(async () => {
         if (!token || !dataset?.id) return;
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.VERSIONS_LIST(dataset.id), {
@@ -356,11 +375,11 @@ export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs, su
                 setVersions(data.versions || []);
             }
         } catch {}
-    };
+    }, [dataset?.id, token]);
 
     useEffect(() => {
         if (!suppliedVersions) fetchVersions();
-    }, [token, dataset?.id, suppliedVersions]);
+    }, [fetchVersions, suppliedVersions]);
 
     const cancelJob = async (jobId) => {
         if (!(await confirm({
