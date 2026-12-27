@@ -1,4 +1,5 @@
 "use client";
+import WorkspaceImage from "@/components/WorkspaceImage";
 import AnnotationControls from "@/components/AnnotationControls";
 
 import { useState, useEffect, useRef, useCallback, Suspense, useMemo } from "react";
@@ -633,6 +634,8 @@ function AnnotationToolContent() {
     }
   };
 
+  const hasImages = images.length > 0;
+
   // Update scale cache whenever canvas is resized
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -645,7 +648,7 @@ function AnnotationToolContent() {
     });
     ro.observe(canvas);
     return () => ro.disconnect();
-  }, [images.length > 0]);
+  }, [hasImages]);
 
   useEffect(() => {
     if (activeTool !== 'ai') {
@@ -659,7 +662,6 @@ function AnnotationToolContent() {
       aiRequestIdRef.current = 0;
       aiMetadataRef.current = null;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTool, currentImageIndex]);
 
   const callSmartSegment = useCallback(async (explicitSnapshot = null) => {
@@ -826,7 +828,7 @@ function AnnotationToolContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataset, selectedClass]);
 
-  const handleAiReset = useCallback(() => {
+  const handleAiReset = () => {
     aiRoughBoxRef.current = null;
     aiCurrentBoxRef.current = null;
     aiBoxStartRef.current = null;
@@ -845,7 +847,7 @@ function AnnotationToolContent() {
     setAiViewMode('mask');
     setAiStateVersion(v => v + 1);
     drawCanvas();
-  }, []);
+  };
 
   const handleZeroShot = async () => {
     if (!zeroShotPrompt.trim()) {
@@ -1430,42 +1432,37 @@ function AnnotationToolContent() {
     setStartPos(null);
   };
 
-  useEffect(() => {
-    const handleDoubleClick = (e) => {
-      const pts = currentPointsRef.current;
-      if (activeTool === 'polygon' && pts.length > 2) {
-        const className = (dataset.classes && dataset.classes[selectedClass]) ? dataset.classes[selectedClass] : `class_${selectedClass}`;
-        const minX = Math.min(...pts.map(p => p.x));
-        const maxX = Math.max(...pts.map(p => p.x));
-        const minY = Math.min(...pts.map(p => p.y));
-        const maxY = Math.max(...pts.map(p => p.y));
+  const handleDoubleClick = () => {
+    const pts = currentPointsRef.current;
+    if (activeTool === 'polygon' && pts.length > 2) {
+      const className = (dataset.classes && dataset.classes[selectedClass]) ? dataset.classes[selectedClass] : `class_${selectedClass}`;
+      const minX = Math.min(...pts.map(p => p.x));
+      const maxX = Math.max(...pts.map(p => p.x));
+      const minY = Math.min(...pts.map(p => p.y));
+      const maxY = Math.max(...pts.map(p => p.y));
 
-        const newBox = {
-          type: 'polygon',
-          points: [...pts],
-          x: minX,
-          y: minY,
-          width: maxX - minX,
-          height: maxY - minY,
-          class_id: selectedClass,
-          class_name: className
-        };
+      const newBox = {
+        type: 'polygon',
+        points: [...pts],
+        x: minX,
+        y: minY,
+        width: maxX - minX,
+        height: maxY - minY,
+        class_id: selectedClass,
+        class_name: className
+      };
 
-        setBoxHistory(prev => [...prev, boxesRef.current]);
-        const newBoxes = [...boxesRef.current, newBox];
-        boxesRef.current = newBoxes;
-        setBoxes(newBoxes);
-        setIsDrawing(false);
-        currentPointsRef.current = [];
-        setCurrentPoints([]);
-        cursorPosRef.current = null;
-        drawCanvas();
-      }
-    };
-    const canvas = canvasRef.current;
-    if (canvas) canvas.addEventListener('dblclick', handleDoubleClick);
-    return () => { if (canvas) canvas.removeEventListener('dblclick', handleDoubleClick); }
-  }, [activeTool, dataset, selectedClass]);
+      setBoxHistory(prev => [...prev, boxesRef.current]);
+      const newBoxes = [...boxesRef.current, newBox];
+      boxesRef.current = newBoxes;
+      setBoxes(newBoxes);
+      setIsDrawing(false);
+      currentPointsRef.current = [];
+      setCurrentPoints([]);
+      cursorPosRef.current = null;
+      drawCanvas();
+    }
+  };
 
   // Color palette for classes
   const getClassColor = useCallback((classId) => {
@@ -1793,13 +1790,7 @@ function AnnotationToolContent() {
 
   useEffect(() => {
     if (canvasRef.current && imageRef.current?.complete) drawCanvas();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boxes, currentBox, isDrawing, currentPoints, activeTool, hoveredBoxIndex, selectedBoxIndex]);
-
-  useEffect(() => {
-    if (imageRef.current && imageRef.current.complete && canvasRef.current) drawCanvas();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentImageIndex, display]);
+  }, [drawCanvas, boxes, currentPoints, activeTool, hoveredBoxIndex, selectedBoxIndex, currentImageIndex, display]);
 
   // Auto-save useEffect moved below handleSaveAnnotations to prevent ReferenceError (TDZ)
 
@@ -2640,8 +2631,9 @@ function AnnotationToolContent() {
             <div ref={containerRef} className="flex-1 flex items-center justify-center p-4 overflow-hidden relative">
               {currentImage ? (
                 <div className="relative w-full h-full flex items-center justify-center" style={{ transform: `scale(${zoom})`, transition: 'transform 0.2s ease' }}>
-                  <img
+                  <WorkspaceImage
                     ref={imageRef}
+                    loading="eager"
                     src={API_ENDPOINTS.ANNOTATIONS.GET_IMAGE(datasetId, currentImage.filename, token)}
                     alt="Annotate"
                     className="hidden"
@@ -2664,6 +2656,7 @@ function AnnotationToolContent() {
                   />
                   <canvas
                     ref={canvasRef}
+                    onDoubleClick={handleDoubleClick}
                     onMouseDown={(e) => {
                       if (annotationType === 'detection') handleMouseDown(e);
                     }}
@@ -2777,7 +2770,7 @@ function AnnotationToolContent() {
                         : 'border-white/5 opacity-50 hover:border-white/20'
                         }`}
                     >
-                      <img
+                      <WorkspaceImage
                         src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(datasetId, img.filename, token, 160)}
                         alt={img.original_name}
                         className="w-full h-full object-cover"
