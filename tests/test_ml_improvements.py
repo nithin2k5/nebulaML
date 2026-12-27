@@ -5,10 +5,27 @@ Imports resolve via the root conftest.py, which puts `server/` on sys.path.
 
 import inspect
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 from app.services.inference import YOLOInference
 from app.services.trainer import YOLOTrainer
 from utils.dataset_utils import split_dataset_stratified
+
+
+def test_validation_metrics_preserve_sparse_class_ids(tmp_path):
+    trainer = YOLOTrainer.__new__(YOLOTrainer)
+    trainer.model = Mock(task="detect")
+    trainer.model.train.return_value = SimpleNamespace(
+        save_dir=tmp_path,
+        names={0: "car", 1: "bus", 2: "train"},
+        box=SimpleNamespace(ap_class_index=[0, 2], ap50=[0.2, 0.8]),
+        results_dict={},
+    )
+    rows = trainer.train("sample.yaml", device="cpu")["per_class_metrics"]
+    assert [(row["class_id"], row["class_name"], row["mAP50"]) for row in rows] == [
+        (0, "car", 0.2), (2, "train", 0.8),
+    ]
 
 
 class TestMLImprovements(unittest.TestCase):

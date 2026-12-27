@@ -129,10 +129,13 @@ class YOLOTrainer(BaseTrainer):
                 class_names = results.names if hasattr(results, 'names') else {}
 
                 if hasattr(box, 'ap50') and box.ap50 is not None:
+                    # Validation only emits rows for classes present in the split.
+                    indices = getattr(box, "ap_class_index", None)
                     for i in range(len(box.ap50)):
-                        cls_name = class_names.get(i, f"class_{i}")
+                        class_id = int(indices[i]) if indices is not None else i
+                        cls_name = class_names.get(class_id, f"class_{class_id}")
                         per_class_metrics.append({
-                            "class_id": i,
+                            "class_id": class_id,
                             "class_name": cls_name,
                             "precision": float(box.p[i]) if hasattr(box, 'p') and i < len(box.p) else 0,
                             "recall": float(box.r[i]) if hasattr(box, 'r') and i < len(box.r) else 0,
