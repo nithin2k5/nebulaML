@@ -813,7 +813,7 @@ class TrainingJobService:
             return set()
 
     @staticmethod
-    def load_all_jobs() -> dict:
+    def load_all_jobs(*, job_id=None, dataset_id=None, active_only=False, queued=False) -> dict:
         """Load all persisted jobs as the in-memory dict format used by training.py.
 
         Extended fields stored inside the results JSON blob are unpacked back to
@@ -821,15 +821,30 @@ class TrainingJobService:
         """
         connection = get_db_connection()
         if not connection:
+            if queued:
+                raise RuntimeError("Training database unavailable")
             return {}
         try:
             cursor = connection.cursor(dictionary=True)
-            cursor.execute("""
-                SELECT id, user_id, dataset_id, model_name, status, progress, epochs, batch_size,
-                       config, results, error_message, created_at
-                FROM training_jobs
-                ORDER BY created_at ASC
-            """)
+            conditions = []
+            params = []
+            if job_id is not None:
+                conditions.append("j.id = %s")
+                params.append(job_id)
+            if dataset_id is not None:
+                conditions.append("j.dataset_id = %s")
+                params.append(dataset_id)
+            if active_only:
+                conditions.append("j.status IN ('pending', 'running')")
+            where = " WHERE " + " AND ".join(conditions) if conditions else ""
+            extra = ", q.cancel_requested" if queued else ""
+            join = " LEFT JOIN training_queue q ON q.job_id = j.id" if queued else ""
+            cursor.execute(f"""
+                SELECT j.id, j.user_id, j.dataset_id, j.model_name, j.status, j.progress,
+                       j.config, j.results, j.error_message, j.created_at {extra}
+                FROM training_jobs j {join} {where}
+                ORDER BY j.created_at ASC
+            """, tuple(params))
             rows = cursor.fetchall()
             cursor.close()
             jobs = {}
@@ -852,11 +867,18 @@ class TrainingJobService:
                     "confusion_matrix_path": results_data.get("confusion_matrix_path"),
                     "current_epoch": results_data.get("current_epoch", 0),
                     "version_id": results_data.get("version_id"),
-                    "cancel_requested": False,
+                    "cancel_requested": bool(row.get("cancel_requested")),
+                    "results": results_data,
+                    **{key: results_data[key] for key in (
+                        "device_used", "weights_version", "model_type", "auto_retrain",
+                        "completed_at", "cancelled_at", "failed_at", "filtered_classes",
+                    ) if key in results_data},
                 }
                 jobs[row["id"]] = job
             return jobs
         except Error as e:
+            if queued:
+                raise
             logger.error(f"Error loading training jobs: {e}")
             return {}
         finally:

@@ -587,6 +587,24 @@ def create_tables():
             )
         """)
         migrate_training_jobs(connection)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS training_queue (
+                job_id VARCHAR(255) PRIMARY KEY,
+                queued_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                task JSON NOT NULL,
+                slot TINYINT UNIQUE,
+                heartbeat DATETIME(6),
+                cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
+                INDEX idx_fifo (queued_at, job_id),
+                FOREIGN KEY (job_id) REFERENCES training_jobs(id) ON DELETE CASCADE
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS training_dispatch (
+                id TINYINT PRIMARY KEY
+            )
+        """)
+        cursor.execute("INSERT IGNORE INTO training_dispatch (id) VALUES (1)")
         logger.info("✓ Table 'training_jobs' ready")
 
         # Inference history table
