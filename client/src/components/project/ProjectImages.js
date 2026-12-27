@@ -493,6 +493,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
                             onClick={() => toggleSelection(img.id)}
                         >
                             <img 
+                                loading="lazy" decoding="async"
                                 src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(dataset.id, img.filename, token, 320)}
                                 alt={img.original_name || img.filename} 
                                 className={`w-full h-full object-cover transition-transform ${isSelected ? "scale-95" : ""}`} 

@@ -353,7 +353,7 @@ async def get_unannotated_images(
     """
     Fetch unannotated images separately for a dataset
     """
-    db_dataset = DatasetService.get_dataset(dataset_id)
+    db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
@@ -538,13 +538,13 @@ async def save_annotation(
         raise HTTPException(status_code=400, detail="dataset_id and image_id are required")
 
     # Verify dataset exists and caller has annotator or higher role
-    db_dataset = DatasetService.get_dataset(dataset_id)
+    db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], db_dataset["user_id"], "annotator")
 
     # Verify image belongs to this dataset
-    image_belongs = any(img["id"] == image_id for img in db_dataset.get("images", []))
+    image_belongs = DatasetService.has_image(dataset_id, image_id)
     if not image_belongs:
         raise HTTPException(status_code=404, detail="Image not found in this dataset")
 
@@ -1028,7 +1028,7 @@ async def get_export_status(dataset_id: str, job_id: str, current_user: dict = D
     # whether the caller may see this dataset. Satisfying it was a matter of
     # passing the job's own dataset_id. Establish access to the dataset first,
     # the way every neighbouring endpoint does.
-    db_dataset = DatasetService.get_dataset(dataset_id)
+    db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], db_dataset["user_id"], "viewer")
@@ -1104,7 +1104,7 @@ async def download_dataset(
     """
     Download exported dataset
     """
-    db_dataset = DatasetService.get_dataset(dataset_id)
+    db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
@@ -1142,7 +1142,7 @@ async def import_dataset(
     in front of it, so the Upload tab's import control called a URL that did
     not exist.
     """
-    db_dataset = DatasetService.get_dataset(dataset_id)
+    db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
@@ -1296,7 +1296,7 @@ async def get_dataset_stats(
     Get dataset statistics
     """
     # Get from database
-    db_dataset = DatasetService.get_dataset(dataset_id)
+    db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
@@ -1814,7 +1814,7 @@ def _ensure_thumbnail(source: Path, thumb: Path, width: int) -> bool:
 
 
 @router.get("/image/{dataset_id}/{image_filename}")
-async def serve_image(
+def serve_image(
     dataset_id: str,
     image_filename: str,
     request: Request,
@@ -1847,7 +1847,7 @@ async def serve_image(
     if not payload:
         raise HTTPException(status_code=401, detail="Authentication required to view images")
 
-    db_dataset = DatasetService.get_dataset(dataset_id)
+    db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 

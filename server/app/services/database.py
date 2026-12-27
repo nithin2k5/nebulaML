@@ -65,7 +65,24 @@ class DatasetService:
 
     @staticmethod
     def get_dataset(dataset_id: str) -> Optional[Dict]:
-        """Get dataset by ID"""
+        """Legacy detail response including all image rows."""
+        dataset = DatasetService.get_metadata(dataset_id)
+        if dataset:
+            dataset["images"] = DatasetService.get_dataset_images(dataset_id)
+        return dataset
+
+    @staticmethod
+    def has_image(dataset_id: str, image_id: str) -> bool:
+        with db_cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM dataset_images WHERE dataset_id = %s AND id = %s",
+                (dataset_id, image_id),
+            )
+            return cursor.fetchone() is not None
+
+    @staticmethod
+    def get_metadata(dataset_id: str) -> Optional[Dict]:
+        """Load project details without joining images or annotations."""
         try:
             with db_cursor(dictionary=True) as cursor:
                 cursor.execute("""
@@ -77,7 +94,6 @@ class DatasetService:
 
             if dataset:
                 dataset['classes'] = _decode_classes(dataset['classes'])
-                dataset['images'] = DatasetService.get_dataset_images(dataset_id)
             return dataset
         except (Error, RuntimeError) as e:
             logger.error(f"Error getting dataset {dataset_id}: {e}")

@@ -43,7 +43,8 @@ def patched(monkeypatch, tmp_path):
         saved.update(kwargs)
         return True
 
-    monkeypatch.setattr(ann.DatasetService, "get_dataset", staticmethod(fake_get_dataset))
+    monkeypatch.setattr(ann.DatasetService, "get_metadata", staticmethod(fake_get_dataset))
+    monkeypatch.setattr(ann.DatasetService, "has_image", lambda ds, img: ds == DATASET_ID and img == IMAGE_ID)
     monkeypatch.setattr(ann.AnnotationService, "save_annotation", staticmethod(fake_save_annotation))
     # Ownership is exercised by the RBAC tests; here it should always pass.
     monkeypatch.setattr(ann, "require_role", lambda *a, **k: None)

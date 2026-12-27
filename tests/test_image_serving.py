@@ -94,3 +94,19 @@ def test_traversal_attempts_never_reach_the_filesystem(filename):
     )
     assert response.status_code in (400, 404, 500)
     assert b"root:" not in response.content
+
+
+def test_serving_does_not_fetch_gallery(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    photo = tmp_path / "datasets/some-dataset/images/photo.jpg"
+    photo.parent.mkdir(parents=True)
+    photo.write_bytes(b"photo")
+    service = annotations.DatasetService
+    monkeypatch.setattr(service, "get_metadata", lambda ds: {"user_id": 1})
+    monkeypatch.setattr(service, "get_dataset_images", lambda ds: pytest.fail("loaded gallery"))
+    token = rbac.create_access_token({"user_id": 1, "username": "u", "role": "user"})
+    response = client.get(IMAGE_URL, headers={"Authorization": f"Bearer {token}"})
+    assert response.content == b"photo"
+    monkeypatch.setattr(service, "get_metadata", lambda ds: {"user_id": 2})
+    monkeypatch.setattr("app.core.access.effective_role", lambda *args: None)
+    assert client.get(f"{IMAGE_URL}?token={token}").status_code == 403
