@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import WorkspaceImage from "@/components/WorkspaceImage";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +32,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
     // role is treated the same way the sidebar treats it — shown, not hidden.
     const canConfigureRetrain = !dataset.your_role || roleAtLeast(dataset.your_role, "admin");
 
-    const fetchRetrainConfig = async () => {
+    const fetchRetrainConfig = useCallback(async () => {
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.AUTO_RETRAIN_CONFIG_GET(dataset.id), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -44,7 +45,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
         } catch (e) {
             console.error(e);
         }
-    };
+    }, [dataset.id, token]);
 
     const saveRetrainConfig = async (enabled, threshold) => {
         const value = Math.round(Number(threshold));
@@ -88,7 +89,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
         }
     }, [completedJobs, jobId]);
 
-    const fetchUncertain = async () => {
+    const fetchUncertain = useCallback(async () => {
         try {
             const res = await fetch(API_ENDPOINTS.ACTIVE_LEARNING.UNCERTAIN(dataset.id), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -100,12 +101,12 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
         } catch (e) {
             console.error(e);
         }
-    };
+    }, [dataset.id, token]);
 
     useEffect(() => {
         fetchUncertain();
         fetchRetrainConfig();
-    }, [dataset.id]);
+    }, [fetchUncertain, fetchRetrainConfig]);
 
     const handleCollect = async () => {
         if (!jobId) {
@@ -467,7 +468,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
                                         }`}
                                 >
                                     <div className="aspect-square bg-muted rounded overflow-hidden mb-2">
-                                        <img
+                                        <WorkspaceImage
                                             src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(dataset.id, img.filename, token, 320)}
                                             alt={img.filename}
                                             className="w-full h-full object-cover"
