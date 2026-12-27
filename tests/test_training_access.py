@@ -238,3 +238,16 @@ async def test_training_rejects_foreign_version_before_analysis(monkeypatch):
     assert error.value.status_code == 404
     version.assert_called_once_with("v", include_images=False)
     analyze.assert_not_called()
+
+
+async def test_active_jobs_omit_history_and_details(monkeypatch):
+    monkeypatch.setattr(training, "_jobs_loaded", True)
+    monkeypatch.setattr(training, "training_jobs", {
+        "mine": {"status": "running", "user_id": ALICE["id"], "output": "logs"},
+        "old": {"status": "completed", "user_id": ALICE["id"]},
+        "hidden": {"status": "running", "user_id": 9999, "dataset_id": "p"},
+    })
+    _with_role(monkeypatch, None)
+    result = await training.list_training_jobs(ALICE, active_only=True)
+    assert [job["job_id"] for job in result["jobs"]] == ["mine"]
+    assert "output" not in result["jobs"][0]

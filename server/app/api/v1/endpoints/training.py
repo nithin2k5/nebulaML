@@ -947,7 +947,11 @@ async def get_queue_status(current_user: dict = Depends(get_current_user)):
 
 
 @router.get("/jobs")
-async def list_training_jobs(current_user: dict = Depends(get_current_user), dataset_id: Optional[str] = None):
+async def list_training_jobs(
+    current_user: dict = Depends(get_current_user),
+    dataset_id: Optional[str] = None,
+    active_only: bool = False,
+):
     """
     List all training jobs
     """
@@ -958,9 +962,16 @@ async def list_training_jobs(current_user: dict = Depends(get_current_user), dat
     roles: Dict[str, Optional[str]] = {}
     return {
         "jobs": [
-            {"job_id": job_id, **job_data}
+            ({
+                "job_id": job_id,
+                "dataset_id": job_data.get("dataset_id"),
+                "status": job_data["status"],
+                "progress": job_data.get("progress", 0),
+                "model_name": (job_data.get("config") or {}).get("model_name"),
+            } if active_only else {"job_id": job_id, **job_data})
             for job_id, job_data in training_jobs.items()
-            if (not dataset_id or job_data.get("dataset_id") == dataset_id)
+            if (not active_only or job_data.get("status") in ("pending", "running"))
+            and (not dataset_id or job_data.get("dataset_id") == dataset_id)
             and _job_owner_ok(job_data, current_user, _role_cache=roles)
         ]
     }
