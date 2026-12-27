@@ -217,3 +217,24 @@ async def test_project_job_filter_preserves_visibility(monkeypatch):
     _with_role(monkeypatch, None)
     result = await training.list_training_jobs(ALICE, dataset_id="p")
     assert [job["job_id"] for job in result["jobs"]] == ["mine"]
+
+
+async def test_training_rejects_foreign_version_before_analysis(monkeypatch):
+    from fastapi import BackgroundTasks, HTTPException
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(training, "_jobs_loaded", True)
+    monkeypatch.setattr(training, "training_jobs", {})
+    monkeypatch.setattr(training, "require_model_allowed", lambda *a: None)
+    monkeypatch.setattr(training.DatasetService, "get_metadata", lambda ds: {"user_id": ALICE["id"]})
+    version = Mock(return_value={"dataset_id": "other", "yaml_path": "data.yaml"})
+    monkeypatch.setattr(training.DatasetVersionService, "get_version", version)
+    analyze = Mock()
+    monkeypatch.setattr(training.DatasetAnalyzer, "analyze_dataset", analyze)
+    request = SimpleNamespace(dataset_id="mine", version_id="v", config=SimpleNamespace(model_name="m"))
+    with pytest.raises(HTTPException) as error:
+        await training.start_training_from_dataset(BackgroundTasks(), request, ALICE)
+    assert error.value.status_code == 404
+    version.assert_called_once_with("v", include_images=False)
+    analyze.assert_not_called()

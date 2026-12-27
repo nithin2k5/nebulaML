@@ -616,8 +616,8 @@ class DatasetVersionService:
             return False
 
     @staticmethod
-    def get_version(version_id: str) -> Optional[Dict]:
-        """Get dataset version by ID including images"""
+    def get_version(version_id: str, *, include_images: bool = True) -> Optional[Dict]:
+        """Load a version, optionally skipping its image and label rows."""
         connection = get_db_connection()
         if not connection:
             return None
@@ -634,6 +634,7 @@ class DatasetVersionService:
                 version['preprocessing'] = json.loads(version['preprocessing']) if version['preprocessing'] else {}
                 version['augmentations'] = json.loads(version['augmentations']) if version['augmentations'] else {}
 
+            if version and include_images:
                 cursor.execute("""
                     SELECT id, original_image_id, filename, path, split, width, height, boxes, created_at
                     FROM dataset_version_images WHERE version_id = %s

@@ -426,7 +426,7 @@ async def start_micro_training(
     # two-job queue and producing a model from someone else's data. The check
     # also validates dataset_id before it reaches the f-string path below.
     from app.core.access import require_role
-    dataset = DatasetService.get_dataset(dataset_id)
+    dataset = DatasetService.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], "admin")
@@ -453,7 +453,7 @@ async def start_micro_training(
 
         # Fetch recommendations to improve micro-training accuracy
         try:
-            analysis = DatasetAnalyzer.analyze_dataset(dataset_id)
+            analysis = await asyncio.to_thread(DatasetAnalyzer.analyze_dataset, dataset_id)
             recs = analysis.augmentation_recommendations
             # Override defaults with recommendations if it's a micro-job
             config.img_size = analysis.recommended_image_size
@@ -462,6 +462,8 @@ async def start_micro_training(
         except Exception as e:
             logger.warning(f"Could not fetch recommendations: {e}")
 
+        # Another request could reserve a slot while analysis was running.
+        _assert_capacity()
         training_jobs[job_id] = {
             "status": "pending",
             "config": config.dict(),
@@ -808,7 +810,7 @@ def _freeze_auto_retrain_version(dataset_id: str) -> tuple:
         preprocessing={},
         augmentations={},
     )
-    version = DatasetVersionService.get_version(version_id) if version_id else None
+    version = DatasetVersionService.get_version(version_id, include_images=False) if version_id else None
     if not version or not version.get("yaml_path"):
         raise RuntimeError(f"Version {version_id} was frozen without a data.yaml")
     return version_id, version["yaml_path"]
@@ -1147,7 +1149,7 @@ async def start_training_from_dataset(
     _ensure_jobs_loaded()
     try:
         from app.core.access import require_role
-        dataset = DatasetService.get_dataset(request.dataset_id)
+        dataset = DatasetService.get_metadata(request.dataset_id)
         if not dataset:
             raise HTTPException(status_code=404, detail="Dataset not found")
         require_role(request.dataset_id, current_user["id"], dataset["user_id"], "admin")
@@ -1157,18 +1159,8 @@ async def start_training_from_dataset(
 
         _assert_capacity()
 
-        # Analyze dataset first
-        try:
-            analysis = DatasetAnalyzer.analyze_dataset(request.dataset_id)
-            # Apply recommended augmentations if not manually specified
-            if not request.config.augmentations:
-                request.config.augmentations = analysis.augmentation_recommendations
-                logger.info(f"Applied recommended augmentations: {request.config.augmentations}")
-        except Exception as e:
-            logger.warning(f"Failed to analyze dataset: {e}")
-
-        version = DatasetVersionService.get_version(request.version_id)
-        if not version or not version.get('yaml_path'):
+        version = DatasetVersionService.get_version(request.version_id, include_images=False)
+        if not version or version.get("dataset_id") != request.dataset_id or not version.get("yaml_path"):
             raise HTTPException(status_code=404, detail="Dataset version or generated YAML not found. Please generate a version first.")
 
         yaml_path = Path(version['yaml_path'])
@@ -1200,6 +1192,15 @@ async def start_training_from_dataset(
             )
 
 
+        if not request.config.augmentations:
+            try:
+                analysis = await asyncio.to_thread(DatasetAnalyzer.analyze_dataset, request.dataset_id)
+                request.config.augmentations = analysis.augmentation_recommendations
+            except Exception as e:
+                logger.warning(f"Failed to analyze dataset: {e}")
+
+        # Recheck after yielding to keep queue admission and registration atomic.
+        _assert_capacity()
         # Generate job ID
         job_id = str(uuid.uuid4())
 
@@ -1226,29 +1227,18 @@ async def start_training_from_dataset(
             try:
                 from utils.dataset_utils import create_filtered_dataset
 
-                dataset_info = DatasetService.get_dataset(request.dataset_id)
-                if dataset_info:
-                    all_classes = dataset_info.get("classes", [])
-
-                    # Check if we actually need to filter (unordered set comparison)
-                    if set(request.classes) != set(all_classes):
-                        logger.info(f"Filtering dataset for classes: {request.classes}")
-
-                        # Create temporary directory for filtered dataset
-                        temp_dir = _JOB_WORKSPACE_ROOT / job_id / "filtered"
-
-                        filtered_yaml = create_filtered_dataset(
-                            original_yaml_path=str(yaml_path),
-                            target_dir=str(temp_dir),
-                            selected_classes=request.classes
-                        )
-                        final_yaml_path = filtered_yaml
-                        logger.info(f"Created filtered dataset at: {final_yaml_path}")
-
-                        # Update job info to reflect filtering
-                        training_jobs[job_id]["filtered_classes"] = request.classes
+                if set(request.classes) != set(dataset.get("classes", [])):
+                    temp_dir = _JOB_WORKSPACE_ROOT / job_id / "filtered"
+                    final_yaml_path = await asyncio.to_thread(
+                        create_filtered_dataset, original_yaml_path=str(yaml_path),
+                        target_dir=str(temp_dir), selected_classes=request.classes,
+                    )
+                    training_jobs[job_id]["filtered_classes"] = request.classes
 
             except Exception as e:
+                training_jobs[job_id].update(status="failed", error="Could not prepare filtered dataset")
+                _persist_job(job_id)
+                _cleanup_job_workspace(job_id)
                 logger.error(f"Failed to create filtered dataset: {e}")
                 raise HTTPException(status_code=500, detail=f"Failed to prepare filtered dataset: {str(e)}") from e
 
