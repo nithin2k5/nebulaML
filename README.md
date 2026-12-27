@@ -357,5 +357,9 @@ exports and embedding builds still keeps process-local state, so keep one API
 process for those workflows. Training workers scale independently.
 
 For integration tests, point `NEBULA_TEST_MYSQL_SOCKET` at an isolated MySQL
-test socket with local root access. Run `pytest -m integration tests/test_training_queue.py`
-at the repository root. Each test creates and removes its own schema.
+test socket with local root access. Set `NEBULA_TEST_MYSQL_PASSWORD` if the
+test account requires a password. Run `pytest -m integration` at the repository
+root. Each database fixture creates and removes its own schema.
+
+See [local validation and profiling](docs/local-validation.md) for the workspace
+load test, training sample and inference benchmark.
