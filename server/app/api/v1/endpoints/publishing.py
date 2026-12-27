@@ -100,7 +100,7 @@ def _owned_publication(publication_id: str, current_user: dict) -> Dict[str, Any
     publication = _fetch_by_id(publication_id)
     if not publication:
         raise HTTPException(status_code=404, detail="Publication not found")
-    dataset = DatasetService.get_dataset(publication["dataset_id"])
+    dataset = DatasetService.get_metadata(publication["dataset_id"])
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(
@@ -135,7 +135,7 @@ async def publish_version(
     current_user: dict = Depends(get_current_user),
 ):
     """Publish a frozen version behind a fresh public link."""
-    dataset = DatasetService.get_dataset(request.dataset_id)
+    dataset = DatasetService.get_metadata(request.dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     # Publishing exposes the project's data to the internet, so it is an
@@ -201,7 +201,7 @@ async def list_publications(
     current_user: dict = Depends(get_current_user),
 ):
     """Every publication of a project, live and revoked, newest first."""
-    dataset = DatasetService.get_dataset(dataset_id)
+    dataset = DatasetService.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], "viewer")
@@ -303,7 +303,7 @@ async def public_dataset_card(slug: str, request: Request):
         # probing cannot distinguish "wrong" from "withdrawn".
         raise HTTPException(status_code=404, detail="No such dataset")
 
-    dataset = DatasetService.get_dataset(publication["dataset_id"])
+    dataset = DatasetService.get_metadata(publication["dataset_id"])
     if not dataset:
         raise HTTPException(status_code=404, detail="No such dataset")
 
@@ -364,7 +364,7 @@ async def public_download(slug: str, request: Request, format: str = "yolo"):
     if format not in (formats or []):
         raise HTTPException(status_code=404, detail=f"Format not offered: {format}")
 
-    dataset = DatasetService.get_dataset(publication["dataset_id"])
+    dataset = DatasetService.get_metadata(publication["dataset_id"])
     if not dataset:
         raise HTTPException(status_code=404, detail="No such dataset")
 
