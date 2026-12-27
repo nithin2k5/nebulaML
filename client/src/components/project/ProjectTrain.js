@@ -12,7 +12,6 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import ProjectVersions from "@/components/project/ProjectVersions";
-import TrainingLive from "@/components/project/TrainingLive";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { roleAtLeast } from "@/lib/pipeline";
@@ -33,7 +32,7 @@ const PRESET_META = {
     opensource: { icon: ShieldCheck, color: "text-violet-500", label: "Open Source", desc: "BSD License • Faster R-CNN, fully open", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
 };
 
-export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onTrainingStarted, onDeploy, onDatasetChange, versionRefreshKey = 0 }) {
+export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJobs, onTrainingStarted, onDeploy, onDatasetChange, versionRefreshKey = 0 }) {
     const confirm = useConfirm();
     const { token } = useAuth();
     const [versions, setVersions] = useState([]);
@@ -338,6 +337,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                                         size="sm"
                                         variant="ghost"
                                         className="h-7 px-2 text-amber-500 hover:text-amber-400 hover:bg-amber-500/10"
+                                        aria-label={"Stop run " + job.job_id}
                                         onClick={() => cancelJob(job.job_id)}
                                     >
                                         <StopCircle className="w-3.5 h-3.5" />
@@ -780,7 +780,8 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
 
             {/* Model Registry & Jobs */}
             <div className="mt-8">
-                <ProjectVersions dataset={dataset} onDeploy={onDeploy} />
+                <ProjectVersions dataset={dataset} onDeploy={onDeploy} jobs={jobs}
+                    fetchJobs={fetchActiveJobs} suppliedVersions={versions} />
             </div>
         </div>
     );

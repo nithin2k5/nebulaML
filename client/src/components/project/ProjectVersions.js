@@ -334,7 +334,7 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
 
 // ─── Main component ──────────────────────────────────────────────────────────
 
-export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs }) {
+export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs, suppliedVersions }) {
     const confirm = useConfirm();
     const [versions, setVersions] = useState([]);
     const [selectedJob, setSelectedJob] = useState(null);
@@ -358,8 +358,8 @@ export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs }) 
     };
 
     useEffect(() => {
-        fetchVersions();
-    }, [token, dataset?.id]);
+        if (!suppliedVersions) fetchVersions();
+    }, [token, dataset?.id, suppliedVersions]);
 
     const cancelJob = async (jobId) => {
         if (!(await confirm({
@@ -416,7 +416,7 @@ export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs }) 
                     job={selectedJob}
                     token={token}
                     dataset={dataset}
-                    versions={versions}
+                    versions={suppliedVersions ?? versions}
                     onBack={() => setSelectedJob(null)}
                     onDeploy={onDeploy}
                     onCancel={() => cancelJob(selectedJob.job_id)}
