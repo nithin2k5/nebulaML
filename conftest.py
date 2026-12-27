@@ -44,6 +44,8 @@ def isolated_mysql(monkeypatch, tmp_path):
         pytest.skip("Set NEBULA_TEST_MYSQL_SOCKET to an isolated local MySQL test socket")
     db = "nebula_test_" + uuid.uuid4().hex
     options = {"unix_socket": socket, "user": "root"}
+    if password := os.getenv("NEBULA_TEST_MYSQL_PASSWORD"):
+        options["password"] = password
     with mysql.connector.connect(**options, autocommit=True) as conn, conn.cursor() as cursor:
         cursor.execute(f"CREATE DATABASE {db}")
         try:
