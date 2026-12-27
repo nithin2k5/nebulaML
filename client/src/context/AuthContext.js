@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, useRef } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 const AuthContext = createContext({});
@@ -10,6 +10,73 @@ export const useAuth = () => useContext(AuthContext);
 import { API_BASE_URL } from "@/lib/config";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
+const extractError = (detail) => {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((d) => d.msg).join(", ");
+  return null;
+};
+
+const getJwtExpSeconds = (jwt) => {
+  try {
+    const parts = jwt.split(".");
+    if (parts.length !== 3) return null;
+    const payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const decoded = JSON.parse(atob(payload.padEnd(payload.length + (4 - (payload.length % 4)) % 4, "=")));
+    if (!decoded || typeof decoded.exp !== "number") return null;
+    return decoded.exp;
+  } catch {
+    return null;
+  }
+};
+
+// Access and refresh tokens are stored together so a single place decides
+// what is persisted. The access token is now short-lived (an hour), and the
+// refresh token is rotated on every use — replaying an old one server-side
+// revokes the whole family.
+//
+// Every localStorage access goes through these helpers. Touching
+// localStorage *throws* — it does not return null — in Safari Private
+// Browsing and wherever site data is blocked. An unguarded read at the top
+// of checkAuth was enough to abort the whole auth check and leave the app on
+// its loading spinner forever for those users.
+const readStored = (key) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const writeStored = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Session still works for this tab; it just will not survive a reload.
+  }
+};
+
+const removeStored = (key) => {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* nothing to clean up */
+  }
+};
+
+// fetch() has no timeout of its own: if the server accepts the connection
+// but never answers — uvicorn mid-reload, or the API blocked on a slow MySQL
+// connect during startup — the promise simply never settles. Anything the
+// loading screen waits on therefore needs a deadline.
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 10000) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export function AuthProvider({ children }) {
   const confirm = useConfirm();
   const [user, setUser] = useState(null);
@@ -18,100 +85,23 @@ export function AuthProvider({ children }) {
   const router = useRouter();
   const promptRef = useRef(0);
 
-  const extractError = (detail) => {
-    if (typeof detail === "string") return detail;
-    if (Array.isArray(detail)) return detail.map((d) => d.msg).join(", ");
-    return null;
-  };
-
-  const authCheckStarted = useRef(false);
-
-  useEffect(() => {
-    // StrictMode runs effects twice in development; without this the auth
-    // check fires two overlapping requests on every mount.
-    if (authCheckStarted.current) return;
-    authCheckStarted.current = true;
-    checkAuth();
-  }, []);
-
-  const getJwtExpSeconds = (jwt) => {
-    try {
-      const parts = jwt.split(".");
-      if (parts.length !== 3) return null;
-      const payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-      const decoded = JSON.parse(atob(payload.padEnd(payload.length + (4 - (payload.length % 4)) % 4, "=")));
-      if (!decoded || typeof decoded.exp !== "number") return null;
-      return decoded.exp;
-    } catch {
-      return null;
-    }
-  };
-
-  // Access and refresh tokens are stored together so a single place decides
-  // what is persisted. The access token is now short-lived (an hour), and the
-  // refresh token is rotated on every use — replaying an old one server-side
-  // revokes the whole family.
-  //
-  // Every localStorage access goes through these helpers. Touching
-  // localStorage *throws* — it does not return null — in Safari Private
-  // Browsing and wherever site data is blocked. An unguarded read at the top
-  // of checkAuth was enough to abort the whole auth check and leave the app on
-  // its loading spinner forever for those users.
-  const readStored = (key) => {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  };
-
-  const writeStored = (key, value) => {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // Session still works for this tab; it just will not survive a reload.
-    }
-  };
-
-  const removeStored = (key) => {
-    try {
-      localStorage.removeItem(key);
-    } catch {
-      /* nothing to clean up */
-    }
-  };
-
-  const storeTokens = (accessToken, refreshToken) => {
+  const storeTokens = useCallback((accessToken, refreshToken) => {
     if (accessToken) {
       writeStored("token", accessToken);
       setToken(accessToken);
     }
     if (refreshToken) writeStored("refresh_token", refreshToken);
-  };
+  }, []);
 
-  const clearTokens = () => {
+  const clearTokens = useCallback(() => {
     removeStored("token");
     removeStored("refresh_token");
     setToken(null);
-  };
-
-  // fetch() has no timeout of its own: if the server accepts the connection
-  // but never answers — uvicorn mid-reload, or the API blocked on a slow MySQL
-  // connect during startup — the promise simply never settles. Anything the
-  // loading screen waits on therefore needs a deadline.
-  const fetchWithTimeout = async (url, options = {}, timeoutMs = 10000) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      return await fetch(url, { ...options, signal: controller.signal });
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+  }, []);
 
   // Exchange the refresh token for a new pair. Returns the new access token,
   // or null when the session is genuinely over and the user must sign in.
-  const refreshSession = async () => {
+  const refreshSession = useCallback(async () => {
     const refreshToken = readStored("refresh_token");
     if (!refreshToken) return null;
     try {
@@ -132,9 +122,9 @@ export function AuthProvider({ children }) {
     } catch {
       return null;
     }
-  };
+  }, [storeTokens, clearTokens]);
 
-  const refreshUserPermissions = async (newToken) => {
+  const refreshUserPermissions = useCallback(async (newToken) => {
     try {
       const permResponse = await fetch(`${API_BASE_URL}/api/auth/permissions`, {
         headers: { "Authorization": `Bearer ${newToken}` }
@@ -144,9 +134,9 @@ export function AuthProvider({ children }) {
         setUser((prev) => ({ ...(prev || {}), permissions: permData.permissions }));
       }
     } catch {}
-  };
+  }, []);
 
-  const extendSession = async () => {
+  const extendSession = useCallback(async () => {
     if (!token) return { success: false, error: "No token" };
     try {
       const response = await fetch(`${API_BASE_URL}/api/auth/extend-session`, {
@@ -169,14 +159,14 @@ export function AuthProvider({ children }) {
     } catch (error) {
       return { success: false, error: error.message };
     }
-  };
+  }, [token, storeTokens, refreshUserPermissions]);
 
   // Resolving this is what takes the app off its loading screen, so every path
   // through it — including a thrown storage error or a request that never
   // answers — has to reach the finally block. It previously did not: the
   // localStorage read sat outside the try, and neither fetch had a timeout, so
   // the app could sit on the spinner indefinitely.
-  const checkAuth = async () => {
+  const checkAuth = useCallback(async () => {
     try {
       const defaultToken = readStored("token");
       if (!defaultToken) {
@@ -222,7 +212,17 @@ export function AuthProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [refreshSession, clearTokens]);
+
+  const authCheckStarted = useRef(false);
+
+  useEffect(() => {
+    // StrictMode runs effects twice in development; without this the auth
+    // check fires two overlapping requests on every mount.
+    if (authCheckStarted.current) return;
+    authCheckStarted.current = true;
+    checkAuth();
+  }, [checkAuth]);
 
   useEffect(() => {
     if (!token) return;
@@ -262,7 +262,7 @@ export function AuthProvider({ children }) {
     }, pollMs);
 
     return () => clearInterval(interval);
-  }, [token, loading, router, confirm]);
+  }, [token, loading, router, confirm, clearTokens, extendSession, refreshSession]);
 
   const login = async (email) => {
     try {
