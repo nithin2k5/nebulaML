@@ -596,7 +596,7 @@ async def save_annotation(
     annotation_id = f"{dataset_id}_{image_id}"
     progress = {}
     success = await asyncio.to_thread(
-        AnnotationService.save_annotation, progress=progress,
+        AnnotationService.save_annotation, progress=progress, clear_split="split" in request and split is None,
         annotation_id=annotation_id,
         dataset_id=dataset_id,
         image_id=image_id,

@@ -267,3 +267,18 @@ def test_inflight_prediction_cannot_overwrite_review(monkeypatch):
         "d_i", "d", "i", "i.jpg", 10, 10, [{}], status="predicted"
     )
     assert all("SELECT" in call.args[0] for call in cursor.execute.call_args_list)
+
+
+def test_explicit_split_clear_updates_image_without_label_delta(monkeypatch):
+    from unittest.mock import MagicMock
+    from app.services import database
+
+    context = MagicMock()
+    cursor = context.return_value.__enter__.return_value
+    cursor.fetchone.return_value = (True,)
+    monkeypatch.setattr(database, "db_cursor", context)
+    assert database.AnnotationService.save_annotation(
+        "d_i", "d", "i", "i.jpg", 10, 10, [{}], clear_split=True
+    )
+    update, = [call for call in cursor.execute.call_args_list if "UPDATE dataset_images" in call.args[0]]
+    assert update.args[1] == (True, True, None, "d", "i")

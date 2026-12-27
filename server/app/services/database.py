@@ -375,7 +375,8 @@ class AnnotationService:
     def save_annotation(annotation_id: str, dataset_id: str, image_id: str,
                        image_name: str, width: int, height: int, boxes: List[Dict],
                        split: Optional[str] = None, status: str = "annotated",
-                       annotation_type: str = "detection", progress: Optional[Dict] = None) -> bool:
+                       annotation_type: str = "detection", progress: Optional[Dict] = None,
+                       clear_split: bool = False) -> bool:
         """Serialize edits to an image and count only label state transitions."""
         try:
             with db_cursor(commit=True) as cursor:
@@ -403,11 +404,11 @@ class AnnotationService:
                         annotation_type = VALUES(annotation_type), updated_at = CURRENT_TIMESTAMP
                 """, (annotation_id, dataset_id, image_id, image_name, width, height,
                       json.dumps(boxes), split, status, annotation_type))
-                if delta or split:
+                if delta or split or clear_split:
                     cursor.execute("""
-                        UPDATE dataset_images SET annotated = %s, split = COALESCE(%s, split)
+                        UPDATE dataset_images SET annotated = %s, split = IF(%s, NULL, COALESCE(%s, split))
                         WHERE dataset_id = %s AND id = %s
-                    """, (labeled, split or None, dataset_id, image_id))
+                    """, (labeled, clear_split, split or None, dataset_id, image_id))
                 cursor.execute("""
                     UPDATE datasets SET annotated_images = GREATEST(0, annotated_images + %s),
                         updated_at = CURRENT_TIMESTAMP WHERE id = %s
