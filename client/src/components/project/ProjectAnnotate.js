@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ExternalLink, Image, Settings, CheckCircle, ArrowRight, Layers } from "lucide-react";
+import { ExternalLink, Image as ImageIcon, Settings, CheckCircle, ArrowRight, Layers } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -76,7 +76,7 @@ export default function ProjectAnnotate({ dataset, stats, onNavigate }) {
                     <CardContent className="p-6">
                         <div className="flex items-center gap-4 mb-4">
                             <div className="w-12 h-12 bg-primary/10 rounded-none flex items-center justify-center text-primary">
-                                <Image className="w-6 h-6" />
+                                <ImageIcon className="w-6 h-6" />
                             </div>
                             <div>
                                 <h3 className="font-semibold">Unannotated</h3>
@@ -138,7 +138,7 @@ export default function ProjectAnnotate({ dataset, stats, onNavigate }) {
             {total === 0 && (
                 <div className="flex-1 flex flex-col items-center justify-center text-center py-12">
                     <div className="w-16 h-16 bg-muted rounded-none flex items-center justify-center mb-4">
-                        <Image className="w-7 h-7 text-muted-foreground" />
+                        <ImageIcon className="w-7 h-7 text-muted-foreground" />
                     </div>
                     <h3 className="font-semibold mb-1">No images yet</h3>
                     <p className="text-sm text-muted-foreground max-w-sm mb-4">Upload images first, then come back to annotate them.</p>
