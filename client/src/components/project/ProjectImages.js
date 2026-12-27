@@ -1,5 +1,6 @@
 "use client";
 
+import WorkspaceImage from "@/components/WorkspaceImage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { API_ENDPOINTS } from "@/lib/config";
@@ -477,7 +478,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
                             }`}
                             onClick={() => canEdit && toggleSelection(img.id)}
                         >
-                            <img
+                            <WorkspaceImage
                                 loading="lazy" decoding="async"
                                 src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(dataset.id, img.filename, token, 320)}
                                 alt={img.original_name || img.filename}
