@@ -280,7 +280,7 @@ def stack_vectors(
         )
 
     ids = [image_id for image_id, _ in kept]
-    matrix = np.vstack([v for _, v in kept]).astype(VECTOR_DTYPE)
+    matrix = np.vstack([v for _, v in kept]).astype(VECTOR_DTYPE, copy=False)
     return ids, matrix
 
 

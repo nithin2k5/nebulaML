@@ -63,3 +63,16 @@ def test_text_search_rejects_an_empty_query_before_touching_the_model():
     # Unauthenticated, so auth may reject first; what matters is that it is
     # never a 404 (missing route) or a 500 (validation reached the model).
     assert response.status_code in (401, 403, 422), response.text
+
+
+def test_coverage_does_not_materialize_vectors(monkeypatch):
+    from unittest.mock import MagicMock
+    from app.api.v1.endpoints import search
+
+    monkeypatch.setattr(search.DatasetService, "get_metadata", lambda ds: {"user_id": 1, "total_images": 5})
+    context = MagicMock()
+    cursor = context.return_value.__enter__.return_value
+    cursor.fetchone.return_value = (2,)
+    monkeypatch.setattr(search, "db_cursor", context)
+    assert search.index_coverage("d", {"id": 1})["coverage"] == 0.4
+    assert "COUNT(*)" in cursor.execute.call_args.args[0]

@@ -57,9 +57,10 @@ class SimilarSearchRequest(BaseModel):
     limit: int = Field(25, ge=1, le=500)
 
 
-def _require_dataset(dataset_id: str, user_id: int, minimum: str = "viewer") -> Dict:
+def _require_dataset(dataset_id: str, user_id: int, minimum: str = "viewer", *, metadata_only=False) -> Dict:
     """Fetch a dataset and assert the caller holds at least `minimum` on it."""
-    dataset = DatasetService.get_dataset(dataset_id)
+    lookup = DatasetService.get_metadata if metadata_only else DatasetService.get_dataset
+    dataset = lookup(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, user_id, dataset["user_id"], minimum)
@@ -221,7 +222,7 @@ async def build_index(
     re-run after an upload. `force=true` re-encodes everything, which is what
     you want after changing models.
     """
-    dataset = _require_dataset(dataset_id, current_user["id"], "annotator")
+    dataset = _require_dataset(dataset_id, current_user["id"], "annotator", metadata_only=True)
 
     if not embeddings.is_available():
         raise HTTPException(
@@ -229,21 +230,20 @@ async def build_index(
             detail="Embeddings unavailable: numpy and torch are required.",
         )
 
-    images = dataset.get("images", [])
-    if not images:
+    if not dataset["total_images"]:
         raise HTTPException(status_code=400, detail="Dataset has no images")
-
-    if not force:
-        indexed_ids, _ = _load_dataset_vectors(dataset_id)
-        already = set(indexed_ids)
-        images = [img for img in images if img["id"] not in already]
-        if not images:
-            return {
-                "success": True,
-                "job_id": None,
-                "message": "Every image is already indexed",
-                "total": 0,
-            }
+    with db_cursor(dictionary=True) as cursor:
+        cursor.execute("""
+            SELECT i.id, i.filename, i.path FROM dataset_images i
+            WHERE i.dataset_id = %s AND (%s OR NOT EXISTS (
+                SELECT 1 FROM image_embeddings e WHERE e.image_id = i.id
+                AND e.dataset_id = i.dataset_id AND e.model = %s
+                AND e.dim = %s AND OCTET_LENGTH(e.vector) = e.dim * 4
+            ))
+        """, (dataset_id, force, embeddings.DEFAULT_MODEL, embeddings.EMBEDDING_DIM))
+        images = cursor.fetchall()
+    if not images:
+        return {"success": True, "job_id": None, "message": "Every image is already indexed", "total": 0}
 
     job_id = str(uuid.uuid4())
     _prune_finished_jobs(index_jobs)
@@ -276,17 +276,23 @@ async def index_status(job_id: str, current_user: dict = Depends(get_current_use
 
 
 @router.get("/status/{dataset_id}")
-async def index_coverage(dataset_id: str, current_user: dict = Depends(get_current_user)):
+def index_coverage(dataset_id: str, current_user: dict = Depends(get_current_user)):
     """How much of a dataset is indexed — drives the "build index" prompt in the UI."""
-    dataset = _require_dataset(dataset_id, current_user["id"])
-    total = len(dataset.get("images", []))
-    indexed_ids, _ = _load_dataset_vectors(dataset_id)
+    dataset = _require_dataset(dataset_id, current_user["id"], metadata_only=True)
+    total = dataset["total_images"]
+    with db_cursor() as cursor:
+        cursor.execute("""
+            SELECT COUNT(*) FROM image_embeddings
+            WHERE dataset_id = %s AND model = %s AND dim = %s
+              AND OCTET_LENGTH(vector) = dim * 4
+        """, (dataset_id, embeddings.DEFAULT_MODEL, embeddings.EMBEDDING_DIM))
+        indexed = cursor.fetchone()[0]
 
     return {
         "dataset_id": dataset_id,
         "total_images": total,
-        "indexed_images": len(indexed_ids),
-        "coverage": round(len(indexed_ids) / total, 4) if total else 0.0,
+        "indexed_images": indexed,
+        "coverage": round(indexed / total, 4) if total else 0.0,
         "model": embeddings.DEFAULT_MODEL,
         "available": embeddings.is_available(),
     }
@@ -331,7 +337,7 @@ async def search_by_text(
 
 
 @router.post("/similar")
-async def search_similar(
+def search_similar(
     request: SimilarSearchRequest,
     current_user: dict = Depends(get_current_user),
 ):
@@ -368,7 +374,7 @@ async def search_similar(
 
 
 @router.get("/duplicates/{dataset_id}")
-async def embedding_duplicates(
+def embedding_duplicates(
     dataset_id: str,
     threshold: float = 0.95,
     limit: int = 200,
@@ -418,7 +424,7 @@ async def embedding_duplicates(
 
 
 @router.get("/clusters/{dataset_id}")
-async def embedding_clusters(
+def embedding_clusters(
     dataset_id: str,
     clusters: int = 8,
     current_user: dict = Depends(get_current_user),
