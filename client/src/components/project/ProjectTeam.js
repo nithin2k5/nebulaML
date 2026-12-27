@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -42,7 +42,7 @@ export default function ProjectTeam({ dataset }) {
     const [newMemberRole, setNewMemberRole] = useState("annotator");
     const [addingMember, setAddingMember] = useState(false);
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         try {
             const [memRes, actRes] = await Promise.all([
                 fetch(API_ENDPOINTS.DATASETS.MEMBERS(dataset.id), { headers: { "Authorization": `Bearer ${token}` } }),
@@ -63,11 +63,11 @@ export default function ProjectTeam({ dataset }) {
         } finally {
             setLoading(false);
         }
-    };
+    }, [dataset.id, token]);
 
     useEffect(() => {
         fetchData();
-    }, [dataset.id]);
+    }, [fetchData]);
 
     const handleAddMember = async (e) => {
         e.preventDefault();
