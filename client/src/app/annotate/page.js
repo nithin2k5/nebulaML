@@ -1,5 +1,5 @@
 "use client";
-// Force update
+import AnnotationControls from "@/components/AnnotationControls";
 
 import { useState, useEffect, useRef, useCallback, Suspense, useMemo } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -38,8 +38,8 @@ const THUMB_OVERSCAN = 8;
 
 // A stable signature of what was last persisted for an image. Auto-save
 // compares against this rather than trying to infer intent from saveStatus.
-const annotationSignature = (boxList, status) =>
-  JSON.stringify({ status, boxes: boxList });
+const annotationSignature = (boxList, status, split, type) =>
+  JSON.stringify({ status, boxes: boxList, split: split || null, type });
 
 function validateBox(box, imageWidth, imageHeight) {
   const errors = [];
@@ -116,7 +116,16 @@ function AnnotationToolContent() {
   // Signature of the annotation state the server last accepted, or null before
   // anything has loaded. Auto-save runs only when the current state differs.
   const savedSnapshotRef = useRef(null);
-  const latestImageIndexRequested = useRef(currentImageIndex);
+  const requestNumber = useRef(0);
+  const saving = useRef(false);
+  const retryStatus = useRef(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const [panel, setPanel] = useState(null);
+  const [help, setHelp] = useState(false);
+  const [display, setDisplay] = useState({ brightness: 100, contrast: 100 });
+  const displayRef = useRef(display);
+  displayRef.current = display;
   const [boxHistory, setBoxHistory] = useState([]);
   const [selectedClass, setSelectedClass] = useState(0);
   const [isDrawing, setIsDrawing] = useState(false);
@@ -195,11 +204,9 @@ function AnnotationToolContent() {
       });
   }, [images, filterStatus]);
 
-  const getFilteredIndex = useCallback((originalIndex) => {
-    return filteredImages.findIndex(img => img.originalIndex === originalIndex);
-  }, [filteredImages]);
-
-  const currentFilteredIndex = getFilteredIndex(currentImageIndex);
+  const currentFilteredIndex = useMemo(() =>
+    filteredImages.findIndex(img => img.originalIndex === currentImageIndex),
+    [filteredImages, currentImageIndex]);
 
   // The filmstrip renders a window of thumbnails, not all of them (geometry
   // constants at the top of this file).
@@ -302,12 +309,11 @@ function AnnotationToolContent() {
 
   useEffect(() => {
     if (images.length > 0 && currentImageIndex < images.length) {
-      latestImageIndexRequested.current = currentImageIndex;
       loadImage(currentImageIndex);
       setZoom(1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentImageIndex, images.length]);
+  }, [currentImageIndex, images[currentImageIndex]?.id]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -331,7 +337,17 @@ function AnnotationToolContent() {
   // Frequent `boxes` changes rebuilt the handler often enough to hide it most
   // of the time, which is the worst version of that bug to own.
   const handleKeyDown = (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.target.closest?.("input,textarea,select,[contenteditable=true],[role=dialog],[role=listbox]") ||
+        help || showPropagateModal || showAutoLabel || loadFailed) return;
+    if (e.key === "?") {
+      e.preventDefault();
+      setHelp(true);
+      return;
+    }
+    if (e.key === "Escape" && panel) {
+      setPanel(null);
+      return;
+    }
 
     switch (e.key) {
       case 'Enter':
@@ -511,39 +527,16 @@ function AnnotationToolContent() {
       if (!response.ok) throw new Error(`Failed to fetch dataset: ${response.status}`);
       const data = await response.json();
       setDataset(data);
-      
-      if (filterStatus === 'unlabeled' || filterStatus === 'unannotated') {
-        try {
-          const unannotatedRes = await fetch(API_ENDPOINTS.DATASETS.GET_UNANNOTATED_IMAGES(datasetId), {
-            headers: { "Authorization": `Bearer ${token}` }
-          });
-          if (unannotatedRes.ok) {
-            const unannotatedData = await unannotatedRes.json();
-            const unannotatedList = (unannotatedData.images || []).map(img => ({
-              ...img,
-              status: 'unlabeled',
-              annotated: false
-            }));
-            const unannotatedIds = new Set(unannotatedList.map(img => img.id));
-            const merged = (data.images || []).map(img => {
-              if (unannotatedIds.has(img.id)) {
-                return { ...img, status: 'unlabeled', annotated: false };
-              }
-              return img.status ? img : { ...img, status: img.annotated ? 'annotated' : 'unlabeled' };
-            });
-            setImages(merged);
-            return;
-          }
-        } catch (e) {
-          console.error("Failed separate fetch of unannotated images:", e);
-        }
-      }
-      setImages(data.images || []);
+      // The detail endpoint already joins annotation status for every image.
+      const rows = data.images || [];
+      setImages(rows);
+      const first = rows.findIndex(img => img.status === initialFilter);
+      if (first >= 0) setCurrentImageIndex(first);
     } catch (error) {
       console.error("Error fetching dataset:", error);
       showToast("Error loading dataset. Make sure backend is running.", 'error');
     }
-  }, [datasetId, token, showToast, filterStatus]);
+  }, [datasetId, token, showToast, initialFilter]);
 
   useEffect(() => {
     if (datasetId) {
@@ -563,38 +556,31 @@ function AnnotationToolContent() {
     setReviewStatus('unlabeled');
 
     const img = images[index];
+    const request = ++requestNumber.current;
+    setLoadFailed(false);
+    setSaveStatus(null);
+    retryStatus.current = null;
     try {
       const response = await fetch(API_ENDPOINTS.ANNOTATIONS.GET_ANNOTATION(datasetId, img.id), {
-        headers: { "Authorization": `Bearer ${token}` }
+        headers: { Authorization: "Bearer " + token }
       });
-      if (latestImageIndexRequested.current !== index) return;
-      if (response.ok) {
-        const data = await response.json();
-        const fetchedBoxes = data.boxes || [];
-        boxesRef.current = fetchedBoxes;
-        setBoxes(fetchedBoxes);
-        setReviewStatus(data.status || 'annotated');
-        savedSnapshotRef.current = annotationSignature(fetchedBoxes, data.status || 'annotated');
-        setAnnotationType(data.annotation_type || (dataset?.type?.toLowerCase().includes('class') ? 'classification' : 'detection'));
-      } else {
-        boxesRef.current = [];
-        setBoxes([]);
-        setReviewStatus('unlabeled');
-        savedSnapshotRef.current = annotationSignature([], 'unlabeled');
-      }
-    } catch (error) {
-      if (latestImageIndexRequested.current === index) {
-        boxesRef.current = [];
-        setBoxes([]);
-        setReviewStatus('unlabeled');
-        savedSnapshotRef.current = annotationSignature([], 'unlabeled');
-      }
-    } finally {
-      if (latestImageIndexRequested.current === index) {
-        isImageLoadingRef.current = false;
-      }
+      if (!response.ok) throw new Error("Could not load annotations");
+      const data = await response.json();
+      if (requestNumber.current !== request) return;
+      const fetchedBoxes = data.boxes || [];
+      const status = data.status || img.status || "unlabeled";
+      const type = data.annotation_type || (dataset?.type?.toLowerCase().includes("class") ? "classification" : "detection");
+      boxesRef.current = fetchedBoxes;
+      setBoxes(fetchedBoxes);
+      setReviewStatus(status);
+      setAnnotationType(type);
+      setSelectedSplit(img.split || null);
+      savedSnapshotRef.current = annotationSignature(fetchedBoxes, status, img.split, type);
+      isImageLoadingRef.current = false;
+    } catch {
+      // Keep saving disabled until we know what is already on the server.
+      if (requestNumber.current === request) setLoadFailed(true);
     }
-    setSelectedSplit(img.split || null);
   }, [datasetId, images, token, dataset?.type]);
 
   const handleUploadImages = async (e) => {
@@ -659,7 +645,7 @@ function AnnotationToolContent() {
     });
     ro.observe(canvas);
     return () => ro.disconnect();
-  }, []);
+  }, [images.length > 0]);
 
   useEffect(() => {
     if (activeTool !== 'ai') {
@@ -1510,7 +1496,16 @@ function AnnotationToolContent() {
 
     try {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const { brightness, contrast } = displayRef.current;
+      ctx.save();
+      try {
+        if (brightness !== 100 || contrast !== 100) {
+          ctx.filter = "brightness(" + brightness + "%) contrast(" + contrast + "%)";
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      } finally {
+        ctx.restore();
+      }
 
       // Read render-sync refs so drawCanvas never has stale state in its closure
       const activeTool = activeToolRef.current;
@@ -1804,7 +1799,7 @@ function AnnotationToolContent() {
   useEffect(() => {
     if (imageRef.current && imageRef.current.complete && canvasRef.current) drawCanvas();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentImageIndex]);
+  }, [currentImageIndex, display]);
 
   // Auto-save useEffect moved below handleSaveAnnotations to prevent ReferenceError (TDZ)
 
@@ -1813,9 +1808,9 @@ function AnnotationToolContent() {
 
     // CRITICAL: If the image annotations are still loading from the API,
     // never auto-save since it would overwrite the DB with our temporary empty state!
-    if (isImageLoadingRef.current) return false;
-
-    setSaveStatus('saving');
+    if (isImageLoadingRef.current || saving.current) return false;
+    retryStatus.current = statusOverride;
+    setSaveStatus("saving");
 
     const naturalWidth = imageRef.current?.naturalWidth || 0;
     const naturalHeight = imageRef.current?.naturalHeight || 0;
@@ -1823,7 +1818,7 @@ function AnnotationToolContent() {
     // Safety check: Don't save if dimensions are invalid (prevent div by zero in backend)
     if (naturalWidth === 0 || naturalHeight === 0) {
       console.warn("Cannot save annotations: Image dimensions not available");
-      setSaveStatus(null);
+      setSaveStatus("error");
       return false;
     }
 
@@ -1854,6 +1849,7 @@ function AnnotationToolContent() {
       }
     }
 
+    saving.current = true;
     try {
       const response = await fetch(API_ENDPOINTS.ANNOTATIONS.SAVE, {
         method: "POST",
@@ -1875,27 +1871,27 @@ function AnnotationToolContent() {
       });
 
       if (response.ok) {
-        savedSnapshotRef.current = annotationSignature(currentBoxesToSave, newStatus);
+        savedSnapshotRef.current = annotationSignature(currentBoxesToSave, newStatus, selectedSplit, annotationType);
+        retryStatus.current = null;
         setSaveStatus('saved');
         setReviewStatus(newStatus);
         // Update the status of the current image in the images array
         setImages(prevImages => prevImages.map((image, idx) =>
-          idx === currentImageIndex ? { ...image, status: newStatus } : image
+          idx === currentImageIndex ? { ...image, status: newStatus, split: selectedSplit } : image
         ));
-        setTimeout(() => setSaveStatus(null), 2000);
         const result = await response.json();
         if (result.progress) setStats(result.progress);
         else void fetchStats();
         return true;
       } else {
         setSaveStatus('error');
-        setTimeout(() => setSaveStatus(null), 3000);
         return false;
       }
     } catch (error) {
       setSaveStatus('error');
-      setTimeout(() => setSaveStatus(null), 3000);
       return false;
+    } finally {
+      saving.current = false;
     }
   }, [datasetId, images, currentImageIndex, dataset, token, reviewStatus, selectedSplit, annotationType, fetchStats]);
 
@@ -1967,31 +1963,28 @@ function AnnotationToolContent() {
 
   // Auto-save when the annotations actually differ from what was last saved.
   //
-  // This used to gate on `saveStatus`, which made it re-save forever. saveStatus
-  // returns to null 2s after a successful save while the debounce is 1s, so the
-  // cycle was: save → 'saved' (effect returns early) → 2s later null → schedule
-  // → save again, about every three seconds for as long as an image with any box
-  // was open, with nobody touching anything. Each pass cost a POST /save — which
-  // re-reads the dataset, re-checks the role on its own connection, upserts, and
-  // rewrites the YOLO label file — plus the fetchStats() that follows it.
-  //
-  // Comparing against the last persisted state fixes that and subsumes the two
-  // special cases the old version needed: a freshly loaded image is never dirty,
-  // and an image that loaded empty and unlabelled stays that way untouched.
   useEffect(() => {
-    if (isImageLoadingRef.current) return;
+    if (isImageLoadingRef.current || saveStatus === "error") return;
     if (!datasetId || !images[currentImageIndex]) return;
-    if (annotationSignature(boxes, reviewStatus) === savedSnapshotRef.current) return;
+    if (annotationSignature(boxes, reviewStatus, selectedSplit, annotationType) === savedSnapshotRef.current) return;
 
     const timeoutId = setTimeout(() => {
       handleSaveAnnotations();
     }, 1000); // 1s debounce
 
     return () => clearTimeout(timeoutId);
-  }, [boxes, reviewStatus, datasetId, images, currentImageIndex, handleSaveAnnotations]);
+  }, [boxes, reviewStatus, selectedSplit, annotationType, saveStatus, datasetId, images, currentImageIndex, handleSaveAnnotations]);
+
+  const readyToLeave = async () => {
+    if (loadFailed || !images.length) return true;
+    if (saving.current || isImageLoadingRef.current || saveStatus === "error") return false;
+    if (annotationSignature(boxesRef.current, reviewStatus, selectedSplit, annotationType) === savedSnapshotRef.current) return true;
+    const sent = boxesRef.current;
+    return await handleSaveAnnotations() && sent === boxesRef.current;
+  };
 
   const handleNavigation = async (direction) => {
-    await handleSaveAnnotations();
+    if (!await readyToLeave()) return;
 
     let nextInternalIndex = -1;
 
@@ -2050,12 +2043,12 @@ function AnnotationToolContent() {
   };
 
   // Calculate counts for filters
-  const counts = images.reduce((acc, img) => {
+  const counts = useMemo(() => images.reduce((acc, img) => {
     const status = img.status || 'unlabeled';
     acc[status] = (acc[status] || 0) + 1;
     acc.all = (acc.all || 0) + 1;
     return acc;
-  }, { all: 0, unlabeled: 0, predicted: 0, annotated: 0, reviewed: 0 });
+  }, { all: 0, unlabeled: 0, predicted: 0, annotated: 0, reviewed: 0 }), [images]);
 
   if (!dataset) {
     return (
@@ -2096,12 +2089,13 @@ function AnnotationToolContent() {
       )}
 
       {/* Header */}
-      <header className="border-b border-white/5 bg-zinc-950/90 backdrop-blur-xl shrink-0 z-50 h-[56px]">
+      <header className="border-b border-white/5 bg-zinc-950/90 backdrop-blur-xl shrink-0 z-40 py-2">
         <div className="px-4 h-full">
-          <div className="flex items-center justify-between h-full">
+          <div className="flex flex-wrap gap-2 items-center justify-between h-full">
             <div className="flex items-center gap-3">
               <Button
-                onClick={() => {
+                onClick={async () => {
+                  if (!await readyToLeave()) return;
                   if (datasetId) router.push(`/project/${datasetId}`);
                   else router.push('/dashboard');
                 }}
@@ -2114,7 +2108,7 @@ function AnnotationToolContent() {
               </Button>
               <div className="h-6 w-px bg-white/10" />
               <div>
-                <h1 className="text-sm font-semibold">{dataset?.name || 'Loading...'}</h1>
+                <h1 className="max-w-44 truncate text-sm font-semibold">{dataset?.name || 'Loading...'}</h1>
                 <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
                   <span className={filterStatus !== 'all' ? 'text-indigo-400 font-medium' : ''}>
                     {currentFilteredIndex + 1} / {filteredImages.length}
@@ -2126,35 +2120,33 @@ function AnnotationToolContent() {
             </div>
 
             <div className="flex items-center gap-2">
-              {/* Save Status Indicator */}
-              {saveStatus && (
-                <Badge variant="outline" className={`text-xs ${saveStatus === 'saving' ? 'border-amber-500/30 text-amber-400' :
-                  saveStatus === 'saved' ? 'border-emerald-500/30 text-emerald-400' :
-                    'border-red-500/30 text-red-400'
-                  }`}>
-                  {saveStatus === 'saving' ? '● Saving...' : saveStatus === 'saved' ? '✓ Saved' : '✕ Error'}
-                </Badge>
+              <AnnotationControls focus={focus} setFocus={setFocus} panel={panel} setPanel={setPanel}
+                help={help} setHelp={setHelp} display={display} setDisplay={setDisplay} />
+              {saveStatus === "error" ? (
+                <Button variant="destructive" size="sm" onClick={() => handleSaveAnnotations(retryStatus.current)}>
+                  Retry save
+                </Button>
+              ) : saveStatus && (
+                <span role="status" className="text-xs text-zinc-300">{saveStatus === "saving" ? "Saving…" : "Saved"}</span>
               )}
-
-              {stats && (
-                <Badge variant="outline" className="border-white/10 text-xs">
-                  {stats.annotated_images || 0}/{stats.total_images || 0} done
-                </Badge>
-              )}
-              <Badge className="bg-indigo-500/20 text-indigo-300 border-indigo-500/30 text-xs">
-                {boxesRef.current.length} box{boxesRef.current.length !== 1 ? 'es' : ''}
-              </Badge>
+              {stats && <span className="hidden text-xs text-zinc-400 lg:inline">{stats.annotated_images}/{stats.total_images} done</span>}
             </div>
           </div>
         </div>
       </header>
-
-      {/* Main Content */}
-      <main className="flex-1 min-h-0 overflow-hidden">
-        <div className="grid grid-cols-[280px_1fr_280px] h-full">
-
+      <main className="relative flex-1 min-h-0 overflow-hidden">
+        {loadFailed && (
+          <div role="alert" className="absolute inset-0 z-30 grid place-content-center gap-4 bg-zinc-950/90">
+            Could not load annotations.
+            <Button onClick={() => loadImage(currentImageIndex)}>Retry loading</Button>
+            <Button variant="outline" onClick={() => handleNavigation("next")}>Skip image</Button>
+          </div>
+        )}
+        {panel && <button aria-label="Close panel" className="absolute inset-0 z-10 bg-black/60 lg:hidden" onClick={() => setPanel(null)} />}
+        <div className={focus ? "grid grid-rows-1 h-full" : "grid grid-rows-1 h-full lg:grid-cols-[268px_minmax(0,1fr)_268px]"}>
           {/* Left Sidebar - Filters & Classes */}
-          <div className="border-r border-white/10 bg-black/60 backdrop-blur-xl flex flex-col h-full shadow-2xl relative z-10">
+          <div className={(panel === "tools" ? "flex" : "hidden") + (focus ? "" : " lg:flex") +
+            " absolute lg:relative inset-y-0 left-0 z-20 w-[268px] flex-col overflow-y-auto border-r bg-zinc-950"}>
 
             {/* Filter Section */}
             <div className="p-5 border-b border-white/10 space-y-4">
@@ -2273,6 +2265,10 @@ function AnnotationToolContent() {
                           return scoreB - scoreA; // Descending
                         });
 
+                        if (!await readyToLeave()) {
+                          toast.dismiss(toastId);
+                          return;
+                        }
                         setImages(sorted);
                         setCurrentImageIndex(0);
                         setFilterStatus('unlabeled'); // Switch to unlabeled to see the sorted ones
@@ -2640,7 +2636,7 @@ function AnnotationToolContent() {
           </div>
 
           {/* Center - Canvas */}
-          <div className="bg-zinc-900/50 relative flex flex-col h-full overflow-hidden">
+          <div className="bg-zinc-900/50 relative flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
             <div ref={containerRef} className="flex-1 flex items-center justify-center p-4 overflow-hidden relative">
               {currentImage ? (
                 <div className="relative w-full h-full flex items-center justify-center" style={{ transform: `scale(${zoom})`, transition: 'transform 0.2s ease' }}>
@@ -2772,7 +2768,7 @@ function AnnotationToolContent() {
                     <div
                       key={img.id || `img-${idx}`}
                       onClick={async () => {
-                        await handleSaveAnnotations();
+                        if (!await readyToLeave()) return;
                         const originalIdx = img.originalIndex;
                         setCurrentImageIndex(originalIdx);
                       }}
@@ -2834,7 +2830,8 @@ function AnnotationToolContent() {
           </div>
 
           {/* Right Sidebar - Annotations & Actions */}
-          <div className="border-l border-white/10 bg-black/60 backdrop-blur-xl p-5 overflow-y-auto custom-scrollbar space-y-6 shadow-2xl relative z-10">
+          <div className={(panel === "actions" ? "block" : "hidden") + (focus ? "" : " lg:block") +
+            " absolute lg:relative inset-y-0 right-0 z-20 w-[268px] border-l bg-zinc-950 p-5 overflow-y-auto space-y-6"}>
             {/* Review Controls */}
             <div className="p-4 bg-white/5 backdrop-blur-md rounded-xl border border-white/10 space-y-3 mb-4 shadow-inner">
               <h3 className="font-medium text-xs text-gray-500 uppercase tracking-wider mb-2">Review</h3>
@@ -2861,7 +2858,7 @@ function AnnotationToolContent() {
                   <SelectContent>
                     <SelectItem value="unassigned">Unassigned (Auto)</SelectItem>
                     <SelectItem value="train">Train</SelectItem>
-                    <SelectItem value="valid">Validation</SelectItem>
+                    <SelectItem value="val">Validation</SelectItem>
                     <SelectItem value="test">Test</SelectItem>
                   </SelectContent>
                 </Select>
@@ -2914,7 +2911,7 @@ function AnnotationToolContent() {
                 <CopyPlus className="mr-2 w-3.5 h-3.5" /> Apply to All Images
               </Button>
               <Button
-                onClick={() => setShowAutoLabel(true)}
+                onClick={async () => { if (await readyToLeave()) setShowAutoLabel(true); }}
                 className="w-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 h-9 text-sm border-0"
               >
                 <Sparkles className="mr-2 w-3.5 h-3.5" /> Auto Label
@@ -2922,7 +2919,7 @@ function AnnotationToolContent() {
               <Button
                 onClick={async () => {
                   if (!datasetId) return;
-                  await handleSaveAnnotations();
+                  if (!await readyToLeave()) return;
                   router.push(`/project/${datasetId}?tab=generate`);
                 }}
                 variant="outline"
@@ -3028,7 +3025,7 @@ function AnnotationToolContent() {
             onClick={() => !isPropagating && setShowPropagateModal(false)}
           />
           {/* Panel */}
-          <div className="relative z-10 w-[420px] bg-zinc-900 border border-white/10 rounded-2xl shadow-2xl p-6 flex flex-col gap-5">
+          <div className="relative z-10 w-full max-w-[420px] bg-zinc-900 border border-white/10 rounded-2xl shadow-2xl p-6 flex flex-col gap-5">
             {/* Header */}
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center flex-shrink-0">
