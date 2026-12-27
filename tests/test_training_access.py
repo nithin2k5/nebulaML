@@ -152,7 +152,7 @@ def test_dataset_scoped_endpoints_check_the_role(endpoint, minimum):
 
 def test_dataset_role_helper_refuses_an_unknown_dataset(monkeypatch):
     from fastapi import HTTPException
-    monkeypatch.setattr(training.DatasetService, "get_dataset", staticmethod(lambda _id: None))
+    monkeypatch.setattr(training.DatasetService, "get_metadata", staticmethod(lambda _id: None))
     with pytest.raises(HTTPException) as exc:
         training._require_dataset_role("nope", ALICE, "viewer")
     assert exc.value.status_code == 404

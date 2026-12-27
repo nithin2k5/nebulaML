@@ -1,12 +1,21 @@
 import hashlib
 import json
+import threading
 from pathlib import Path
 from typing import Any, Dict, List
 
 import numpy as np
 
-from app.db.session import get_db_connection
+from app.db.session import db_cursor
 from app.services.database import DatasetService
+
+
+# Fixed lock count avoids retaining datasets indefinitely in the single API process.
+_build_locks = [threading.RLock() for _ in range(64)]
+
+
+def build_lock(dataset_id: str):
+    return _build_locks[hash(dataset_id) % len(_build_locks)]
 
 
 def prepare_splits(dataset_id: str, split_ratio: Dict = None) -> None:
@@ -34,8 +43,19 @@ def prepare_splits(dataset_id: str, split_ratio: Dict = None) -> None:
     needs_split = list(needs_split)
     rng.shuffle(needs_split)
 
-    for img_data, split in zip(needs_split, assign_splits(annotated_images, needs_split, split_ratio)):
-        DatasetService.update_image_split(dataset_id, img_data['id'], split)
+    assignments = assign_splits(annotated_images, needs_split, split_ratio)
+    with db_cursor(commit=True) as cursor:
+        for split in SPLIT_ORDER:
+            ids = [img["id"] for img, value in zip(needs_split, assignments) if value == split]
+            for start in range(0, len(ids), 500):
+                batch = ids[start:start + 500]
+                placeholders = ",".join(["%s"] * len(batch))
+                cursor.execute(
+                    f"UPDATE dataset_images SET split = %s WHERE dataset_id = %s "
+                    f"AND split IS NULL AND annotated = TRUE AND id IN ({placeholders})",
+                    (split, dataset_id, *batch),
+                )
+        cursor.execute("UPDATE datasets SET updated_at = CURRENT_TIMESTAMP WHERE id = %s", (dataset_id,))
 
 
 SPLIT_ORDER = ("train", "val", "test")
@@ -70,72 +90,36 @@ def assign_splits(annotated_images: List[Dict], needs_split: List[Dict], split_r
     return chosen
 
 
-def compute_manifest(dataset_id: str) -> Dict[str, Any]:
+def compute_manifest(dataset_id: str, *, include_images: bool = False) -> Dict[str, Any]:
     """
     Computes a content hash of the dataset's current state.
     Includes: image bytes + label bytes + split assignment.
-    Must run under a single connection to ensure read isolation.
+    Fetch labels and paths in a single statement, then release the connection
+    before streaming the image files.
     """
-    conn = get_db_connection()
-    if not conn:
-        raise RuntimeError("Database connection failed")
-
-    try:
-        # Use a single connection for reading to minimize interleaving
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute("START TRANSACTION READ ONLY")
-
-        # Read dataset images
+    with db_cursor(dictionary=True) as cursor:
         cursor.execute("""
-            SELECT id, filename, path, split, annotated
-            FROM dataset_images
-            WHERE dataset_id = %s AND annotated = TRUE
+            SELECT i.id, i.filename, i.path, i.split, i.annotated, a.boxes
+            FROM dataset_images i LEFT JOIN annotations a
+              ON a.dataset_id = i.dataset_id AND a.image_id = i.id
+            WHERE i.dataset_id = %s AND i.annotated = TRUE
+            ORDER BY i.uploaded_at, i.id
         """, (dataset_id,))
         images = cursor.fetchall()
 
-        image_tuples = []
-        for img in images:
-            img_id = img["id"]
-            img_path = Path(img["path"])
-            split = img.get("split") or "none"
-
-            # Fetch annotation for this image
-            cursor.execute("""
-                SELECT boxes
-                FROM annotations
-                WHERE dataset_id = %s AND image_id = %s
-            """, (dataset_id, img_id))
-            ann_row = cursor.fetchone()
-
-            label_bytes = b""
-            if ann_row and ann_row.get("boxes"):
-                # We use the JSON dump of the boxes as the label content
-                label_bytes = json.dumps(json.loads(ann_row["boxes"]), sort_keys=True).encode("utf-8")
-
-            img_bytes = b""
-            if img_path.exists():
-                try:
-                    with open(img_path, "rb") as f:
-                        img_bytes = f.read()
-                except Exception:
-                    pass
-
-            # Compute per-image hash
+    image_tuples = []
+    for img in images:
+        h = hashlib.sha256()
+        try:
+            with open(img["path"], "rb") as f:
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    h.update(chunk)
+        except OSError:
             h = hashlib.sha256()
-            h.update(img_bytes)
-            h.update(label_bytes)
-            image_hash = h.hexdigest()
-
-            image_tuples.append((img_id, image_hash, split))
-
-        cursor.execute("COMMIT")
-
-    except Exception as e:
-        conn.rollback()
-        raise e
-    finally:
-        cursor.close()
-        conn.close()
+        if img["boxes"]:
+            img["boxes"] = json.loads(img["boxes"])
+            h.update(json.dumps(img["boxes"], sort_keys=True).encode("utf-8"))
+        image_tuples.append((img["id"], h.hexdigest(), img.get("split") or "none"))
 
     # Sort tuples to ensure deterministic manifest hash
     image_tuples.sort(key=lambda x: x[0])
@@ -147,7 +131,8 @@ def compute_manifest(dataset_id: str) -> Dict[str, Any]:
     return {
         "manifest_hash": manifest_h.hexdigest(),
         "image_count": len(image_tuples),
-        "tuples": image_tuples
+        "tuples": image_tuples,
+        **({"images": images} if include_images else {}),
     }
 
 class PreflightResultService:

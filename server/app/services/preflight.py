@@ -1,4 +1,3 @@
-import hashlib
 import logging
 from collections import defaultdict
 from pathlib import Path
@@ -20,7 +19,7 @@ try:
 except ImportError:
     HAS_NUMPY = False
 
-from app.services.database import AnnotationService, DatasetService
+from app.services.database import DatasetService
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +32,13 @@ class PreflightPipeline:
 
     @staticmethod
     def run_all(dataset_id: str) -> Dict[str, Any]:
+        from app.services.dataset_manifest import build_lock
+
+        with build_lock(dataset_id):
+            return PreflightPipeline._run_locked(dataset_id)
+
+    @staticmethod
+    def _run_locked(dataset_id: str) -> Dict[str, Any]:
         import datetime
 
         from app.services.dataset_manifest import (
@@ -45,15 +51,20 @@ class PreflightPipeline:
         prepare_splits(dataset_id)
 
         # 2. Compute manifest hash
-        manifest = compute_manifest(dataset_id)
+        manifest = compute_manifest(dataset_id, include_images=True)
 
-        dataset = DatasetService.get_dataset(dataset_id)
+        dataset = DatasetService.get_metadata(dataset_id)
         if not dataset:
             raise ValueError(f"Dataset {dataset_id} not found")
 
-        images = DatasetService.get_dataset_images(dataset_id)
-        annotated_images = [img for img in images if img.get("annotated", False)]
+        annotated_images = manifest["images"]
         dataset_classes = dataset.get("classes", [])
+        previous = PreflightResultService.get_latest(dataset_id)
+        if (previous and previous.get("manifest_hash") == manifest["manifest_hash"]
+                and previous.get("classes") == dataset_classes and previous.get("imagehash") == HAS_IMAGEHASH):
+            age = datetime.datetime.now() - datetime.datetime.fromisoformat(previous["computed_at"])
+            if 0 <= age.total_seconds() < 300:
+                return previous
 
         reports = []
 
@@ -83,6 +94,8 @@ class PreflightPipeline:
         result = {
             "success": True,
             "dataset_id": dataset_id,
+            "classes": dataset_classes,
+            "imagehash": HAS_IMAGEHASH,
             "annotated_images": len(annotated_images),
             "reports": reports,
             "blockers": blockers,
@@ -103,8 +116,7 @@ class PreflightPipeline:
             "corrupt_images": [],
             "annotations": {}, # img_id -> list of boxes
             "image_dims": {}, # img_id -> (w, h)
-            "image_hashes": {}, # hash -> list of img_ids
-            "phash_list": [], # (img_id, phash, dhash)
+            "phash_list": [], # (img_id, phash)
         }
 
         for img in annotated_images:
@@ -123,25 +135,14 @@ class PreflightPipeline:
                     if HAS_IMAGEHASH:
                         try:
                             ph = imagehash.phash(pil_img)
-                            dh = imagehash.dhash(pil_img)
-                            data["phash_list"].append((img_id, ph, dh))
+                            data["phash_list"].append((img_id, ph))
                         except Exception:
                             pass
-
-                with open(img_path, 'rb') as f:
-                    img_hash = hashlib.md5(f.read()).hexdigest()
-                    if img_hash not in data["image_hashes"]:
-                        data["image_hashes"][img_hash] = []
-                    data["image_hashes"][img_hash].append(img_id)
 
             except Exception:
                 data["corrupt_images"].append(img_id)
 
-            annotation = AnnotationService.get_annotation(dataset_id, img_id)
-            if annotation:
-                data["annotations"][img_id] = annotation.get("boxes", [])
-            else:
-                data["annotations"][img_id] = []
+            data["annotations"][img_id] = img.get("boxes") or []
 
         return data
 
@@ -341,21 +342,8 @@ class PreflightPipeline:
         # 2. Perceptual-hash near-duplicate detection across splits
         near_dups = []
         if HAS_IMAGEHASH and data["phash_list"]:
-            phash_list = data["phash_list"]
-            img_id_to_split = {img["id"]: img.get("split", "none") for img in data["images"]}
-
-            for i in range(len(phash_list)):
-                id_a, ph_a, _ = phash_list[i]
-                split_a = img_id_to_split.get(id_a)
-                for j in range(i + 1, len(phash_list)):
-                    id_b, ph_b, _ = phash_list[j]
-                    split_b = img_id_to_split.get(id_b)
-
-                    if split_a != split_b and split_a != "none" and split_b != "none":
-                        if ph_a - ph_b <= 10:  # Threshold
-                            near_dups.append(id_a)
-
-        near_dups = list(set(near_dups))
+            splits = {img["id"]: img.get("split") for img in data["images"]}
+            near_dups = _cross_split_matches(data["phash_list"], splits)
         if near_dups:
             reports.append({
                 "stage": "C_Distributional",
@@ -440,3 +428,24 @@ class PreflightPipeline:
             })
 
         return reports
+
+def _cross_split_matches(hashes, splits):
+    """Preserve the earlier image of each matching pair, in input order."""
+    groups = defaultdict(list)
+    for i, (image_id, phash) in enumerate(hashes):
+        split = splits.get(image_id)
+        if split and split != "none":
+            groups[split].append((i, np.packbits(phash.hash)))
+    bits = np.unpackbits(np.arange(256, dtype=np.uint8)[:, None], axis=1).sum(axis=1, dtype=np.uint8)
+    matched = set()
+    # Bounded blocks keep temporary distances independent of dataset size.
+    batches = [(np.array([i for i, _ in group]), np.stack([v for _, v in group]))
+               for group in groups.values()]
+    for pos, (ids, left) in enumerate(batches):
+        for other_ids, right in batches[pos + 1:]:
+            for i in range(0, len(left), 256):
+                for j in range(0, len(right), 256):
+                    xor = left[i:i + 256, None] ^ right[None, j:j + 256]
+                    a, b = np.nonzero(bits[xor].sum(axis=2) <= 10)
+                    matched.update(np.minimum(ids[i + a], other_ids[j + b]).tolist())
+    return [hashes[i][0] for i in sorted(matched)]

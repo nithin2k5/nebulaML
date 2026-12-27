@@ -203,7 +203,7 @@ def _get_owned_job(job_id: str, current_user: dict, minimum: str = "viewer") -> 
 def _require_dataset_role(dataset_id: str, current_user: dict, minimum: str) -> dict:
     """404 for an unknown dataset, 403 below *minimum* role. Returns the dataset."""
     from app.core.access import require_role
-    dataset = DatasetService.get_dataset(dataset_id)
+    dataset = DatasetService.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], minimum)
@@ -1021,7 +1021,7 @@ async def preflight_check(dataset_id: str, current_user: dict = Depends(get_curr
     _require_dataset_role(dataset_id, current_user, "admin")
     try:
         from app.services.preflight import PreflightPipeline
-        return PreflightPipeline.run_all(dataset_id)
+        return await asyncio.to_thread(PreflightPipeline.run_all, dataset_id)
     except Exception as e:
         logger.error(f"Preflight check failed: {e}")
         return {
