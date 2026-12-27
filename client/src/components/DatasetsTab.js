@@ -2,9 +2,11 @@
 
 import { useAuth } from "@/context/AuthContext";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import Link from "next/link";
+import { Progress } from "@/components/ui/progress";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -15,18 +17,21 @@ import { cn } from "@/lib/utils";
 import { toast } from 'sonner';
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
-  Plus, Image, Box, Trash2, Download, Cpu,
-  Database, ChevronRight, Upload, Folder, Check,
-  FolderKanban
+  Plus, LayoutGrid, List, MoreHorizontal, Folder, Trash2, Download
 } from "lucide-react";
 
-export default function DatasetsTab() {
+export default function DatasetsTab({ initialCreate = false }) {
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("updated");
+  const [compact, setCompact] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [failed, setFailed] = useState(false);
   const confirm = useConfirm();
   const [datasets, setDatasets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [newDataset, setNewDataset] = useState({ name: "", description: "", classes: "" });
   const exportIntervalsRef = useRef([]);
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useState(initialCreate);
   const router = useRouter();
   const { token } = useAuth();
 
@@ -42,6 +47,7 @@ export default function DatasetsTab() {
 
   const fetchDatasets = async () => {
     setLoading(true);
+    setFailed(false);
     try {
       const headers = { "Authorization": `Bearer ${token}` };
       const response = await fetch(API_ENDPOINTS.DATASETS.CARDS, { headers });
@@ -49,7 +55,7 @@ export default function DatasetsTab() {
       const { datasets } = await response.json();
       setDatasets(datasets);
     } catch (error) {
-      console.error(error);
+      setFailed(true);
       toast.error("Failed to fetch datasets");
     } finally {
       setLoading(false);
@@ -72,6 +78,7 @@ export default function DatasetsTab() {
       return;
     }
 
+    setCreating(true);
     try {
       const response = await fetch(API_ENDPOINTS.DATASETS.CREATE, {
         method: "POST",
@@ -102,6 +109,8 @@ export default function DatasetsTab() {
       }
     } catch (error) {
       toast.error("Error: " + error.message);
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -199,222 +208,126 @@ export default function DatasetsTab() {
     }
   };
 
+  const visible = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    const matches = datasets.filter(d =>
+      [d.name, d.description, ...(d.classes || [])].some(value => value?.toLowerCase().includes(term))
+    );
+    if (sort === "name") matches.sort((a, b) => a.name.localeCompare(b.name));
+    if (sort === "size") matches.sort((a, b) => b.stats.total_images - a.stats.total_images);
+    return matches;
+  }, [datasets, query, sort]);
+
   return (
-    <div className="space-y-8 animate-fade-in text-white font-sans">
-      <div className="flex items-center justify-between border-b border-white/20 pb-6">
-        <div>
-          <h2 className="text-xl font-bold tracking-widest uppercase text-white">PROJECTS_DB</h2>
-          <p className="text-xs font-mono text-gray-500 uppercase mt-1">Manage and annotate object detection schemas.</p>
-        </div>
+    <section className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Projects</h1>
         <Dialog open={showCreate} onOpenChange={setShowCreate}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 w-4 h-4" /> [ ALLOCATE_PROJECT ]
-            </Button>
-          </DialogTrigger>
+          <DialogTrigger asChild><Button><Plus size={16} /> New project</Button></DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>INIT_PROJECT_SCHEMA</DialogTitle>
-              <DialogDescription>Define your dataset matrix and object classifications.</DialogDescription>
+              <DialogTitle>Create a project</DialogTitle>
+              <DialogDescription>Choose the objects you want to label. You can add more classes later.</DialogDescription>
             </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label className="text-[10px] font-mono text-violet-400">SCHEMA_NAME</Label>
-                <Input
-                  placeholder="e.g., TRAFFIC_SIGNS_V1"
-                  value={newDataset.name}
-                  onChange={e => setNewDataset({ ...newDataset, name: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label className="text-[10px] font-mono text-violet-400">META_DESCRIPTION <span className="text-gray-600">[OPTIONAL]</span></Label>
-                <Input
-                  placeholder="System description..."
-                  value={newDataset.description}
-                  onChange={e => setNewDataset({ ...newDataset, description: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label className="text-[10px] font-mono text-violet-400">CLASS_VECTORS <span className="text-gray-600">[COMMA_SEPARATED]</span></Label>
-                <Input
-                  placeholder="stop, yield, limit"
-                  value={newDataset.classes}
-                  onChange={e => setNewDataset({ ...newDataset, classes: e.target.value })}
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setShowCreate(false)}>[ ABORT ]</Button>
-              <Button onClick={handleCreateDataset}>[ EXECUTE_INIT ]</Button>
-            </DialogFooter>
+            <form className="space-y-4" onSubmit={e => { e.preventDefault(); handleCreateDataset(); }}>
+              {[
+                ["name", "Project name", "Traffic signs"],
+                ["description", "Description (optional)", "Street photos from downtown"],
+                ["classes", "Classes, separated by commas", "Stop sign, speed limit, yield"]
+              ].map(([field, label, placeholder]) => (
+                <div key={field} className="space-y-2">
+                  <Label htmlFor={field}>{label}</Label>
+                  <Input id={field} placeholder={placeholder} required={field !== "description"}
+                    value={newDataset[field]} onChange={e => setNewDataset({ ...newDataset, [field]: e.target.value })} />
+                </div>
+              ))}
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
+                <Button disabled={creating}>{creating ? "Creating…" : "Create project"}</Button>
+              </DialogFooter>
+            </form>
           </DialogContent>
         </Dialog>
       </div>
-
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[...Array(3)].map((_, i) => (
-            <Card key={i} className="h-48 rounded-none bg-white/5 animate-pulse border border-white/10" />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input className="flex-1 min-w-48" type="search" aria-label="Search projects" placeholder="Search by name, description or class"
+          value={query} onChange={e => setQuery(e.target.value)} />
+        <select aria-label="Sort projects" value={sort} onChange={e => setSort(e.target.value)}
+          className="h-10 rounded-lg border bg-zinc-900 px-3 text-sm">
+          <option value="updated">Recently updated</option>
+          <option value="name">Name A–Z</option>
+          <option value="size">Most images</option>
+        </select>
+        {[LayoutGrid, List].map((Icon, index) => (
+          <Button key={index} size="icon" variant={compact === !!index ? "secondary" : "ghost"}
+            aria-label={index ? "List view" : "Grid view"} aria-pressed={compact === !!index} onClick={() => setCompact(!!index)}>
+            <Icon size={18} />
+          </Button>
+        ))}
+      </div>
+      {loading ? <p role="status">Loading projects…</p> : failed ? (
+        <Button variant="outline" onClick={fetchDatasets}>Retry loading projects</Button>
+      ) : !visible.length ? (
+        <div className="rounded-xl border border-dashed py-12 text-center space-y-4">
+          <p>{datasets.length ? "No matching projects" : "Create your first project to start labeling images."}</p>
+          {datasets.length ? <Button variant="outline" onClick={() => setQuery("")}>Clear search</Button>
+            : <Button onClick={() => setShowCreate(true)}>Create project</Button>}
+        </div>
+      ) : (
+        <div className={cn("grid gap-4", !compact && "md:grid-cols-2 xl:grid-cols-3")}>
+          {visible.map(dataset => (
+            <ProjectCard key={dataset.id} dataset={dataset} compact={compact} token={token}
+              onExport={handleExport} onDelete={handleDelete} />
           ))}
         </div>
-      ) : datasets.length === 0 ? (
-        <Card className="py-20 text-center rounded-none border border-white/20 bg-black max-w-2xl mx-auto">
-          <CardContent className="flex flex-col items-center justify-center pt-6">
-            <div className="w-16 h-16 border border-violet-500/30 bg-violet-500/10 flex items-center justify-center mb-6 text-violet-400">
-              <Folder className="w-8 h-8" />
-            </div>
-            <h3 className="text-lg font-bold mb-3 uppercase tracking-widest text-white">DB_EMPTY // NO_PROJECTS_FOUND</h3>
-            <p className="text-xs font-mono text-gray-500 mb-8 max-w-md mx-auto uppercase">
-              No datasets allocated. Initialize a new project schema to commence ML pipeline.
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-left max-w-xl mx-auto mb-10 w-full">
-              <div className="p-4 bg-black border border-white/20">
-                <div className="text-xs font-mono font-bold text-violet-400 mb-2">SEQ_01</div>
-                <h4 className="font-bold text-xs uppercase mb-1">ALLOCATE</h4>
-                <p className="text-[10px] font-mono text-gray-500 uppercase">Define classes & metadata</p>
-              </div>
-              <div className="p-4 bg-black border border-white/20 opacity-70">
-                <div className="text-xs font-mono font-bold text-emerald-400 mb-2">SEQ_02</div>
-                <h4 className="font-bold text-xs uppercase mb-1">INGEST</h4>
-                <p className="text-[10px] font-mono text-gray-500 uppercase">Upload imagery & labels</p>
-              </div>
-              <div className="p-4 bg-black border border-white/20 opacity-70">
-                <div className="text-xs font-mono font-bold text-amber-400 mb-2">SEQ_03</div>
-                <h4 className="font-bold text-xs uppercase mb-1">TRAIN</h4>
-                <p className="text-[10px] font-mono text-gray-500 uppercase">Execute YOLO training</p>
-              </div>
-            </div>
-
-            <Button onClick={() => setShowCreate(true)}>
-              <Plus className="mr-2 w-4 h-4" /> [ INIT_FIRST_PROJECT ]
-            </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {datasets?.map((dataset, dsIdx) => {
-            const total = dataset.stats?.total_images || 0;
-            const annotated = dataset.stats?.annotated_images || 0;
-            const progress = total > 0 ? Math.round((annotated / total) * 100) : 0;
-
-            return (
-              <Card
-                key={dataset.id || `ds-${dsIdx}`}
-                className="group relative rounded-none bg-black border border-white/20 hover:border-violet-500/50 transition-colors flex flex-col h-full"
-              >
-                <CardContent className="p-6 flex flex-col h-full z-10 pt-8">
-                  {/* Header */}
-                  <div className="flex items-start justify-between mb-4 gap-3">
-                    <div className="flex items-center gap-4 w-full overflow-hidden">
-                      <div className="w-10 h-10 border border-violet-500/30 bg-violet-500/10 flex items-center justify-center text-violet-400 transition-colors group-hover:bg-violet-500 group-hover:text-black">
-                        <FolderKanban className="w-5 h-5" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="font-bold text-sm text-white uppercase tracking-widest truncate" title={dataset.name}>{dataset.name}</h3>
-                        {dataset.description ? (
-                          <p className="text-[10px] font-mono text-gray-500 uppercase truncate mt-0.5" title={dataset.description}>{dataset.description}</p>
-                        ) : (
-                          <p className="text-[10px] font-mono text-gray-600 uppercase mt-0.5">NO_META</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Stats Grid */}
-                  <div className="grid grid-cols-3 gap-0 my-4 border border-white/10 bg-black/50">
-                    <div className="flex flex-col items-center justify-center p-3 border-r border-white/10">
-                      <div className="flex items-center gap-1.5 text-[10px] font-mono text-gray-500 uppercase mb-1">
-                        <span>IMGS</span>
-                      </div>
-                      <span className="text-sm font-bold font-mono text-white">{total}</span>
-                    </div>
-                    <div className="flex flex-col items-center justify-center p-3 border-r border-white/10">
-                      <div className="flex items-center gap-1.5 text-[10px] font-mono text-gray-500 uppercase mb-1">
-                        <span>CLS</span>
-                      </div>
-                      <span className="text-sm font-bold font-mono text-white">{dataset.classes?.length || 0}</span>
-                    </div>
-                    <div className="flex flex-col items-center justify-center p-3">
-                      <div className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-500/70 uppercase mb-1">
-                        <span>REV</span>
-                      </div>
-                      <span className="text-sm font-bold font-mono text-emerald-400">{dataset.stats?.reviewed_images || 0}</span>
-                    </div>
-                  </div>
-
-                  {/* Progress & Classes */}
-                  <div className="mt-auto space-y-4 pt-2">
-                    {/* Class badges */}
-                    {dataset.classes?.length > 0 ? (
-                      <div className="flex flex-wrap gap-2 min-h-[24px]">
-                        {dataset.classes.slice(0, 3).map((cls, i) => (
-                          <Badge key={i} variant="secondary">
-                            {cls}
-                          </Badge>
-                        ))}
-                        {dataset.classes.length > 3 && (
-                          <Badge variant="outline">
-                            +{dataset.classes.length - 3}
-                          </Badge>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="h-[24px]" />
-                    )}
-
-                    {/* Progress Bar */}
-                    <div className="bg-black border border-white/10 p-2">
-                      <div className="flex justify-between items-center mb-2">
-                        <span className="text-[10px] font-mono font-bold text-gray-500 uppercase tracking-widest">ANN_PROGRESS</span>
-                        <span className={cn(
-                          "text-[10px] font-mono font-bold uppercase",
-                          progress === 100 ? "text-emerald-400" : progress > 0 ? "text-violet-400" : "text-gray-500"
-                        )}>{progress}%</span>
-                      </div>
-                      <div className="h-1 bg-white/10 w-full overflow-hidden">
-                        <div
-                          className={cn(
-                            "h-full transition-all duration-1000 ease-out",
-                            progress === 100 ? "bg-emerald-500" : "bg-violet-500"
-                          )}
-                          style={{ width: `${progress}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-
-                {/* Actions */}
-                <div className="px-4 py-3 bg-black border-t border-white/10 flex items-center gap-2 relative z-10">
-                  <Button
-                    onClick={() => router.push(`/project/${dataset.id}`)}
-                    className="flex-1"
-                  >
-                    [ ACCESS_DB ] <ChevronRight className="ml-1 w-4 h-4" />
-                  </Button>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline" size="icon" aria-label="Export dataset"
-                      onClick={() => handleExport(dataset.id)}
-                      title="EXPORT"
-                    >
-                      <Download className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      variant="destructive" size="icon" aria-label="Delete dataset"
-                      onClick={() => handleDelete(dataset.id, dataset.name)}
-                      title="DELETE"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
       )}
-    </div>
+    </section>
+  );
+}
+
+function ProjectCard({ dataset, compact, token, onExport, onDelete }) {
+  const [broken, setBroken] = useState(false);
+  const { id, name, classes, preview, stats, your_role: role } = dataset;
+  const total = stats.total_images;
+  const labeled = stats.annotated_images;
+  const percent = total ? Math.min(100, Math.round(labeled * 100 / total)) : 0;
+  return (
+    <article className="relative min-w-0 overflow-hidden rounded-xl border bg-card hover:border-violet-400/60">
+      <Link href={"/project/" + id} className={cn("block focus-visible:ring-inset", compact && "flex items-center")}>
+        <div className={cn("grid grid-rows-1 overflow-hidden place-items-center bg-gradient-to-tr from-violet-950 to-zinc-800",
+          compact ? "ml-3 h-16 w-16 shrink-0 overflow-hidden rounded-lg" : "h-36")}>
+          {preview && !broken ? (
+            <img loading="lazy" alt="" className="h-full w-full object-cover min-h-0"
+              src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(id, preview, token, 320)} onError={() => setBroken(true)} />
+          ) : <Folder className="text-violet-300" />}
+        </div>
+        <div className={cn("min-w-0 flex-1 space-y-2 p-4", compact && "pr-14")}>
+          <h2 className="truncate font-semibold">{name}</h2>
+          {!compact && <p className="truncate text-sm text-zinc-400">{dataset.description || "No description"}</p>}
+          <p className="text-xs text-zinc-400">{total} images · {classes.length} classes · {stats.reviewed_images} reviewed</p>
+          <div className="flex justify-between text-xs"><span>{labeled} labeled</span><span>{percent}%</span></div>
+          <Progress aria-label="Images labeled" value={percent} />
+          {!compact && <div className="flex gap-1 overflow-hidden">
+            {classes.slice(0, 3).map((label, index) => <Badge key={index} variant="secondary" className="truncate">{label}</Badge>)}
+            {classes.length > 3 && <Badge variant="outline">+{classes.length - 3}</Badge>}
+          </div>}
+        </div>
+      </Link>
+      {["admin", "owner"].includes(role) && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="secondary" size="icon" className="absolute top-2 right-2" aria-label={"Actions for " + name}>
+              <MoreHorizontal size={18} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => onExport(id)}><Download size={16} /> Export</DropdownMenuItem>
+            {role === "owner" && <DropdownMenuItem onSelect={() => onDelete(id, name)} className="text-red-400">
+              <Trash2 size={16} /> Delete
+            </DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </article>
   );
 }

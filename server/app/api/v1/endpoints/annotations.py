@@ -220,16 +220,20 @@ def dataset_cards(current_user: dict = Depends(get_current_user)):
     with db_cursor(dictionary=True) as cursor:
         cursor.execute("""
             SELECT d.id, d.name, d.description, d.classes, d.total_images, d.annotated_images,
+                   d.created_at, d.updated_at, d.user_id, m.role,
+                   (SELECT i.filename FROM dataset_images i WHERE i.dataset_id = d.id
+                    ORDER BY i.uploaded_at DESC, i.id DESC LIMIT 1) AS preview,
                    (SELECT COUNT(DISTINCT a.image_id) FROM annotations a
                     WHERE a.dataset_id = d.id AND a.status = 'reviewed') AS reviewed_images
             FROM datasets d
-            WHERE d.user_id = %s OR EXISTS (
-                SELECT 1 FROM project_members m WHERE m.dataset_id = d.id AND m.user_id = %s
-            )
-            ORDER BY d.created_at DESC
+            LEFT JOIN project_members m ON m.dataset_id = d.id AND m.user_id = %s
+            WHERE d.user_id = %s OR m.id IS NOT NULL
+            ORDER BY d.updated_at DESC, d.id
         """, (user_id, user_id))
         datasets = cursor.fetchall()
     for ds in datasets:
+        role = ds.pop("role")
+        ds["your_role"] = "owner" if ds.pop("user_id") == user_id else role
         if isinstance(ds["classes"], str):
             ds["classes"] = json.loads(ds["classes"])
         ds["stats"] = {key: ds.pop(key) for key in ("total_images", "annotated_images", "reviewed_images")}
