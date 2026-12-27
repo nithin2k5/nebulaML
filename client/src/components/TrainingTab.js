@@ -1,5 +1,6 @@
 "use client";
 
+import WorkspaceImage from "@/components/WorkspaceImage";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -139,7 +140,7 @@ function JobDetails({ jobId, status }) {
       {cmUrl && (
         <div className="border border-white/5 bg-black/20 rounded-none p-3">
           <p className="text-xs font-semibold text-gray-400 mb-2 uppercase">Confusion Matrix</p>
-          <img src={cmUrl} alt="Confusion Matrix" className="w-full h-auto rounded-none" />
+          <WorkspaceImage src={cmUrl} alt="Confusion Matrix" className="w-full h-auto rounded-none" />
         </div>
       )}
       {perClass.length > 0 && (
