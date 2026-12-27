@@ -187,7 +187,7 @@ export default function ProjectPage() {
     return (
         <>
         <ProjectNavigation dataset={dataset} activeTab={activeTab} />
-        <main className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden">
+        <main className="flex h-[100dvh] min-w-0 flex-1 flex-col overflow-hidden">
             <header className="flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:px-6">
                 <MobileProjectMenu dataset={dataset} activeTab={activeTab} />
                 <h1 className="min-w-0 flex-1 truncate font-semibold" title={dataset.name}>{dataset.name}</h1>

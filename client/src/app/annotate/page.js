@@ -2077,7 +2077,7 @@ function AnnotationToolContent() {
   const currentImage = images[currentImageIndex];
 
   return (
-    <div className="h-screen bg-black text-foreground overflow-hidden flex flex-col">
+    <div className="h-[100dvh] bg-black text-foreground overflow-hidden flex flex-col">
       {/* Toast Notification */}
       {toastMessage && (
         <div className={`fixed top-4 right-4 z-[100] px-4 py-3 rounded-xl shadow-2xl text-sm font-medium animate-slide-up backdrop-blur-xl border ${toastMessage.type === 'error'
@@ -2734,7 +2734,7 @@ function AnnotationToolContent() {
             </div>
 
             {/* Zoom Controls */}
-            <div className="absolute bottom-20 right-4 flex flex-col gap-1 z-20">
+            <div className="absolute bottom-32 right-4 flex flex-col gap-1 z-20">
               <Button variant="ghost" size="icon" aria-label="Zoom in" onClick={() => handleZoom(0.25)} className="h-8 w-8 bg-black/60 backdrop-blur-sm border border-white/10 text-white hover:bg-white/10">
                 <ZoomIn className="w-3.5 h-3.5" />
               </Button>

@@ -77,7 +77,7 @@ export default function DashboardPage() {
   return (
     <ProtectedRoute>
       <OnboardingTour />
-      <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+      <div className="flex h-[100dvh] overflow-hidden bg-background text-foreground">
         {mobile && <button className="fixed inset-0 z-40 bg-black/70 lg:hidden" aria-label="Close navigation" onClick={() => setMobile(false)} />}
         <aside className={cn("fixed inset-y-0 z-50 flex-col border-r bg-card p-3 lg:static lg:flex",
           small ? "w-16" : "w-56", mobile ? "flex" : "hidden")}>

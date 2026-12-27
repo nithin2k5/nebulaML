@@ -54,7 +54,7 @@ export function MobileProjectMenu(props) {
 
 export default function ProjectNavigation(props) {
     return (
-        <aside className="hidden h-dvh w-52 shrink-0 overflow-y-auto border-r bg-card p-3 lg:block">
+        <aside className="hidden h-[100dvh] w-52 shrink-0 overflow-y-auto border-r bg-card p-3 lg:block">
             <Steps {...props} />
         </aside>
     );

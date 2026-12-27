@@ -3,8 +3,8 @@
 import DatasetWorkflow from "@/components/DatasetWorkflow";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { 
-    ImageIcon, Tag, CheckCircle2, ShieldCheck, 
+import {
+    ImageIcon, Tag, CheckCircle2, ShieldCheck,
     Activity, Clock, ChevronRight, BarChart2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -12,31 +12,32 @@ import { cn } from "@/lib/utils";
 function StatCard({ icon: Icon, label, value, color }) {
     return (
         <div className={cn(
-            "relative flex flex-col items-center justify-center p-5 rounded-none border border-white/[0.07]",
+            "relative flex flex-col items-center justify-center p-4 rounded-xl border border-white/[0.07]",
             "bg-white/[0.02] backdrop-blur-sm hover:bg-white/[0.04] transition-all duration-300 group"
         )}>
-            <div className={cn("absolute inset-0 rounded-none opacity-0 group-hover:opacity-100 transition-opacity duration-500 blur-xl -z-10", color)} />
-            <div className={cn("w-10 h-10 rounded-none flex items-center justify-center mb-3 border border-white/10", color)}>
+            <div className={cn("absolute inset-0 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity duration-500 blur-xl -z-10", color)} />
+            <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center mb-3 border border-white/10", color)}>
                 <Icon className="w-5 h-5" />
             </div>
-            <p className="text-3xl font-black tabular-nums tracking-tight text-white">{value ?? "—"}</p>
-            <p className="text-[11px] text-gray-500 uppercase tracking-wider mt-1">{label}</p>
+            <p className="text-2xl font-semibold tabular-nums tracking-tight text-white">{value ?? "—"}</p>
+            <p className="text-sm text-zinc-400 mt-1">{label}</p>
         </div>
     );
 }
 
 export default function ProjectOverview({ dataset, stats, trainingJobs, onRefresh, onNavigate }) {
     // Determine quality score color
-    const score = stats?.completion_percentage || 0;
+    const score = stats?.completion_percentage ?? (stats?.total_images
+        ? 100 * stats.annotated_images / stats.total_images : 0);
     const qualityColor = score >= 90 ? "text-emerald-400" : score >= 50 ? "text-amber-400" : "text-red-400";
-    
+
     // Get latest job if any
-    const latestJob = trainingJobs && Object.values(trainingJobs).length > 0 
+    const latestJob = trainingJobs && Object.values(trainingJobs).length > 0
         ? Object.values(trainingJobs).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0]
         : null;
 
     // Get top 5 classes by count
-    const topClasses = stats?.class_counts 
+    const topClasses = stats?.class_counts
         ? Object.entries(stats.class_counts)
             .sort((a, b) => b[1] - a[1])
             .slice(0, 5)
@@ -44,31 +45,31 @@ export default function ProjectOverview({ dataset, stats, trainingJobs, onRefres
 
     return (
         <div className="h-full space-y-6 max-w-6xl mx-auto animate-fade-in pb-10">
-            <div className="flex items-center justify-between mb-4">
-                <h2 className="text-2xl font-bold text-white">Project Overview</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="text-xl font-semibold text-white">Overview</h2>
                 {onNavigate && (
-                    <button 
+                    <button
                         onClick={() => onNavigate('images')}
-                        className="px-4 py-2 bg-violet-500 hover:bg-indigo-700 text-white rounded-none font-medium transition-colors"
+                        className="px-4 py-2 bg-violet-500 hover:bg-indigo-700 text-white rounded-xl font-medium transition-colors"
                     >
-                        Show the images
+                        View images
                     </button>
                 )}
             </div>
-            
+
             {/* ── Hero / Stats ── */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <StatCard icon={ImageIcon} label="Total Images" value={stats?.total_images || 0} color="bg-violet-400/10 text-violet-400" />
-                <StatCard icon={Tag} label="Classes" value={stats?.total_classes || 0} color="bg-violet-500/10 text-violet-400" />
+                <StatCard icon={Tag} label="Classes" value={stats?.total_classes ?? dataset.classes?.length ?? 0} color="bg-violet-500/10 text-violet-400" />
                 <StatCard icon={CheckCircle2} label="Annotated" value={stats?.annotated_images || 0} color="bg-emerald-500/10 text-emerald-400" />
-                <StatCard icon={ShieldCheck} label="Completion %" value={`${Math.round(score)}%`} color={`bg-white/5 ${qualityColor}`} />
+                <StatCard icon={ShieldCheck} label="Completion" value={`${Math.round(score)}%`} color={`bg-white/5 ${qualityColor}`} />
             </div>
 
             {/* ── Dashboard Grid ── */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                
+
                 {/* Left: Class Balance Snapshot */}
-                <div className="rounded-none border border-white/[0.07] bg-white/[0.02] backdrop-blur-sm overflow-hidden flex flex-col">
+                <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] backdrop-blur-sm overflow-hidden flex flex-col">
                     <div className="px-6 py-5 border-b border-white/[0.06] flex items-center gap-2">
                         <BarChart2 className="w-4 h-4 text-violet-400" />
                         <h3 className="text-sm font-semibold text-white">Class Balance</h3>
@@ -85,10 +86,10 @@ export default function ProjectOverview({ dataset, stats, trainingJobs, onRefres
                                                 <span className="text-gray-300 font-medium">{cls}</span>
                                                 <span className="text-gray-500">{count} labels</span>
                                             </div>
-                                            <div className="h-2 bg-white/5 rounded-none overflow-hidden">
-                                                <div 
-                                                    className="h-full bg-violet-500 rounded-none transition-all duration-1000" 
-                                                    style={{ width: `${pct}%` }} 
+                                            <div className="h-2 bg-white/5 rounded-xl overflow-hidden">
+                                                <div
+                                                    className="h-full bg-violet-500 rounded-xl transition-all duration-1000"
+                                                    style={{ width: `${pct}%` }}
                                                 />
                                             </div>
                                         </div>
@@ -110,7 +111,7 @@ export default function ProjectOverview({ dataset, stats, trainingJobs, onRefres
                 </div>
 
                 {/* Right: Recent Training */}
-                <div className="rounded-none border border-white/[0.07] bg-white/[0.02] backdrop-blur-sm overflow-hidden flex flex-col">
+                <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] backdrop-blur-sm overflow-hidden flex flex-col">
                     <div className="px-6 py-5 border-b border-white/[0.06] flex items-center gap-2">
                         <Activity className="w-4 h-4 text-violet-400" />
                         <h3 className="text-sm font-semibold text-white">Recent Training</h3>
@@ -128,7 +129,7 @@ export default function ProjectOverview({ dataset, stats, trainingJobs, onRefres
                                             {new Date(latestJob.created_at).toLocaleString()}
                                         </div>
                                     </div>
-                                    <Badge className={cn("capitalize border text-xs", 
+                                    <Badge className={cn("capitalize border text-xs",
                                         latestJob.status === "completed" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" :
                                         latestJob.status === "running" ? "bg-violet-400/10 text-violet-400 border-violet-500/30" :
                                         latestJob.status === "failed" ? "bg-red-500/10 text-red-400 border-red-500/30" :
@@ -137,22 +138,22 @@ export default function ProjectOverview({ dataset, stats, trainingJobs, onRefres
                                         {latestJob.status}
                                     </Badge>
                                 </div>
-                                
+
                                 {latestJob.status === "completed" && latestJob.metrics?.metrics ? (
                                     <div className="grid grid-cols-3 gap-3">
-                                        <div className="bg-white/5 rounded-none p-3 text-center border border-white/10">
+                                        <div className="bg-white/5 rounded-xl p-3 text-center border border-white/10">
                                             <p className="text-xl font-bold text-white">
                                                 {(latestJob.metrics.metrics["metrics/mAP50(B)"] * 100).toFixed(1)}%
                                             </p>
                                             <p className="text-[10px] text-gray-500 uppercase tracking-wider mt-1">mAP50</p>
                                         </div>
-                                        <div className="bg-white/5 rounded-none p-3 text-center border border-white/10">
+                                        <div className="bg-white/5 rounded-xl p-3 text-center border border-white/10">
                                             <p className="text-xl font-bold text-white">
                                                 {(latestJob.metrics.metrics["metrics/precision(B)"] * 100).toFixed(1)}%
                                             </p>
                                             <p className="text-[10px] text-gray-500 uppercase tracking-wider mt-1">Precision</p>
                                         </div>
-                                        <div className="bg-white/5 rounded-none p-3 text-center border border-white/10">
+                                        <div className="bg-white/5 rounded-xl p-3 text-center border border-white/10">
                                             <p className="text-xl font-bold text-white">
                                                 {(latestJob.metrics.metrics["metrics/recall(B)"] * 100).toFixed(1)}%
                                             </p>
@@ -161,8 +162,8 @@ export default function ProjectOverview({ dataset, stats, trainingJobs, onRefres
                                     </div>
                                 ) : latestJob.status === "running" ? (
                                     <div className="flex flex-col items-center justify-center py-6">
-                                        <div className="w-full bg-white/5 rounded-none h-2 mb-2 overflow-hidden">
-                                            <div className="bg-violet-400 h-2 rounded-none transition-all" style={{ width: `${latestJob.progress || 0}%` }} />
+                                        <div className="w-full bg-white/5 rounded-xl h-2 mb-2 overflow-hidden">
+                                            <div className="bg-violet-400 h-2 rounded-xl transition-all" style={{ width: `${latestJob.progress || 0}%` }} />
                                         </div>
                                         <p className="text-xs text-gray-400">Training in progress... {Math.round(latestJob.progress || 0)}%</p>
                                     </div>
