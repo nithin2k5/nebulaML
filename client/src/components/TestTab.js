@@ -1,5 +1,6 @@
 "use client";
 
+import WorkspaceImage from "@/components/WorkspaceImage";
 import { useState, useRef, useEffect, useCallback } from "react";
 import Webcam from "react-webcam";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,52 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
+
+const classColors = [
+  '#6366f1', '#f43f5e', '#10b981', '#f59e0b', '#8b5cf6',
+  '#06b6d4', '#ec4899', '#84cc16', '#ef4444', '#3b82f6',
+];
+
+const drawDetections = (ctx, detections, width, height) => {
+  if (!detections) return;
+
+  detections.forEach((det, idx) => {
+    const color = classColors[idx % classColors.length];
+
+    let x, y, w, h;
+    if (det.bbox_normalized) {
+      // Center-x, center-y, width, height format (normalized)
+      x = (det.bbox_normalized[0] - det.bbox_normalized[2] / 2) * width;
+      y = (det.bbox_normalized[1] - det.bbox_normalized[3] / 2) * height;
+      w = det.bbox_normalized[2] * width;
+      h = det.bbox_normalized[3] * height;
+    } else if (det.bbox) {
+      [x, y, w, h] = det.bbox;
+    } else {
+      return;
+    }
+
+    // Semi-transparent fill
+    ctx.fillStyle = color + '25';
+    ctx.fillRect(x, y, w, h);
+
+    // Stroke
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, w, h);
+
+    // Label
+    const label = `${det.class_name} ${Math.round(det.confidence * 100)}%`;
+    ctx.font = 'bold 14px Inter, system-ui, sans-serif';
+    const labelW = ctx.measureText(label).width + 12;
+    const labelH = 24;
+
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y - labelH, labelW, labelH);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, x + 6, y - 7);
+  });
+};
 
 export default function TestTab() {
   const { token } = useAuth();
@@ -65,11 +112,6 @@ export default function TestTab() {
 
   const availableModels = trainingJobs.filter(j => j.dataset_id === selectedDatasetId);
 
-  const classColors = [
-    '#6366f1', '#f43f5e', '#10b981', '#f59e0b', '#8b5cf6',
-    '#06b6d4', '#ec4899', '#84cc16', '#ef4444', '#3b82f6',
-  ];
-
   const handleDrop = useCallback((e) => {
     e.preventDefault();
     setIsDragging(false);
@@ -112,48 +154,8 @@ export default function TestTab() {
       drawDetections(ctx, results.detections, img.naturalWidth, img.naturalHeight);
     };
     img.src = imagePreview;
+    return () => { img.onload = null; };
   }, [results, imagePreview, mode]);
-
-  const drawDetections = (ctx, detections, width, height) => {
-    if (!detections) return;
-
-    detections.forEach((det, idx) => {
-      const color = classColors[idx % classColors.length];
-
-      let x, y, w, h;
-      if (det.bbox_normalized) {
-        // Center-x, center-y, width, height format (normalized)
-        x = (det.bbox_normalized[0] - det.bbox_normalized[2] / 2) * width;
-        y = (det.bbox_normalized[1] - det.bbox_normalized[3] / 2) * height;
-        w = det.bbox_normalized[2] * width;
-        h = det.bbox_normalized[3] * height;
-      } else if (det.bbox) {
-        [x, y, w, h] = det.bbox;
-      } else {
-        return;
-      }
-
-      // Semi-transparent fill
-      ctx.fillStyle = color + '25';
-      ctx.fillRect(x, y, w, h);
-
-      // Stroke
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 3;
-      ctx.strokeRect(x, y, w, h);
-
-      // Label
-      const label = `${det.class_name} ${Math.round(det.confidence * 100)}%`;
-      ctx.font = 'bold 14px Inter, system-ui, sans-serif';
-      const labelW = ctx.measureText(label).width + 12;
-      const labelH = 24;
-
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y - labelH, labelW, labelH);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(label, x + 6, y - 7);
-    });
-  };
 
   const runInference = async () => {
     if (!image) return;
@@ -498,7 +500,7 @@ export default function TestTab() {
                     className="max-w-full max-h-[500px]"
                     style={{ display: results ? 'block' : 'none', width: 'auto', height: 'auto', maxWidth: '100%', maxHeight: '500px' }}
                   />
-                  <img
+                  <WorkspaceImage
                     src={imagePreview}
                     alt="Preview"
                     className="max-w-full max-h-[500px] object-contain"
