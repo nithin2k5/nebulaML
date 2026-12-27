@@ -8,7 +8,7 @@ from typing import Dict, List
 
 from PIL import Image as PILImage
 
-from app.services.database import AnnotationService, DatasetService
+from app.services.database import DatasetService
 
 # An uploaded archive is attacker-controlled, and extractall() will happily
 # write whatever the central directory claims. Modern Python strips ".."
@@ -58,7 +58,7 @@ class DatasetImporter:
         Extracts zip, parses annotations, saves images, and writes to database.
         format_type must be 'yolo' or 'coco'
         """
-        db_dataset = DatasetService.get_dataset(dataset_id)
+        db_dataset = DatasetService.get_metadata(dataset_id)
         if not db_dataset:
             raise ValueError("Dataset not found")
 
@@ -121,8 +121,7 @@ class DatasetImporter:
         if not coco_data_list:
             return {"success": False, "detail": "Found JSON files, but none were valid COCO annotation formats"}
 
-        total_images_saved = 0
-        total_boxes_saved = 0
+        rows = []
 
         # Build map of filename to image path
         img_name_to_path = {img.name: img for img in images}
@@ -163,21 +162,6 @@ class DatasetImporter:
                     except Exception:
                         continue
 
-                new_id = str(uuid.uuid4())
-                new_filename = f"{new_id}{src_path.suffix.lower()}"
-                dest_path = dest_dir / new_filename
-
-                shutil.copy2(src_path, dest_path)
-
-                DatasetService.add_image(
-                    dataset_id=dataset_id,
-                    image_id=new_id,
-                    filename=new_filename,
-                    original_name=file_name,
-                    path=str(dest_path)
-                )
-                total_images_saved += 1
-
                 boxes = []
                 for ann in ann_by_image.get(img_info['id'], []):
                     cat_id = ann.get('category_id')
@@ -198,31 +182,19 @@ class DatasetImporter:
                         "class_name": dataset_classes[class_id]
                     })
 
-                if boxes:
-                    ann_payload = {
-                        "image_id": new_id,
-                        "image_name": new_filename,
-                        "width": img_w,
-                        "height": img_h,
-                        "boxes": boxes
-                    }
-                    AnnotationService.save_annotation(dataset_id, new_id, ann_payload)
-                    total_boxes_saved += len(boxes)
-                    DatasetService.update_image_status(dataset_id, new_id, "annotated")
+                rows.append({
+                    "source": src_path, "original_name": file_name,
+                    "width": img_w, "height": img_h, "boxes": boxes,
+                })
 
-        return {
-            "success": True,
-            "images_imported": total_images_saved,
-            "annotations_imported": total_boxes_saved
-        }
+        return DatasetImporter._store(dataset_id, dest_dir, rows)
 
     @staticmethod
     def _import_yolo(dataset_id: str, dest_dir: Path, images: List[Path], root_dir: Path, dataset_classes: List[str]) -> Dict:
         # Find YOLO txt files
         txt_files = {p.stem: p for p in root_dir.rglob('*.txt') if p.name != 'classes.txt'}
 
-        total_images_saved = 0
-        total_boxes_saved = 0
+        rows = []
 
         for src_path in images:
             stem = src_path.stem
@@ -232,21 +204,6 @@ class DatasetImporter:
                     img_w, img_h = pil_img.size
             except Exception:
                 continue
-
-            new_id = str(uuid.uuid4())
-            new_filename = f"{new_id}{src_path.suffix.lower()}"
-            dest_path = dest_dir / new_filename
-
-            shutil.copy2(src_path, dest_path)
-
-            DatasetService.add_image(
-                dataset_id=dataset_id,
-                image_id=new_id,
-                filename=new_filename,
-                original_name=src_path.name,
-                path=str(dest_path)
-            )
-            total_images_saved += 1
 
             boxes = []
             if stem in txt_files:
@@ -280,20 +237,31 @@ class DatasetImporter:
                 except Exception:
                     pass
 
-            if boxes:
-                ann_payload = {
-                    "image_id": new_id,
-                    "image_name": new_filename,
-                    "width": img_w,
-                    "height": img_h,
-                    "boxes": boxes
-                }
-                AnnotationService.save_annotation(dataset_id, new_id, ann_payload)
-                total_boxes_saved += len(boxes)
-                DatasetService.update_image_status(dataset_id, new_id, "annotated")
+            rows.append({
+                "source": src_path, "original_name": src_path.name,
+                "width": img_w, "height": img_h, "boxes": boxes,
+            })
 
+        return DatasetImporter._store(dataset_id, dest_dir, rows)
+
+    @staticmethod
+    def _store(dataset_id, dest_dir, rows):
+        staged = []
+        try:
+            for row in rows:
+                source = row.pop("source")
+                image_id = str(uuid.uuid4())
+                dest = dest_dir / f"{image_id}{source.suffix.lower()}"
+                staged.append(dest)
+                shutil.copy2(source, dest)
+                row.update(id=image_id, filename=dest.name, path=str(dest))
+            DatasetService.insert_images(dataset_id, rows)
+        except Exception:
+            for path in staged:
+                path.unlink(missing_ok=True)
+            raise
         return {
             "success": True,
-            "images_imported": total_images_saved,
-            "annotations_imported": total_boxes_saved
+            "images_imported": len(rows),
+            "annotations_imported": sum(len(row["boxes"]) for row in rows),
         }

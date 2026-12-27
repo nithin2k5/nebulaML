@@ -126,3 +126,55 @@ def test_the_client_url_resolves():
     assert "API_ENDPOINTS.DATASETS.IMPORT(dataset.id)" in component
     assert "API_ENDPOINTS.BASE_URL" not in component, "undefined key still referenced"
     assert "DATASETS.BASE " not in component
+
+
+@pytest.mark.parametrize("fmt", ["coco", "yolo"])
+def test_labeled_import(tmp_path, monkeypatch, fmt):
+    import io
+    import json
+    from PIL import Image
+
+    monkeypatch.chdir(tmp_path)
+    photo = io.BytesIO()
+    Image.new("RGB", (100, 100)).save(photo, format="PNG")
+    files = {"example.png": photo.getvalue()}
+    if fmt == "coco":
+        files["annotations.json"] = json.dumps({
+            "images": [{"id": 1, "file_name": "example.png"}],
+            "annotations": [{"image_id": 1, "category_id": 1, "bbox": [40, 40, 20, 20]}],
+            "categories": [{"id": 1, "name": "car"}],
+        })
+    else:
+        files["example.txt"] = "0 0.5 0.5 0.2 0.2"
+    path = _archive(files, tmp_path / "input.zip")
+    service = dataset_importer.DatasetService
+    monkeypatch.setattr(service, "get_metadata", lambda ds: {"classes": ["car"]})
+    rows = []
+    monkeypatch.setattr(service, "insert_images", lambda ds, images: rows.extend(images))
+    result = dataset_importer.DatasetImporter.import_zip("ds", path, fmt)
+    assert result == {"success": True, "images_imported": 1, "annotations_imported": 1}
+    assert rows[0]["boxes"][0]["x"] == 40
+    assert rows[0]["boxes"][0]["class_name"] == "car"
+
+    def fail(*args):
+        raise RuntimeError("rollback")
+
+    monkeypatch.setattr(service, "insert_images", fail)
+    with pytest.raises(RuntimeError):
+        dataset_importer.DatasetImporter.import_zip("ds", path, fmt)
+    assert len(list((tmp_path / "datasets/ds/images").iterdir())) == 1
+
+
+def test_bulk_insert_one_transaction(monkeypatch):
+    from unittest.mock import MagicMock
+    from app.services import database
+
+    context = MagicMock()
+    monkeypatch.setattr(database, "db_cursor", context)
+    rows = [dict(id=str(i), filename="x", original_name="x", path="x") for i in range(101)]
+    rows[0].update(boxes=[{"x": 0}], width=10, height=20)
+    database.DatasetService.insert_images("ds", rows)
+    context.assert_called_once_with(commit=True)
+    cursor = context.return_value.__enter__.return_value
+    assert cursor.execute.call_args.args[1] == (101, 1, "ds")
+    assert [len(call.args[1]) for call in cursor.executemany.call_args_list] == [100, 1, 1]

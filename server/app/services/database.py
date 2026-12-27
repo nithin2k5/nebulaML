@@ -256,40 +256,45 @@ class DatasetService:
     @staticmethod
     def add_image(dataset_id: str, image_id: str, filename: str,
                   original_name: str, path: str) -> bool:
-        """Add image to dataset"""
-        connection = get_db_connection()
-        if not connection:
-            return False
-
         try:
-            cursor = connection.cursor()
-            cursor.execute("""
-                INSERT INTO dataset_images (id, dataset_id, filename, original_name, path, annotated, split)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-            """, (image_id, dataset_id, filename, original_name, path, False, None))
-            connection.commit()
-
-            # Update total_images count
-            cursor.execute("""
-                UPDATE datasets
-                SET total_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s),
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = %s
-            """, (dataset_id, dataset_id))
-            connection.commit()
-
-            cursor.close()
+            DatasetService.insert_images(dataset_id, [{
+                "id": image_id, "filename": filename, "original_name": original_name, "path": path,
+            }])
             return True
-        except Error as e:
+        except (Error, RuntimeError) as e:
             logger.error(f"Error adding image: {e}")
             return False
-        finally:
-            # Return the pooled connection no matter how we leave.
-            if connection is not None:
-                try:
-                    connection.close()
-                except Error:
-                    pass
+
+    @staticmethod
+    def insert_images(dataset_id: str, images: List[Dict]) -> None:
+        """Commit new images, optional labels and counters together."""
+        if not images:
+            return
+        with db_cursor(commit=True) as cursor:
+            labeled = sum(bool(img.get("boxes")) for img in images)
+            cursor.execute("""
+                UPDATE datasets SET total_images = total_images + %s,
+                    annotated_images = annotated_images + %s WHERE id = %s
+            """, (len(images), labeled, dataset_id))
+            for start in range(0, len(images), 100):
+                batch = images[start:start + 100]
+                cursor.executemany("""
+                    INSERT INTO dataset_images
+                        (id, dataset_id, filename, original_name, path, annotated)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                """, [(img["id"], dataset_id, img["filename"], img["original_name"],
+                       img["path"], bool(img.get("boxes"))) for img in batch])
+                annotations = [
+                    (f"{dataset_id}_{img['id']}", dataset_id, img["id"], img["filename"],
+                     img["width"], img["height"], json.dumps(img["boxes"]))
+                    for img in batch if img.get("boxes")
+                ]
+                if annotations:
+                    cursor.executemany("""
+                        INSERT INTO annotations
+                            (id, dataset_id, image_id, image_name, width, height, boxes)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """, annotations)
 
     @staticmethod
     def delete_image(dataset_id: str, image_id: str) -> bool:

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -372,7 +373,7 @@ async def upload_images_to_dataset(
     """
     Upload images to a dataset
     """
-    db_dataset = DatasetService.get_dataset(dataset_id)
+    db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
@@ -426,11 +427,11 @@ async def upload_images_to_dataset(
             file_path = dataset_dir / new_filename
 
             # Read and write file (with size check)
-            file_content = await file.read()
+            file_content = await file.read(50 * 1024 * 1024 + 1)
 
             # Validate file size (max 50MB per file)
             if len(file_content) > 50 * 1024 * 1024:  # 50MB
-                errors.append(f"{file.filename}: File too large (max 50MB, got {len(file_content) / 1024 / 1024:.2f}MB)")
+                errors.append(f"{file.filename}: File too large (max 50MB)")
                 continue
 
             # Validate minimum file size (at least 100 bytes)
@@ -460,16 +461,6 @@ async def upload_images_to_dataset(
                 errors.append(f"{file.filename}: Image is corrupt or unreadable (failed pixel validation)")
                 continue
 
-            # Add to database
-            DatasetService.add_image(
-                dataset_id=dataset_id,
-                image_id=image_id,
-                filename=new_filename,
-                original_name=file.filename,
-                path=str(file_path)
-            )
-
-            # Also keep in memory for compatibility
             image_info = {
                 "id": image_id,
                 "filename": new_filename,
@@ -480,16 +471,6 @@ async def upload_images_to_dataset(
                 "uploaded_at": datetime.now().isoformat()
             }
 
-            if dataset_id not in datasets_db:
-                datasets_db[dataset_id] = DatasetService.get_dataset(dataset_id) or {
-                    "id": dataset_id,
-                    "images": []
-                }
-
-            if "images" not in datasets_db[dataset_id]:
-                datasets_db[dataset_id]["images"] = []
-
-            datasets_db[dataset_id]["images"].append(image_info)
             uploaded_files.append(image_info)
 
         except Exception as e:
@@ -499,7 +480,12 @@ async def upload_images_to_dataset(
             logger.exception(f"Error uploading file: {error_msg}")
             continue
 
-    datasets_db[dataset_id]["updated_at"] = datetime.now().isoformat()
+    try:
+        await asyncio.to_thread(DatasetService.insert_images, dataset_id, uploaded_files)
+    except Exception as exc:
+        for item in uploaded_files:
+            Path(item["path"]).unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Could not register uploaded images") from exc
 
     # Return response
     response_data = {
@@ -1178,7 +1164,7 @@ async def import_dataset(
         if written == 0:
             raise HTTPException(status_code=400, detail="Uploaded file is empty")
 
-        result = DatasetImporter.import_zip(dataset_id, tmp_name, fmt)
+        result = await asyncio.to_thread(DatasetImporter.import_zip, dataset_id, tmp_name, fmt)
     except HTTPException:
         raise
     except ValueError as e:
@@ -1597,7 +1583,6 @@ def _resolve_auto_label_model(
 async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_images: list,
                            model_path: str, model_type: str, confidence: float):
     try:
-        import asyncio
         from datetime import datetime
 
         from PIL import Image
