@@ -29,10 +29,11 @@ export default function DatasetWorkflow({ dataset, onRefresh }) {
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
 
-  const fetchDatasetStats = async () => {
+  const datasetId = dataset?.id;
+  const fetchDatasetStats = useCallback(async () => {
     try {
       if (!token) return;
-      const response = await fetch(API_ENDPOINTS.DATASETS.STATS(dataset.id), {
+      const response = await fetch(API_ENDPOINTS.DATASETS.STATS(datasetId), {
         headers: { "Authorization": `Bearer ${token}` }
       });
       if (!response.ok) return;
@@ -41,39 +42,39 @@ export default function DatasetWorkflow({ dataset, onRefresh }) {
     } catch (error) {
       console.error("Error fetching stats:", error);
     }
-  };
+  }, [token, datasetId]);
 
-  const fetchTrainingJobs = async () => {
+  const fetchTrainingJobs = useCallback(async () => {
     try {
       if (!token) return;
-      const res = await fetch(API_ENDPOINTS.TRAINING.JOBS, {
+      const res = await fetch(`${API_ENDPOINTS.TRAINING.JOBS}?dataset_id=${encodeURIComponent(datasetId)}`, {
         headers: { "Authorization": `Bearer ${token}` }
       });
       if (!res.ok) return;
       const data = await res.json();
-      setTrainingJobs((data.jobs || []).filter(j => j.dataset_id === dataset.id));
+      setTrainingJobs((data.jobs || []).filter(j => j.dataset_id === datasetId));
     } catch (e) {
       console.error("Error fetching training jobs:", e);
     }
-  };
+  }, [token, datasetId]);
 
   useEffect(() => {
-    if (dataset && token) {
+    if (datasetId && token) {
       fetchDatasetStats();
       fetchTrainingJobs();
     }
-  }, [dataset?.id, token]);
+  }, [datasetId, token, fetchDatasetStats, fetchTrainingJobs]);
 
   // Poll stats every 5s and training jobs every 8s
   useEffect(() => {
-    if (!dataset || !token) return;
+    if (!datasetId || !token) return;
     const statsInterval = setInterval(fetchDatasetStats, 5000);
     const jobsInterval  = setInterval(fetchTrainingJobs, 8000);
     return () => {
       clearInterval(statsInterval);
       clearInterval(jobsInterval);
     };
-  }, [dataset?.id, token]);
+  }, [datasetId, token, fetchDatasetStats, fetchTrainingJobs]);
 
   const steps = [
     { number: 1, id: "create",   title: "Initialize", description: "Dataset setup",    icon: Layers },
@@ -121,12 +122,12 @@ export default function DatasetWorkflow({ dataset, onRefresh }) {
 
   const handleDragOver = useCallback((e) => { e.preventDefault(); setIsDragging(true); }, []);
   const handleDragLeave = useCallback((e) => { e.preventDefault(); setIsDragging(false); }, []);
-  const handleDrop = useCallback(async (e) => {
+  const handleDrop = async (e) => {
     e.preventDefault();
     setIsDragging(false);
     const files = Array.from(e.dataTransfer.files);
     if (files.length > 0) await uploadFiles(files);
-  }, []);
+  };
 
   const uploadFiles = async (files) => {
     const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/bmp', 'image/webp'];
