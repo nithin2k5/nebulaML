@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { Send, Sparkles, User, Loader2, MessageSquare, X } from "lucide-react";
+import { Send, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
+import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 
 import { useAuth } from "@/context/AuthContext";
@@ -15,7 +16,7 @@ function projectIdFromPath(pathname) {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-export default function ChatbotWidget() {
+export default function ChatbotWidget({ inline = false }) {
   const [isOpen, setIsOpen] = useState(false);
   const pathname = usePathname();
   const { token } = useAuth();
@@ -48,7 +49,7 @@ export default function ChatbotWidget() {
   // signed-out visitor — on a published dataset page, say — would only
   // produce 401s. The token is the real condition; the paths above are the
   // marketing pages, where a signed-in user should not see it either.
-  if (!token) {
+  if (!token || (pathname === "/annotate" && !inline)) {
     return null;
   }
 
@@ -98,34 +99,34 @@ export default function ChatbotWidget() {
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end font-sans">
-      <AnimatePresence>
+    <div className={inline ? "flex items-center" : "fixed bottom-5 right-5 z-40 font-sans"}>
+      {typeof document !== "undefined" && createPortal(<AnimatePresence>
         {isOpen && (
           <motion.div
             initial={{ opacity: 0, y: 20, scale: 0.95, transformOrigin: "bottom right" }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6 w-[360px] sm:w-[420px] h-[550px] max-h-[calc(100vh-140px)] rounded-none bg-zinc-950/80 backdrop-blur-3xl overflow-hidden shadow-none_0_80px_rgba(99,102,241,0.15)] flex flex-col border border-white/[0.08]"
+            className="fixed bottom-20 right-4 z-50 w-[calc(100vw-2rem)] max-w-[420px] h-[550px] max-h-[calc(100dvh-110px)] rounded-xl bg-zinc-950 shadow-2xl overflow-hidden flex flex-col border border-white/[0.08]"
           >
             {/* Header */}
             <div className="relative p-5 border-b border-white/[0.05] flex items-center justify-between    overflow-hidden">
               <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.15),transparent_50%)]"></div>
               <div className="relative flex items-center gap-4 z-10">
                 <div className="relative">
-                  <div className="w-10 h-10 rounded-none    flex items-center justify-center shadow-none shadow-none border border-white/20">
+                  <div className="w-10 h-10 rounded-lg    flex items-center justify-center shadow-none shadow-none border border-white/20">
                     <Sparkles className="w-5 h-5 text-white" />
                   </div>
-                  <div className="absolute -bottom-1 -right-1 w-3 h-3 rounded-none bg-emerald-400 border-2 border-zinc-950"></div>
                 </div>
                 <div>
                   <h3 className="font-semibold text-white tracking-tight text-sm">Nebula AI</h3>
-                  <p className="text-xs text-indigo-200/60 font-medium">Always active</p>
+                  <p className="text-xs text-zinc-400">Workspace assistant</p>
                 </div>
               </div>
               <button
+                aria-label="Close assistant"
                 onClick={() => setIsOpen(false)}
-                className="relative z-10 w-8 h-8 rounded-none bg-white/5 hover:bg-white/10 flex items-center justify-center text-gray-400 hover:text-white transition-colors border border-white/5"
+                className="relative z-10 w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 flex items-center justify-center text-gray-400 hover:text-white transition-colors border border-white/5"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -147,7 +148,7 @@ export default function ChatbotWidget() {
                 >
                   {/* Assistant Avatar */}
                   {msg.role === "assistant" && (
-                    <div className="w-7 h-7 rounded-none bg-violet-400/20 flex items-center justify-center shrink-0 border border-violet-500/30 mt-1 shadow-none_0_15px_rgba(99,102,241,0.2)]">
+                    <div className="w-7 h-7 rounded-lg bg-violet-400/20 flex items-center justify-center shrink-0 border border-violet-500/30 mt-1 shadow-none_0_15px_rgba(99,102,241,0.2)]">
                       <Sparkles className="w-3.5 h-3.5 text-violet-400" />
                     </div>
                   )}
@@ -155,10 +156,10 @@ export default function ChatbotWidget() {
                   {/* Message Bubble */}
                   <div
                     className={cn(
-                      "px-4 py-3 rounded-none max-w-[82%] text-[13px] leading-relaxed shadow-none",
+                      "px-4 py-3 rounded-lg max-w-[82%] text-[13px] leading-relaxed shadow-none",
                       msg.role === "assistant"
-                        ? "bg-white/[0.03] border border-white/[0.05] text-gray-200 rounded-none"
-                        : "   text-white rounded-none shadow-none"
+                        ? "bg-white/[0.03] border border-white/[0.05] text-gray-200 rounded-lg"
+                        : "   text-white rounded-lg shadow-none"
                     )}
                   >
                     <div className="whitespace-pre-wrap">{msg.content}</div>
@@ -172,13 +173,13 @@ export default function ChatbotWidget() {
                   animate={{ opacity: 1 }}
                   className="flex gap-3 w-full justify-start relative z-10"
                 >
-                  <div className="w-7 h-7 rounded-none bg-violet-400/20 flex items-center justify-center shrink-0 border border-violet-500/30 mt-1 shadow-none_0_15px_rgba(99,102,241,0.2)]">
+                  <div className="w-7 h-7 rounded-lg bg-violet-400/20 flex items-center justify-center shrink-0 border border-violet-500/30 mt-1 shadow-none_0_15px_rgba(99,102,241,0.2)]">
                     <Sparkles className="w-3.5 h-3.5 text-violet-400" />
                   </div>
-                  <div className="px-4 py-3 rounded-none bg-white/[0.03] border border-white/[0.05] flex items-center rounded-none space-x-1.5">
-                    <motion.div animate={{ opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1.5, delay: 0 }} className="w-1.5 h-1.5 bg-indigo-400 rounded-none" />
-                    <motion.div animate={{ opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1.5, delay: 0.2 }} className="w-1.5 h-1.5 bg-indigo-400 rounded-none" />
-                    <motion.div animate={{ opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1.5, delay: 0.4 }} className="w-1.5 h-1.5 bg-indigo-400 rounded-none" />
+                  <div className="px-4 py-3 rounded-lg bg-white/[0.03] border border-white/[0.05] flex items-center rounded-lg space-x-1.5">
+                    <motion.div animate={{ opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1.5, delay: 0 }} className="w-1.5 h-1.5 bg-indigo-400 rounded-lg" />
+                    <motion.div animate={{ opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1.5, delay: 0.2 }} className="w-1.5 h-1.5 bg-indigo-400 rounded-lg" />
+                    <motion.div animate={{ opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1.5, delay: 0.4 }} className="w-1.5 h-1.5 bg-indigo-400 rounded-lg" />
                   </div>
                 </motion.div>
               )}
@@ -189,13 +190,14 @@ export default function ChatbotWidget() {
             <div className="p-4 bg-black/40 border-t border-white/[0.05] backdrop-blur-md">
               <form
                 onSubmit={handleSubmit}
-                className="relative flex items-end bg-white/[0.03] border border-white/[0.08] rounded-none overflow-hidden focus-within:border-violet-500/50 focus-within:bg-white/[0.05] transition-all shadow-none"
+                className="relative flex items-end bg-white/[0.03] border border-white/[0.08] rounded-lg overflow-hidden focus-within:border-violet-500/50 focus-within:bg-white/[0.05] transition-all shadow-none"
               >
                 <textarea
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Ask Nebula AI..."
+                  aria-label="Message the assistant"
+                  placeholder="Ask Nebula AI…"
                   className="w-full bg-transparent text-gray-200 placeholder:text-gray-500 px-4 py-3.5 focus:outline-none resize-none min-h-[52px] max-h-32 text-sm leading-relaxed"
                   rows={1}
                 />
@@ -204,8 +206,9 @@ export default function ChatbotWidget() {
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
                     type="submit"
+                    aria-label="Send message"
                     disabled={!input.trim() || isLoading}
-                    className="w-9 h-9 rounded-none flex items-center justify-center bg-violet-400 text-white disabled:opacity-40 disabled:bg-white/10 transition-colors shadow-none shadow-none"
+                    className="w-9 h-9 rounded-lg flex items-center justify-center bg-violet-400 text-black disabled:opacity-40 disabled:bg-white/10 transition-colors shadow-none shadow-none"
                   >
                     <Send className="w-4 h-4 ml-0.5" />
                   </motion.button>
@@ -217,21 +220,19 @@ export default function ChatbotWidget() {
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
 
       {/* Floating Action Button */}
       <motion.button
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         onClick={() => setIsOpen(!isOpen)}
-        className="relative group w-16 h-16 rounded-none flex items-center justify-center z-50 border border-white/10 outline-none"
+        aria-label="Workspace assistant"
+        aria-expanded={isOpen}
+        className={cn("grid place-items-center rounded-full border text-violet-300 hover:bg-violet-500/20",
+          inline ? "h-9 w-9 border-transparent" : "h-12 w-12 bg-card shadow-lg")}
       >
-        <div className="absolute inset-0 rounded-none     opacity-80 blur-md group-hover:opacity-100 transition-opacity duration-500 animate-pulse" />
-        <div className="absolute inset-0 rounded-none    " />
-        <div className="absolute inset-[1px] rounded-none bg-zinc-950/20 backdrop-blur-sm" />
-        <div className="relative text-white drop-shadow-none">
-          {isOpen ? <X className="w-6 h-6" /> : <Sparkles className="w-7 h-7" />}
-        </div>
+        {isOpen ? <X size={18} /> : <Sparkles size={18} />}
       </motion.button>
     </div>
   );

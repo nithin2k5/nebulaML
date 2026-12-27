@@ -1,6 +1,7 @@
 "use client";
 
 import { Keyboard, PanelLeft, PanelRight, Scan, SlidersHorizontal } from "lucide-react";
+import ChatbotWidget from "@/components/ChatbotWidget";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 
@@ -45,6 +46,7 @@ export default function AnnotationControls({ focus, setFocus, panel, setPanel, h
           ))}
         </DialogContent>
       </Dialog>
+      <ChatbotWidget inline />
     </div>
   );
 }

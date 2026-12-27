@@ -2119,7 +2119,7 @@ function AnnotationToolContent() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <AnnotationControls focus={focus} setFocus={setFocus} panel={panel} setPanel={setPanel}
                 help={help} setHelp={setHelp} display={display} setDisplay={setDisplay} />
               {saveStatus === "error" ? (
