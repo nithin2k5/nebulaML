@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -37,9 +37,14 @@ function StatPill({ label, value, color = "indigo" }) {
 
 // ── main component ────────────────────────────────────────────────────────────
 
-export default function ProjectTest({ dataset }) {
+export default function ProjectTest({ dataset, jobs }) {
   const { token } = useAuth();
-  const [models, setModels]               = useState([]);
+  const [availableModels, setAvailableModels] = useState([]);
+  const projectRuns = useMemo(() => new Set(jobs
+    .filter(job => job.dataset_id === dataset.id && ["completed", "success", "cancelled"].includes(job.status))
+    .map(job => "job_" + job.job_id)), [jobs, dataset.id]);
+  const models = useMemo(() => availableModels.filter(model =>
+    projectRuns.size === 0 || projectRuns.has(model.name)), [availableModels, projectRuns]);
   const [selectedModel, setSelectedModel] = useState(null);
   const [modelOpen, setModelOpen]         = useState(false);
   const [testImages, setTestImages]       = useState([]);
@@ -65,7 +70,14 @@ export default function ProjectTest({ dataset }) {
     };
   }, []);
 
-  useEffect(() => { fetchModels(); }, []);
+  const runKey = [...projectRuns].sort().join(",");
+  useEffect(() => { fetchModels(); }, [token, runKey]);
+
+  useEffect(() => {
+    if (!models.some(model => model.name === selectedModel && !model.license_blocked)) {
+      setSelectedModel(models.find(model => !model.license_blocked)?.name || null);
+    }
+  }, [models, selectedModel]);
 
   // ── close model dropdown on outside click ──
   useEffect(() => {
@@ -80,36 +92,10 @@ export default function ProjectTest({ dataset }) {
   // ── fetch models ──
   const fetchModels = async () => {
     try {
-      const [modelsRes, jobsRes] = await Promise.all([
-        fetch(API_ENDPOINTS.MODELS.LIST, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(API_ENDPOINTS.TRAINING.JOBS, { headers: { Authorization: `Bearer ${token}` } }),
-      ]);
-      if (!modelsRes.ok) throw new Error("Failed to fetch models");
-
-      const modelsData = await modelsRes.json();
-      const allModels  = modelsData.models || [];
-
-      let datasetJobIds = new Set();
-      if (jobsRes.ok) {
-        const jobsData = await jobsRes.json();
-        (jobsData.jobs || []).forEach(j => {
-          if (
-            j.dataset_id === dataset.id &&
-            (j.status === "completed" || j.status === "success" || j.status === "cancelled")
-          ) {
-            datasetJobIds.add(`job_${j.job_id}`);
-          }
-        });
-      }
-
-      const datasetModels = datasetJobIds.size > 0
-        ? allModels.filter(m => datasetJobIds.has(m.name))
-        : allModels;
-
-      setModels(datasetModels);
-      // A run the project's licence policy blocks would only fail at predict.
-      const usable = datasetModels.find(m => !m.license_blocked);
-      if (usable) setSelectedModel(usable.name);
+      const response = await fetch(API_ENDPOINTS.MODELS.LIST, { headers: { Authorization: "Bearer " + token } });
+      if (!response.ok) throw new Error("Failed to fetch models");
+      const data = await response.json();
+      setAvailableModels(data.models || []);
     } catch (error) {
       console.error(error);
       toast.error("Failed to load models");

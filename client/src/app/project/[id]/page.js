@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { PanelSkeleton } from "@/components/ui/skeleton";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -47,7 +47,7 @@ export default function ProjectPage() {
     const [versionRefreshKey, setVersionRefreshKey] = useState(0);
     const [activeTab, setActiveTab] = useState(searchParams.get('tab') || "overview");
     const [completionBanner, setCompletionBanner] = useState(null);
-    const prevRunningCountRef = useRef(null);
+    const runningIdsRef = useRef(new Set());
     const { token, loading: authLoading } = useAuth();
 
     // Update URL when tab changes
@@ -115,14 +115,13 @@ export default function ProjectPage() {
 
                 // Detect transition: running → completed
                 const running = jobs.filter(j => j.status === "running" || j.status === "pending");
-                const completed = jobs.filter(j => j.status === "completed" || j.status === "success");
-                if (prevRunningCountRef.current !== null && prevRunningCountRef.current > 0 && running.length === 0 && completed.length > 0) {
-                    const latest = completed[0];
+                const latest = jobs.find(job => runningIdsRef.current.has(job.job_id)
+                    && ["completed", "success"].includes(job.status));
+                if (latest) {
                     const mAP = latest?.results?.metrics?.["metrics/mAP50(B)"] ?? latest?.results?.map50 ?? null;
                     setCompletionBanner({ mAP, jobId: latest.job_id });
-                    setTimeout(() => setCompletionBanner(null), 30000);
                 }
-                prevRunningCountRef.current = running.length;
+                runningIdsRef.current = new Set(running.map(job => job.job_id));
             }
         } catch (e) { console.error(e); }
     };
@@ -149,6 +148,12 @@ export default function ProjectPage() {
 
 
 
+    useEffect(() => {
+        if (!completionBanner) return;
+        const timeout = setTimeout(() => setCompletionBanner(null), 30000);
+        return () => clearTimeout(timeout);
+    }, [completionBanner]);
+
     // Safety timeout
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -160,11 +165,14 @@ export default function ProjectPage() {
         return () => clearTimeout(timer);
     }, [loading]);
 
+    const completedJobs = useMemo(() => trainingJobs
+        .filter(j => j.dataset_id === params.id && ["completed", "success"].includes(j.status))
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)), [trainingJobs, params.id]);
+
     if (loading) return <div className="p-8">Loading project...</div>;
     if (!dataset) return <div className="p-8">Project not found</div>;
 
     // Derived training job counts for pipeline
-    const completedJobs = trainingJobs.filter(j => j.status === 'completed' || j.status === 'success');
     const runningJobs   = trainingJobs.filter(j => j.status === 'running' || j.status === 'pending');
     const failedJobs    = trainingJobs.filter(j => j.status === 'failed');
     const hasModels     = completedJobs.length > 0;
@@ -270,19 +278,19 @@ export default function ProjectPage() {
                         </TabsContent>
 
                         <TabsContent value="evaluate" className="mt-0 h-full">
-                            <ProjectEvaluate dataset={dataset} />
+                            <ProjectEvaluate dataset={dataset} jobs={completedJobs} />
                         </TabsContent>
 
                         <TabsContent value="test" className="mt-0 h-full">
-                            <ProjectTest dataset={dataset} />
+                            <ProjectTest dataset={dataset} jobs={trainingJobs} />
                         </TabsContent>
 
                         <TabsContent value="deploy" className="mt-0 h-full">
-                            <ProjectDeploy dataset={dataset} />
+                            <ProjectDeploy dataset={dataset} jobs={completedJobs} />
                         </TabsContent>
 
                         <TabsContent value="active-learning" className="mt-0 h-full">
-                            <ProjectActiveLearning dataset={dataset} onNavigate={handleTabChange} />
+                            <ProjectActiveLearning completedJobs={completedJobs} dataset={dataset} onNavigate={handleTabChange} />
                         </TabsContent>
 
                         <TabsContent value="monitoring" className="mt-0 h-full">

@@ -60,10 +60,9 @@ const SORTS = [
 const pct = (value) =>
     value === null || value === undefined ? "—" : `${(value * 100).toFixed(1)}%`;
 
-export default function ProjectEvaluate({ dataset }) {
+export default function ProjectEvaluate({ dataset, jobs }) {
     const { token } = useAuth();
 
-    const [jobs, setJobs] = useState([]);
     const [selectedJob, setSelectedJob] = useState("");
     const [versions, setVersions] = useState([]);
     // "" means the live annotations table; otherwise a frozen version's id.
@@ -92,23 +91,11 @@ export default function ProjectEvaluate({ dataset }) {
     );
 
     // --- completed training runs for this dataset -------------------------
-    const fetchJobs = useCallback(async () => {
-        if (!token) return;
-        try {
-            const res = await fetch(API_ENDPOINTS.TRAINING.JOBS, { headers: authHeaders });
-            if (!res.ok) return;
-            const data = await res.json();
-            const completed = (data.jobs || data || []).filter(
-                (job) =>
-                    job.status === "completed" &&
-                    (!dataset?.id || job.dataset_id === dataset.id)
-            );
-            setJobs(completed);
-            setSelectedJob((current) => current || completed[0]?.id || "");
-        } catch {
-            // The run picker is empty rather than broken; the panel below says so.
+    useEffect(() => {
+        if (!jobs.some(job => job.job_id === selectedJob)) {
+            setSelectedJob(jobs[0]?.job_id || "");
         }
-    }, [token, authHeaders, dataset?.id]);
+    }, [jobs, selectedJob]);
 
     // --- frozen versions available to score against -----------------------
     const fetchVersions = useCallback(async () => {
@@ -126,9 +113,8 @@ export default function ProjectEvaluate({ dataset }) {
     }, [token, authHeaders, dataset?.id]);
 
     useEffect(() => {
-        fetchJobs();
         fetchVersions();
-    }, [fetchJobs, fetchVersions]);
+    }, [fetchVersions]);
 
     // --- the latest evaluation for the selected run -----------------------
     const fetchLatest = useCallback(async () => {
@@ -318,13 +304,14 @@ export default function ProjectEvaluate({ dataset }) {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     <select
+                        aria-label="Training run"
                         value={selectedJob}
                         onChange={(e) => setSelectedJob(e.target.value)}
                         className="text-sm bg-background border border-input rounded-xl px-2 py-1.5"
                     >
                         {jobs.map((job) => (
-                            <option key={job.id} value={job.id}>
-                                {job.model_name || "run"} · {job.id.slice(0, 8)}
+                            <option key={job.job_id} value={job.job_id}>
+                                {job.config?.model_name || job.model_name || "Run"} · {job.job_id.slice(0, 8)}
                             </option>
                         ))}
                     </select>

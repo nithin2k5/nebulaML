@@ -15,13 +15,12 @@ import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { roleAtLeast } from "@/lib/pipeline";
 
-export default function ProjectActiveLearning({ dataset, onNavigate }) {
+export default function ProjectActiveLearning({ dataset, onNavigate, completedJobs }) {
     const { token } = useAuth();
     const [uncertainImages, setUncertainImages] = useState([]);
     const [collecting, setCollecting] = useState(false);
     const [confidenceThreshold, setConfidenceThreshold] = useState(0.5);
     const [jobId, setJobId] = useState("");
-    const [completedJobs, setCompletedJobs] = useState([]);
     const [selectedImages, setSelectedImages] = useState(new Set());
     const [approvedCount, setApprovedCount] = useState(0);
     const [showRetrainBanner, setShowRetrainBanner] = useState(false);
@@ -83,23 +82,11 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
         }
     };
 
-    const fetchCompletedJobs = async () => {
-        try {
-            const res = await fetch(API_ENDPOINTS.TRAINING.JOBS, {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (res.ok) {
-                const data = await res.json();
-                const jobs = (data.jobs || []).filter(
-                    j => j.dataset_id === dataset.id && (j.status === "completed" || j.status === "success")
-                );
-                setCompletedJobs(jobs);
-                if (jobs.length > 0) setJobId(jobs[0].job_id);
-            }
-        } catch (e) {
-            console.error(e);
+    useEffect(() => {
+        if (!completedJobs.some(job => job.job_id === jobId)) {
+            setJobId(completedJobs[0]?.job_id || "");
         }
-    };
+    }, [completedJobs, jobId]);
 
     const fetchUncertain = async () => {
         try {
@@ -116,7 +103,6 @@ export default function ProjectActiveLearning({ dataset, onNavigate }) {
     };
 
     useEffect(() => {
-        fetchCompletedJobs();
         fetchUncertain();
         fetchRetrainConfig();
     }, [dataset.id]);

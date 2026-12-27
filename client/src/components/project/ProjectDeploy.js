@@ -13,10 +13,9 @@ import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
-export default function ProjectDeploy({ dataset }) {
+export default function ProjectDeploy({ dataset, jobs }) {
     const confirm = useConfirm();
     const { token } = useAuth();
-    const [jobs, setJobs] = useState([]);
     const [selectedJob, setSelectedJob] = useState(null);
     const [selectedFile, setSelectedFile] = useState(null);
     const [previewUrl, setPreviewUrl] = useState(null);
@@ -45,36 +44,25 @@ export default function ProjectDeploy({ dataset }) {
         return `${lic.license} — this project only allows permissively licensed models`;
     };
 
-    const fetchJobs = useCallback(async () => {
-        if (!dataset?.id || !token) return;
-        try {
-            const [res, regRes] = await Promise.all([
-                fetch(API_ENDPOINTS.TRAINING.JOBS, { headers: { "Authorization": `Bearer ${token}` } }),
-                fetch(API_ENDPOINTS.TRAINING.MODEL_REGISTRY, { headers: { "Authorization": `Bearer ${token}` } }),
-            ]);
-            let licenceMap = {};
-            if (regRes.ok) {
-                const reg = await regRes.json();
-                (reg.models || []).forEach(m => { licenceMap[m.key] = { license: m.license, permissive: m.permissive }; });
-                setLicences(licenceMap);
-            }
-            if (res.ok) {
-                const data = await res.json();
-                const projectJobs = (data.jobs || []).filter(j => j.dataset_id === dataset.id && (j.status === "completed" || j.status === "success"));
-                setJobs(projectJobs);
-                const usable = projectJobs.find(j =>
-                    dataset.license_policy !== "permissive" || licenceMap[j.config?.model_name]?.permissive !== false
-                );
-                if (usable) {
-                    setSelectedJob(usable.job_id);
-                }
-            } else {
-                toast.error("Failed to load trained models");
-            }
-        } catch (e) {
-            toast.error("Error loading models: " + e.message);
+    useEffect(() => {
+        if (!token) return;
+        const controller = new AbortController();
+        fetch(API_ENDPOINTS.TRAINING.MODEL_REGISTRY, {
+            headers: { Authorization: "Bearer " + token }, signal: controller.signal,
+        }).then(response => response.json()).then(data => {
+            setLicences(Object.fromEntries((data.models || []).map(model => [model.key, model])));
+        }).catch(() => {
+            if (!controller.signal.aborted) toast.error("Could not load model licences");
+        });
+        return () => controller.abort();
+    }, [token]);
+
+    useEffect(() => {
+        const allowed = job => !permissiveOnly || licences[job.config?.model_name]?.permissive !== false;
+        if (!jobs.some(job => job.job_id === selectedJob && allowed(job))) {
+            setSelectedJob(jobs.find(allowed)?.job_id || null);
         }
-    }, [dataset?.id, dataset?.license_policy, token]);
+    }, [jobs, selectedJob, licences, permissiveOnly]);
 
     const fetchApiKeys = useCallback(async () => {
         if (!token) return;
@@ -136,10 +124,9 @@ export default function ProjectDeploy({ dataset }) {
 
     useEffect(() => {
         if (token) { 
-            fetchJobs(); 
             fetchApiKeys(); 
         }
-    }, [token, fetchJobs, fetchApiKeys]);
+    }, [token, fetchApiKeys]);
 
     const handleFileChange = (e) => {
         const file = e.target.files[0];
