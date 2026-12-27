@@ -86,3 +86,28 @@ class TestMLImprovements(unittest.TestCase):
         sig = inspect.signature(YOLOInference.predict)
         self.assertIn("agnostic_nms", sig.parameters)
         self.assertIn("augment", sig.parameters)
+
+
+def test_yolo_batch_keeps_order_and_matches_single(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import numpy as np
+    import torch
+    from ultralytics.engine.results import Boxes
+
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "yolo_batch_size", 2)
+    engine = YOLOInference.__new__(YOLOInference)
+    engine.device = "cpu"
+    empty = SimpleNamespace(boxes=None)
+    boxes = Boxes(torch.tensor([[0., 0., 5., 5., .75, 0.]]), (10, 10))
+    detection = SimpleNamespace(boxes=boxes, masks=SimpleNamespace(xy=[np.array([[0, 0], [5, 5]])]))
+    engine.model = Mock(side_effect=lambda items, **kwargs: items)
+    engine.model.names = ["cat"]
+    results = engine.predict_batch([detection, empty, detection])
+    assert [len(call.args[0]) for call in engine.model.call_args_list] == [2, 1]
+    assert results == [engine.predict([detection]), [], engine.predict([detection])]
+    assert results[0][0]["bbox_normalized"] == [0.25, 0.25, 0.5, 0.5]
+    assert results[0][0]["polygon"] == [0, 0, 5, 5]

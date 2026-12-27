@@ -52,27 +52,33 @@ class YOLOInference:
             augment=augment
         )
 
+        return [item for result in results for item in self._detections(result)]
+
+    def _detections(self, result):
+        # One device transfer for the image, including all classes and scores.
+        # Reading individual scalar tensors would synchronize each box.
+        if result.boxes is None or not len(result.boxes):
+            return []
+        boxes = result.boxes.cpu()
+        labels = boxes.cls.tolist()
+        scores = boxes.conf.tolist()
+        coords = boxes.xyxy.tolist()
+        normalized = boxes.xywhn.tolist()
+        masks = getattr(result, "masks", None)
+        polygons = masks.xy if masks is not None else []
+        names = self.model.names
         detections = []
-        for result in results:
-            boxes = result.boxes
-            masks = getattr(result, 'masks', None)
-
-            for idx, box in enumerate(boxes):
-                detection = {
-                    "class_id": int(box.cls[0]),
-                    "class_name": self.model.names[int(box.cls[0])],
-                    "confidence": float(box.conf[0]),
-                    "bbox": box.xyxy[0].tolist(),
-                    "bbox_normalized": box.xywhn[0].tolist()
-                }
-
-                if masks is not None and idx < len(masks.xy):
-                    polygon = masks.xy[idx]
-                    if polygon is not None and len(polygon) > 0:
-                        detection["polygon"] = polygon.flatten().tolist()
-
-                detections.append(detection)
-
+        for idx, label in enumerate(labels):
+            detection = {
+                "class_id": int(label),
+                "class_name": names[int(label)],
+                "confidence": scores[idx],
+                "bbox": coords[idx],
+                "bbox_normalized": normalized[idx],
+            }
+            if idx < len(polygons) and polygons[idx] is not None and len(polygons[idx]):
+                detection["polygon"] = polygons[idx].flatten().tolist()
+            detections.append(detection)
         return detections
 
     def predict_batch(
@@ -96,38 +102,19 @@ class YOLOInference:
         Returns:
             List of detection lists for each image
         """
-        results = self.model(
-            images,
-            conf=conf_threshold,
-            iou=iou_threshold,
-            device=self.device,
-            agnostic_nms=agnostic_nms,
-            augment=augment
-        )
+        from app.core.config import settings
 
-        all_detections = []
-        for result in results:
-            detections = []
-            boxes = result.boxes
-            masks = getattr(result, 'masks', None)
-
-            if boxes:
-                for idx, box in enumerate(boxes):
-                    detection = {
-                        "class_id": int(box.cls[0]),
-                        "class_name": self.model.names[int(box.cls[0])],
-                        "confidence": float(box.conf[0]),
-                        "bbox": box.xyxy[0].tolist(),
-                        "bbox_normalized": box.xywhn[0].tolist()
-                    }
-
-                    if masks is not None and idx < len(masks.xy):
-                        polygon = masks.xy[idx]
-                        if polygon is not None and len(polygon) > 0:
-                            detection["polygon"] = polygon.flatten().tolist()
-
-                    detections.append(detection)
-            all_detections.append(detections)
-
-        return all_detections
-
+        size = max(1, settings.yolo_batch_size)
+        detections = []
+        for start in range(0, len(images), size):
+            results = self.model(
+                images[start:start + size],
+                conf=conf_threshold,
+                iou=iou_threshold,
+                device=self.device,
+                agnostic_nms=agnostic_nms,
+                augment=augment,
+            )
+            detections.extend(self._detections(result) for result in results)
+            del results
+        return detections
