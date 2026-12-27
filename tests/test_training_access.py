@@ -186,6 +186,21 @@ def test_per_job_endpoints_resolve_through_the_owner_check(endpoint):
     )
 
 
+@pytest.mark.parametrize("suffix, media_type", [("png", "image/png"), ("svg", "image/svg+xml")])
+async def test_matrix_serves_normalized_artifacts(monkeypatch, tmp_path, suffix, media_type):
+    monkeypatch.setattr(training, "_RUNS_BASE", tmp_path)
+    monkeypatch.setattr(training, "_get_owned_job", lambda job_id, caller: {})
+    directory = tmp_path / "job_example"
+    directory.mkdir()
+    (directory / "confusion_matrix.png").touch()
+    normalized = directory / f"confusion_matrix_normalized.{suffix}"
+    normalized.touch()
+    response = await training.get_confusion_matrix("example", ALICE)
+    assert response.path == str(normalized)
+    assert response.media_type == media_type
+    assert "sandbox" in response.headers["content-security-policy"]
+
+
 # ── No anonymous endpoints ───────────────────────────────────────────────────
 
 def test_no_training_endpoint_is_anonymous():

@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 import torch
 from ultralytics import YOLO
 
-from app.services.base_trainer import BaseTrainer
+from app.services.base_trainer import BaseTrainer, find_confusion_matrix
 
 logger = logging.getLogger(__name__)
 
@@ -145,13 +145,8 @@ class YOLOTrainer(BaseTrainer):
         except Exception as e:
             logger.error(f"Could not extract per-class metrics: {e}")
 
-        # Check for confusion matrix
-        confusion_matrix_path = None
-        for variant in ["confusion_matrix_normalized.png", "confusion_matrix.png"]:
-            cm_path = results.save_dir / variant
-            if cm_path.exists():
-                confusion_matrix_path = str(cm_path)
-                break
+        matrix = find_confusion_matrix(results.save_dir)
+        confusion_matrix_path = str(matrix) if matrix else None
 
         epochs_completed = epochs
         try:

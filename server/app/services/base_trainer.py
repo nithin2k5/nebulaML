@@ -5,6 +5,7 @@ All trainer implementations (YOLO, RT-DETR, TorchVision) must implement
 this interface so that the training API endpoint can use them interchangeably.
 """
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 
@@ -14,6 +15,16 @@ class TrainingCancelledException(Exception):
     Lives here rather than in a single backend so every trainer can let it
     propagate out of train() instead of swallowing it as a generic callback error.
     """
+
+
+def find_confusion_matrix(directory: Path) -> Optional[Path]:
+    """Prefer normalized matrices across Ultralytics PNG and SVG outputs."""
+    for stem in ("confusion_matrix_normalized", "confusion_matrix"):
+        for suffix in (".png", ".svg"):
+            path = directory / (stem + suffix)
+            if path.is_file():
+                return path
+    return None
 
 
 def set_seed(seed: int, deterministic: bool = False) -> None:

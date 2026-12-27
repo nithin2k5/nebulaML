@@ -20,7 +20,7 @@ from app.services import training_queue
 from app.services import webhooks as webhook_service
 
 # Import trainer
-from app.services.base_trainer import TrainingCancelledException
+from app.services.base_trainer import TrainingCancelledException, find_confusion_matrix
 from app.services.database import (
     AutoRetrainConfigService,
     DatasetService,
@@ -1090,11 +1090,18 @@ async def get_confusion_matrix(job_id: str, current_user: dict = Depends(get_cur
 
     _get_owned_job(job_id, current_user)
 
-    # YOLO saves confusion_matrix.png and confusion_matrix_normalized.png
-    for variant in ["confusion_matrix_normalized.png", "confusion_matrix.png"]:
-        cm_path = _RUNS_BASE / f"job_{job_id}" / variant
-        if cm_path.exists():
-            return FileResponse(str(cm_path), media_type="image/png")
+    matrix = find_confusion_matrix(_RUNS_BASE / f"job_{job_id}")
+    if matrix is not None:
+        # SVG labels come from datasets. Restrict the file to a passive image
+        # even if the response is opened as a standalone document.
+        return FileResponse(
+            str(matrix),
+            media_type="image/svg+xml" if matrix.suffix == ".svg" else "image/png",
+            headers={
+                "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     raise HTTPException(status_code=404, detail="Confusion matrix not available yet")
 
