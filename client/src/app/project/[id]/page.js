@@ -6,11 +6,11 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { API_ENDPOINTS } from "@/lib/config";
 import { usePolling } from "@/lib/usePolling";
 import { deriveStates } from "@/lib/pipeline";
-import { ArrowLeft, Cpu, CheckCircle, X } from "lucide-react";
+import ProjectNavigation, { MobileProjectMenu } from "@/components/project/ProjectNavigation";
+import { CheckCircle, X } from "lucide-react";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 
@@ -58,7 +58,7 @@ export default function ProjectPage() {
 
     // Update tab if URL changes (external navigation)
     useEffect(() => {
-        const tab = searchParams.get('tab');
+        const tab = searchParams.get('tab') || 'overview';
         if (tab && tab !== activeTab) {
             setActiveTab(tab);
         }
@@ -182,73 +182,34 @@ export default function ProjectPage() {
         monitoringTotal,
     });
 
+    const canLabel = ["owner", "admin", "annotator"].includes(dataset.your_role);
+    const canTrain = ["owner", "admin"].includes(dataset.your_role);
     return (
-        <div className="flex flex-col h-screen overflow-hidden bg-black text-white font-sans">
-            {/* Project Header */}
-            <header className="h-12 border-b border-white/20 bg-black/80 backdrop-blur-md flex items-center justify-between px-6 shrink-0">
-                <div className="flex items-center gap-4">
-                    <Button variant="ghost" size="icon" aria-label="Back to dashboard" onClick={() => router.push("/dashboard")} className="border border-white/20 hover:border-white/50 rounded-none h-8 w-8">
-                        <ArrowLeft className="w-4 h-4" />
+        <>
+        <ProjectNavigation dataset={dataset} activeTab={activeTab} />
+        <main className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden">
+            <header className="flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:px-6">
+                <MobileProjectMenu dataset={dataset} activeTab={activeTab} />
+                <h1 className="min-w-0 flex-1 truncate font-semibold" title={dataset.name}>{dataset.name}</h1>
+                <span className="hidden text-xs text-zinc-400 md:inline">
+                    {stats?.total_images || 0} images · {dataset.classes?.length || 0} classes
+                </span>
+                {isTraining && canTrain && (
+                    <Button size="sm" variant="outline" onClick={() => handleTabChange("versions")}>
+                        {runningJobs[0].status === "pending" ? "Training queued" : "Training " + Math.round(runningJobs[0].progress || 0) + "%"}
                     </Button>
-                    <div className="flex items-center gap-3">
-                        <h1 className="font-bold text-sm uppercase tracking-widest flex items-center gap-2">
-                            {dataset.name}
-                        </h1>
-                        <Badge variant="outline" className="text-[10px]">{dataset.type || "DETECTION"}</Badge>
-                        <span className="text-[10px] font-mono text-gray-500 ml-4 hidden md:inline">
-                            {stats?.total_images || 0} images {"·"} {dataset.classes?.length || 0} classes
-                        </span>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                    {isTraining && (
-                        <div 
-                            className="flex items-center gap-2 px-3 py-1 bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-medium cursor-pointer hover:bg-amber-500/20 transition-colors"
-                            onClick={() => handleTabChange('versions')}
-                            title="Click to view training progress"
-                        >
-                            <span className="w-1.5 h-1.5 bg-amber-400 animate-pulse" />
-                            Training {Math.round(runningJobs[0]?.progress || 0)}%
-                        </div>
-                    )}
-                    {failedJobs.length > 0 && !isTraining && !hasModels && (
-                        <div className="flex items-center gap-2 px-3 py-1 bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-medium">
-                            Training failed
-                        </div>
-                    )}
-                    <Button size="sm" onClick={() => router.push(`/annotate?dataset=${dataset.id}`)}>
-                        Open annotator
-                    </Button>
-                </div>
-            </header>
-
-
-
-            <NextStepRail stepStates={stepStates} activeTab={activeTab} onNavigate={handleTabChange} />
-
-            {/* Tabs Navigation similar to Roboflow */}
-            <Tabs value={activeTab} onValueChange={handleTabChange} className="flex-1 flex flex-col min-h-0">
-                {isTraining && (
-                    <div className="px-6 py-3 bg-amber-500/10 border-b border-amber-500/30 flex items-center justify-between text-sm">
-                        <div className="flex items-center gap-4">
-                            <div className="flex items-center gap-2 text-amber-400 font-bold">
-                                <Cpu className="w-4 h-4 animate-pulse" />
-                                <span>Training in progress</span>
-                            </div>
-                            <span className="text-amber-500/70 hidden md:inline">It keeps running if you leave this tab.</span>
-                        </div>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleTabChange('versions')}
-                            className="border-amber-500/30 text-amber-400 hover:bg-amber-500/20 hover:text-amber-300"
-                        >
-                            View progress
-                        </Button>
-                    </div>
                 )}
-
+                {failedJobs.length > 0 && !isTraining && !hasModels && canTrain && (
+                    <Button size="sm" variant="outline" className="text-red-400" onClick={() => handleTabChange("versions")}>
+                        Training failed
+                    </Button>
+                )}
+                {canLabel && stats?.total_images > 0 && (
+                    <Button size="sm" onClick={() => router.push("/annotate?dataset=" + dataset.id)}>Open annotator</Button>
+                )}
+            </header>
+            <NextStepRail role={dataset.your_role} stepStates={stepStates} activeTab={activeTab} onNavigate={handleTabChange} />
+            <Tabs value={activeTab} onValueChange={handleTabChange} className="flex-1 flex flex-col min-h-0">
                 {completionBanner && (
                     <div className="px-6 py-3 bg-emerald-500/10 border-b border-emerald-500/30 flex items-center justify-between text-sm">
                         <div className="flex items-center gap-4">
@@ -274,7 +235,7 @@ export default function ProjectPage() {
                     </div>
                 )}
 
-                <div className="flex-1 overflow-auto bg-muted/5 p-6">
+                <div className="flex-1 overflow-auto bg-muted/5 p-3 sm:p-6">
                     <div className="max-w-7xl mx-auto h-full">
                         <TabsContent value="overview" className="mt-0 h-full">
                             <ProjectOverview dataset={dataset} stats={stats} trainingJobs={trainingJobs} onRefresh={() => { fetchDataset(dataset.id); fetchStats(dataset.id); }} onNavigate={handleTabChange} />
@@ -346,6 +307,7 @@ export default function ProjectPage() {
                     </div>
                 </div>
             </Tabs>
-        </div>
+        </main>
+        </>
     );
 }

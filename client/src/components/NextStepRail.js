@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { ArrowRight, Check, ChevronDown, ChevronUp, Lock, Loader2, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PHASES, STEPS, STATE, nextStep } from "@/lib/pipeline";
+import { PHASES, visibleSteps, STATE, nextStep } from "@/lib/pipeline";
 
 // Collapsing the rail stores a preference. It deliberately does NOT store
 // "never show me this again": the banner this replaces was gated on a
@@ -14,7 +14,7 @@ const COLLAPSE_KEY = "nebula_guide_collapsed";
 
 const PIPELINE_PHASES = PHASES.filter((p) => !p.ambient);
 
-export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
+export default function NextStepRail({ stepStates, activeTab, onNavigate, role }) {
     const [collapsed, setCollapsed] = useState(false);
 
     useEffect(() => {
@@ -36,7 +36,8 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
 
     if (!stepStates) return null;
 
-    const next = nextStep(stepStates);
+    const steps = visibleSteps(role);
+    const next = nextStep(stepStates, steps);
     const onNextStep = next && activeTab === next.id;
 
     const StateIcon = !next
@@ -57,8 +58,8 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
         : "Every step that can be done has been.";
 
     return (
-        <div className="px-6 py-3 bg-violet-500/10 border-b border-violet-500/30">
-            <div className="max-w-7xl mx-auto flex items-center gap-5">
+        <div className="px-3 sm:px-6 py-2 bg-violet-500/10 border-b border-violet-500/30">
+            <div className="max-w-7xl mx-auto flex items-center gap-2 sm:gap-4">
 
                 <div className="flex items-center gap-2 shrink-0">
                     <StateIcon
@@ -70,14 +71,15 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
                 </div>
 
                 <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                    <p className="text-sm text-white truncate">
+                    <p className="text-sm text-white">
                         <span className="font-semibold">{headline}</span>
-                        {detail && <span className="text-gray-300"> — {detail}</span>}
+                        {detail && !collapsed && <span className="hidden md:inline text-gray-300"> — {detail}</span>}
                     </p>
                     {!collapsed && (
-                        <div className="flex items-center gap-4 flex-wrap pt-1">
+                        <div className="flex items-center gap-x-3 gap-y-1 flex-wrap pt-1">
                             {PIPELINE_PHASES.map((phase) => {
-                                const inPhase = STEPS.filter((s) => s.phase === phase.id);
+                                const inPhase = steps.filter((s) => s.phase === phase.id);
+                                if (!inPhase.length) return null;
                                 const done = inPhase.filter(
                                     (s) => stepStates[s.id]?.state === STATE.DONE
                                 ).length;
@@ -88,7 +90,7 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate }) {
                                 return (
                                     <span
                                         key={phase.id}
-                                        className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider"
+                                        className="flex items-center gap-1.5 text-xs"
                                         title={phase.blurb}
                                     >
                                         {complete ? (
