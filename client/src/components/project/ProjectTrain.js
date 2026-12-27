@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -173,11 +173,34 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
         }
     }, [versionTask, modelRegistry, config.model_name, permissiveOnly]);
 
+    const fetchQueueStatus = useCallback(async () => {
+        try {
+            const res = await fetch(API_ENDPOINTS.TRAINING.QUEUE_STATUS, {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) setQueueStatus(await res.json());
+        } catch(e) { /* non-critical */ }
+    }, [token]);
+
+    const runPreflight = useCallback(async () => {
+        setPreflightLoading(true);
+        try {
+            const res = await fetch(API_ENDPOINTS.TRAINING.PREFLIGHT(dataset.id), {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setPreflight(data);
+            }
+        } catch(e) { console.error("Preflight failed:", e); }
+        finally { setPreflightLoading(false); }
+    }, [dataset?.id, token]);
+
     useEffect(() => {
         if (!dataset?.id) return;
         runPreflight();
         fetchQueueStatus();
-    }, [dataset?.id]);
+    }, [dataset?.id, runPreflight, fetchQueueStatus]);
 
     const cancelJob = async (jobId) => {
         if (!(await confirm({
@@ -199,29 +222,6 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                 toast.error(err.detail || "Failed to cancel");
             }
         } catch(e) { toast.error(e.message); }
-    };
-
-    const fetchQueueStatus = async () => {
-        try {
-            const res = await fetch(API_ENDPOINTS.TRAINING.QUEUE_STATUS, {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (res.ok) setQueueStatus(await res.json());
-        } catch(e) { /* non-critical */ }
-    };
-
-    const runPreflight = async () => {
-        setPreflightLoading(true);
-        try {
-            const res = await fetch(API_ENDPOINTS.TRAINING.PREFLIGHT(dataset.id), {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (res.ok) {
-                const data = await res.json();
-                setPreflight(data);
-            }
-        } catch(e) { console.error("Preflight failed:", e); }
-        finally { setPreflightLoading(false); }
     };
 
     const toggleClass = (cls) => {
