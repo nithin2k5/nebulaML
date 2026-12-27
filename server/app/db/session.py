@@ -6,10 +6,12 @@ Creates MySQL database and tables if they don't exist
 import re
 import threading
 from contextlib import contextmanager
+from time import monotonic, sleep
 from typing import Optional
 
 import mysql.connector
 from mysql.connector import Error
+from mysql.connector.errors import PoolError
 from mysql.connector.pooling import MySQLConnectionPool
 
 from app.core.config import settings
@@ -85,6 +87,21 @@ def create_database():
         return False
 
 
+def _checkout(pool):
+    """Absorb short bursts without growing the pool or waiting indefinitely."""
+    deadline = monotonic() + 1.0
+    while True:
+        try:
+            return pool.get_connection()
+        except PoolError as exc:
+            # Connector/Python has no blocking checkout. Only retry exhaustion,
+            # never configuration errors or a query that might have run.
+            remaining = deadline - monotonic()
+            if remaining <= 0 or "pool exhausted" not in str(exc).lower():
+                raise
+            sleep(min(0.005, remaining))
+
+
 def get_db_connection():
     """Check a connection out of the pool, or None if that fails.
 
@@ -93,15 +110,12 @@ def get_db_connection():
     which does that for you even when the body raises.
     """
     try:
-        connection = _get_pool().get_connection()
+        connection = _checkout(_get_pool())
     except Error as e:
-        # PoolError (pool exhausted) subclasses Error and lands here too. It
-        # means connections are being checked out and not returned, so name it
-        # explicitly rather than logging a generic connect failure.
         if "pool exhausted" in str(e).lower():
             logger.error(
                 f"✗ Connection pool exhausted (size={settings.db_pool_size}). "
-                "A caller is leaking connections — check for a missing close()."
+                "Timed out waiting for a connection. Check concurrency and missing close() calls."
             )
         else:
             logger.error(f"✗ Error connecting to database: {e}")

@@ -6,11 +6,42 @@ a per-dataset image fetch turned one list call into N+1 round trips.
 """
 
 import json
+from unittest.mock import Mock
 
 import pytest
 
 from app.db import session as db_session
 from app.services import database as db
+
+
+def test_transient_pool_exhaustion_recovers(monkeypatch):
+    pool = Mock()
+    connection = Mock()
+    pool.get_connection.side_effect = [db_session.PoolError("pool exhausted"), connection]
+    monkeypatch.setattr(db_session, "_get_pool", lambda: pool)
+    monkeypatch.setattr(db_session, "sleep", Mock())
+    assert db_session.get_db_connection() is connection
+    connection.ping.assert_called_once()
+
+
+def test_pool_wait_is_bounded(monkeypatch):
+    pool = Mock()
+    pool.get_connection.side_effect = db_session.PoolError("pool exhausted")
+    monkeypatch.setattr(db_session, "_get_pool", lambda: pool)
+    monkeypatch.setattr(db_session, "monotonic", Mock(side_effect=[0, 0.5, 1]))
+    pause = Mock()
+    monkeypatch.setattr(db_session, "sleep", pause)
+    assert db_session.get_db_connection() is None
+    pause.assert_called_once()
+    assert pool.get_connection.call_count == 2
+
+
+def test_other_pool_errors_do_not_retry():
+    pool = Mock()
+    pool.get_connection.side_effect = db_session.PoolError("invalid pool")
+    with pytest.raises(db_session.PoolError):
+        db_session._checkout(pool)
+    pool.get_connection.assert_called_once()
 
 
 class FakeCursor:
