@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { PanelSkeleton } from "@/components/ui/skeleton";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -59,23 +59,10 @@ export default function ProjectPage() {
     // Update tab if URL changes (external navigation)
     useEffect(() => {
         const tab = searchParams.get('tab') || 'overview';
-        if (tab && tab !== activeTab) {
-            setActiveTab(tab);
-        }
+        setActiveTab(tab);
     }, [searchParams]);
 
-    useEffect(() => {
-        if (params?.id && !authLoading) {
-            if (token) {
-                fetchDataset(params.id);
-                fetchTrainingJobs(params.id);
-            } else {
-                setLoading(false);
-            }
-        }
-    }, [params?.id, token, authLoading]);
-
-    const fetchDataset = async (id) => {
+    const fetchDataset = useCallback(async (id) => {
         try {
             const res = await fetch(API_ENDPOINTS.DATASETS.OVERVIEW(id), {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -92,18 +79,9 @@ export default function ProjectPage() {
         } finally {
             setLoading(false);
         }
-    };
+    }, [token]);
 
-    const fetchStats = async (id) => {
-        try {
-            const res = await fetch(API_ENDPOINTS.DATASETS.STATS(id), {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (res.ok) setStats(await res.json());
-        } catch (e) { console.error(e); }
-    };
-
-    const fetchTrainingJobs = async (datasetId) => {
+    const fetchTrainingJobs = useCallback(async (datasetId) => {
         try {
             const res = await fetch(`${API_ENDPOINTS.TRAINING.JOBS}?dataset_id=${encodeURIComponent(datasetId)}`, {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -124,13 +102,33 @@ export default function ProjectPage() {
                 runningIdsRef.current = new Set(running.map(job => job.job_id));
             }
         } catch (e) { console.error(e); }
-    };
+    }, [token]);
+
+    useEffect(() => {
+        if (params?.id && !authLoading) {
+            if (token) {
+                fetchDataset(params.id);
+                fetchTrainingJobs(params.id);
+            } else {
+                setLoading(false);
+            }
+        }
+    }, [params?.id, token, authLoading, fetchDataset, fetchTrainingJobs]);
+
+    const fetchStats = useCallback(async (id) => {
+        try {
+            const res = await fetch(API_ENDPOINTS.DATASETS.STATS(id), {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            if (res.ok) setStats(await res.json());
+        } catch (e) { console.error(e); }
+    }, [token]);
 
     useEffect(() => {
         if (params?.id && token && ["overview", "generate"].includes(activeTab)) {
             fetchStats(params.id);
         }
-    }, [params?.id, token, activeTab]);
+    }, [params?.id, token, activeTab, fetchStats]);
 
     const trackRuns = activeTab === "train" || activeTab === "versions";
     usePolling(
