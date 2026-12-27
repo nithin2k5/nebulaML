@@ -50,6 +50,7 @@ export default function ProjectTest({ dataset }) {
   const [confidence, setConfidence]       = useState(0.25);
   const [iou, setIou]                     = useState(0.45);
   const [dragging, setDragging]           = useState(false);
+  const [rendered, setRendered] = useState(null);
   const canvasRef   = useRef(null);
   const fileInputRef = useRef(null);
   const dropRef     = useRef(null);
@@ -302,6 +303,18 @@ export default function ProjectTest({ dataset }) {
     toast.success("Results downloaded");
   };
 
+  const downloadPreview = () => {
+    const filename = selectedResult.name + ".predictions.png";
+    canvasRef.current.toBlob(blob => {
+      if (!blob) return toast.error("Could not encode the preview");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+  };
+
   // ── canvas draw ──
   const drawResult = useCallback((img) => {
     const canvas = canvasRef.current;
@@ -367,14 +380,16 @@ export default function ProjectTest({ dataset }) {
           ctx.globalAlpha = 1.0;
         }
       });
+      setRendered(img.id);
     };
+    image.onerror = () => toast.error("Could not load the selected image");
     image.src = img.url;
+    return () => { image.onload = null; image.onerror = null; };
   }, []);
 
   useEffect(() => {
-    if (selectedResult) {
-      setTimeout(() => drawResult(selectedResult), 80);
-    }
+    setRendered(null);
+    if (selectedResult) return drawResult(selectedResult);
   }, [selectedResult, drawResult]);
 
   // ── derived stats ──
@@ -618,22 +633,25 @@ export default function ProjectTest({ dataset }) {
           {selectedResult ? (
             <div className="flex flex-col gap-3 h-full">
               {/* detail header */}
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap gap-2 items-center justify-between">
                 <button
                   onClick={() => setSelectedResult(null)}
                   className="flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" /> Back to grid
                 </button>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500 truncate max-w-[200px]">{selectedResult.name}</span>
+                <Button size="sm" variant="outline" disabled={!rendered || rendered !== selectedResult.id} onClick={downloadPreview}>
+                  <Download /> Save preview
+                </Button>
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="text-xs text-zinc-400 truncate max-w-[200px]">{selectedResult.name}</span>
                   <Badge className="bg-violet-400/20 text-indigo-300 border-violet-500/30 text-xs">
                     {selectedResult.result?.predictions?.length || 0} detection{selectedResult.result?.predictions?.length !== 1 ? "s" : ""}
                   </Badge>
                 </div>
               </div>
 
-              <div className="flex gap-4 flex-1 min-h-0">
+              <div className="flex flex-col md:flex-row gap-4 flex-1 min-h-0">
                 {/* canvas */}
                 <div className="flex-1 rounded-none overflow-hidden bg-black/40 border border-white/8 flex items-center justify-center min-h-0">
                   <canvas
@@ -645,7 +663,7 @@ export default function ProjectTest({ dataset }) {
 
                 {/* predictions list */}
                 {selectedResult.result?.predictions?.length > 0 && (
-                  <div className="w-52 flex-shrink-0 rounded-none border border-white/8 bg-white/[0.03] p-3 overflow-y-auto" style={{ scrollbarWidth: "none" }}>
+                  <div className="max-h-40 md:max-h-none md:w-52 flex-shrink-0 rounded-xl border border-white/8 bg-white/[0.03] p-3 overflow-y-auto" style={{ scrollbarWidth: "none" }}>
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2 px-1">Detections</p>
                     <div className="space-y-1.5">
                       {selectedResult.result.predictions.map((pred, idx) => (
