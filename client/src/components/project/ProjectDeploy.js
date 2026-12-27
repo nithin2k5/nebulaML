@@ -1,5 +1,6 @@
 "use client";
 
+import WorkspaceImage from "@/components/WorkspaceImage";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -474,7 +475,7 @@ print(response.json())`;
                                     {/* Image + canvas overlay — canvas is always mounted so ref is stable */}
                                     <div className="rounded-none border border-border bg-muted/10 overflow-hidden flex items-center justify-center p-3 relative">
                                         {/* Plain preview: shown while no results */}
-                                        <img
+                                        <WorkspaceImage
                                             src={previewUrl}
                                             alt="Preview"
                                             className={`max-w-full max-h-[420px] rounded object-contain ${results ? "hidden" : ""}`}
