@@ -44,25 +44,10 @@ export default function DatasetsTab() {
     setLoading(true);
     try {
       const headers = { "Authorization": `Bearer ${token}` };
-      const response = await fetch(API_ENDPOINTS.DATASETS.LIST, { headers });
+      const response = await fetch(API_ENDPOINTS.DATASETS.CARDS, { headers });
       if (!response.ok) throw new Error("Failed to fetch");
-      const rawData = await response.json();
-      const data = Array.isArray(rawData) ? rawData : (rawData.datasets || []);
-
-      const datasetsWithStats = await Promise.all(
-        data.map(async (ds) => {
-          try {
-            const statsRes = await fetch(API_ENDPOINTS.DATASETS.STATS(ds.id), { headers });
-            if (statsRes.ok) {
-              const stats = await statsRes.json();
-              return { ...ds, stats };
-            }
-          } catch (e) { /* ignore */ }
-          return { ...ds, stats: { total_images: 0, annotated_images: 0 } };
-        })
-      );
-
-      setDatasets(datasetsWithStats);
+      const { datasets } = await response.json();
+      setDatasets(datasets);
     } catch (error) {
       console.error(error);
       toast.error("Failed to fetch datasets");

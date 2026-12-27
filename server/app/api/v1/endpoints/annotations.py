@@ -215,6 +215,29 @@ async def create_dataset(
         "dataset": dataset_data
     }))
 
+@router.get("/datasets/cards")
+def dataset_cards(current_user: dict = Depends(get_current_user)):
+    """One row per visible dataset, without loading images or box JSON."""
+    user_id = current_user["id"]
+    with db_cursor(dictionary=True) as cursor:
+        cursor.execute("""
+            SELECT d.id, d.name, d.description, d.classes, d.total_images, d.annotated_images,
+                   (SELECT COUNT(DISTINCT a.image_id) FROM annotations a
+                    WHERE a.dataset_id = d.id AND a.status = 'reviewed') AS reviewed_images
+            FROM datasets d
+            WHERE d.user_id = %s OR EXISTS (
+                SELECT 1 FROM project_members m WHERE m.dataset_id = d.id AND m.user_id = %s
+            )
+            ORDER BY d.created_at DESC
+        """, (user_id, user_id))
+        datasets = cursor.fetchall()
+    for ds in datasets:
+        if isinstance(ds["classes"], str):
+            ds["classes"] = json.loads(ds["classes"])
+        ds["stats"] = {key: ds.pop(key) for key in ("total_images", "annotated_images", "reviewed_images")}
+    return {"datasets": datasets}
+
+
 @router.get("/datasets/list")
 async def list_datasets(current_user: dict = Depends(get_current_user)):
     """
