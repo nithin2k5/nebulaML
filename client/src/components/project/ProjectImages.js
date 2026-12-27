@@ -250,14 +250,14 @@ export default function ProjectImages({ dataset, onRefresh }) {
           description: "The image and its annotations will be permanently removed.",
           confirmLabel: "Delete",
         }))) return;
-        
+
         setDeletingId(imageId);
         try {
             const res = await fetch(API_ENDPOINTS.DATASETS.DELETE_IMAGE(dataset.id, imageId), {
                 method: 'DELETE',
                 headers: { "Authorization": `Bearer ${token}` }
             });
-            
+
             if (res.ok) {
                 toast.success("Image deleted successfully");
                 setSelectedImages(prev => {
@@ -327,6 +327,13 @@ export default function ProjectImages({ dataset, onRefresh }) {
         }
     };
 
+    const canEdit = ["annotator", "admin", "owner"].includes(dataset.your_role);
+    const filtered = filterStatus !== "all" || filterSplit !== "all" || searchHits !== null;
+    const resetFilters = () => {
+        setFilterStatus("all");
+        setFilterSplit("all");
+        clearSearch();
+    };
     const indexedCount = coverage?.indexed_images ?? 0;
     const isFullyIndexed = coverage ? indexedCount >= coverage.total_images : false;
     const searchReady = indexedCount > 0;
@@ -336,49 +343,50 @@ export default function ProjectImages({ dataset, onRefresh }) {
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
                     <h2 className="text-xl font-semibold">Dataset Images</h2>
-                    <p className="text-sm text-muted-foreground">Manage and remove images from your dataset.</p>
+                    <p className="text-sm text-muted-foreground">Filter images by annotation status or split.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                    <select 
-                        value={filterStatus}
+                    <select
+                        aria-label="Annotation status" value={filterStatus}
                         onChange={(e) => setFilterStatus(e.target.value)}
-                        className="text-sm bg-background border border-input rounded-none px-2 py-1"
+                        className="text-sm bg-background border border-input rounded-lg px-2 py-1"
                     >
-                        <option value="all">All Status</option>
+                        <option value="all">All statuses</option>
                         <option value="annotated">Annotated</option>
                         <option value="unannotated">Unannotated</option>
                     </select>
 
-                    <select 
-                        value={filterSplit}
+                    <select
+                        aria-label="Dataset split" value={filterSplit}
                         onChange={(e) => setFilterSplit(e.target.value)}
-                        className="text-sm bg-background border border-input rounded-none px-2 py-1"
+                        className="text-sm bg-background border border-input rounded-lg px-2 py-1"
                     >
                         <option value="all">All Splits</option>
                         <option value="train">Train</option>
-                        <option value="val">Valid</option>
+                        <option value="val">Validation</option>
                         <option value="test">Test</option>
                     </select>
 
                     <div className="text-sm font-medium mr-2">
-                        Total: {gallery.total}
+                        {gallery.total} images
                     </div>
+                    {filtered && <Button variant="ghost" size="sm" onClick={resetFilters}>Reset filters</Button>}
                     {gallery.total > 0 && (
                         <>
                             <Button variant="outline" size="sm" onClick={handleExportFiltered} disabled={isExporting}>
                                 <Download className="w-4 h-4 mr-2" />
                                 {isExporting ? "Exporting..." : "Export Filtered"}
                             </Button>
-                            <Button variant="outline" size="sm" onClick={toggleSelectAll}>
+                            {canEdit && <Button variant="outline" size="sm" onClick={toggleSelectAll}>
                                 <CheckSquare className="w-4 h-4 mr-2" />
                                 {selectedImages.size === gallery.total ? "Deselect All" : "Select All"}
-                            </Button>
+                            </Button>}
                         </>
                     )}
-                    {selectedImages.size > 0 && (
-                        <Button 
-                            variant="destructive" 
-                            size="sm" 
+                    {canEdit && selectedImages.size > 0 && (
+                        <Button
+                            variant="destructive"
+                            size="sm"
                             onClick={handleBulkDelete}
                             disabled={isDeletingBulk}
                         >
@@ -389,12 +397,13 @@ export default function ProjectImages({ dataset, onRefresh }) {
                 </div>
             </div>
 
-            <div className="border rounded-none bg-card text-card-foreground p-4 space-y-3">
+            <div className="border rounded-lg bg-card text-card-foreground p-4 space-y-3">
                 <form onSubmit={runTextSearch} className="flex flex-col sm:flex-row gap-2">
                     <div className="relative flex-1">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                         <input
                             type="text"
+                            aria-label="Search image content"
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
                             placeholder={
@@ -403,7 +412,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
                                     : "Build the search index to search by description"
                             }
                             disabled={!searchReady || isSearching}
-                            className="w-full text-sm bg-background border border-input rounded-none pl-9 pr-3 py-2 disabled:opacity-60"
+                            className="w-full text-sm bg-background border border-input rounded-lg pl-9 pr-3 py-2 disabled:opacity-60"
                         />
                     </div>
                     <div className="flex items-center gap-2">
@@ -457,29 +466,31 @@ export default function ProjectImages({ dataset, onRefresh }) {
                     ? `Page ${page + 1} of ${Math.ceil(gallery.total / 60)}` : "No matching images"}</span>
                 <Button variant="outline" disabled={loading || (page + 1) * 60 >= gallery.total} onClick={() => setPage(page + 1)}>Next</Button>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4 mt-6">
+            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mt-6">
                 {!loading && orderedImages.map((img) => {
                     const isSelected = selectedImages.has(img.id);
                     return (
-                        <div 
-                            key={img.id} 
-                            className={`group relative border rounded-none overflow-hidden bg-muted/20 aspect-square transition-all cursor-pointer ${
+                        <div
+                            key={img.id}
+                            className={`group relative border rounded-lg overflow-hidden bg-muted/20 aspect-square transition-all cursor-pointer ${
                                 isSelected ? "ring-2 ring-primary ring-offset-2" : ""
                             }`}
-                            onClick={() => toggleSelection(img.id)}
+                            onClick={() => canEdit && toggleSelection(img.id)}
                         >
-                            <img 
+                            <img
                                 loading="lazy" decoding="async"
                                 src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(dataset.id, img.filename, token, 320)}
-                                alt={img.original_name || img.filename} 
-                                className={`w-full h-full object-cover transition-transform ${isSelected ? "scale-95" : ""}`} 
-                                onError={(e) => { e.target.src = 'https://via.placeholder.com/300?text=Image+Not+Found' }}
+                                alt={img.original_name || img.filename}
+                                className={`w-full h-full object-cover transition-transform ${isSelected ? "scale-95" : ""}`}
+                                onError={(e) => { e.target.hidden = true }}
                             />
-                            
+
                             <div className="absolute inset-0 bg-black/10 transition-opacity flex flex-col justify-between p-2">
                                 <div className="flex justify-between items-start">
-                                    <input 
+                                    <input
                                         type="checkbox"
+                                        aria-label={"Select " + (img.original_name || img.filename)}
+                                        hidden={!canEdit}
                                         checked={isSelected}
                                         onChange={() => toggleSelection(img.id)}
                                         className="w-5 h-5 rounded cursor-pointer accent-primary"
@@ -492,7 +503,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
                                                 size="icon"
                                                 aria-label="Find similar images"
                                                 title="Find similar images"
-                                                className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                                                className="h-8 w-8 md:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
                                                 disabled={isSearching}
                                                 onClick={(e) => {
                                                     e.stopPropagation();
@@ -502,11 +513,12 @@ export default function ProjectImages({ dataset, onRefresh }) {
                                                 <Copy className="h-4 w-4" />
                                             </Button>
                                         )}
-                                        <Button 
-                                            variant="destructive" 
+                                        <Button
+                                            variant="destructive"
                                             size="icon"
                                             aria-label="Delete image"
-                                            className={`h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity ${isSelected ? "opacity-100" : ""}`}
+                                            style={canEdit ? undefined : { display: "none" }}
+                                            className={`h-8 w-8 md:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity ${isSelected ? "opacity-100" : ""}`}
                                             disabled={deletingId === img.id}
                                             onClick={(e) => {
                                                 e.stopPropagation();
@@ -516,6 +528,10 @@ export default function ProjectImages({ dataset, onRefresh }) {
                                             <Trash2 className="h-4 w-4" />
                                         </Button>
                                     </div>
+                                </div>
+                                <div className="mt-auto mb-1 flex gap-1 text-xs text-white">
+                                    <span className="rounded bg-black/70 px-1">{img.annotated ? "Labeled" : "Unlabeled"}</span>
+                                    {img.split && <span className="rounded bg-black/70 px-1">{img.split}</span>}
                                 </div>
                                 <div className="flex items-center justify-between gap-1">
                                     <div className="text-xs text-white truncate px-1 drop-shadow-none bg-black/50 py-1 rounded">

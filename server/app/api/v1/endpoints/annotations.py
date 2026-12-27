@@ -1220,7 +1220,7 @@ def gallery(dataset_id: str, filters: GalleryFilter, current_user: dict = Depend
             args.extend(filters.hits)
         page = min(filters.page, max(0, (total - 1) // 60))
         cursor.execute(
-            f"SELECT id, filename, original_name FROM dataset_images WHERE {where} "
+            f"SELECT id, filename, original_name, annotated, split FROM dataset_images WHERE {where} "
             f"ORDER BY {order} LIMIT 60 OFFSET %s", (*args, page * 60),
         )
         return {"images": cursor.fetchall(), "total": total, "page": page}
