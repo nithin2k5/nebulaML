@@ -16,3 +16,22 @@ def test_dataset_cards_share_a_scoped_query(monkeypatch):
     assert "project_members" in query and "boxes" not in query and args == (9, 9)
     assert result[0]["classes"] == ["cat"]
     assert result[0]["stats"] == dict(total_images=3, annotated_images=2, reviewed_images=1)
+
+
+def test_detailed_stats_count_unsplit_and_stream_boxes(monkeypatch):
+    from app.services import database
+
+    conn = MagicMock()
+    monkeypatch.setattr(database, "get_db_connection", lambda: conn)
+    cursor = conn.cursor.return_value
+    cursor.fetchone.return_value = {"name": "d", "classes": '["cat"]'}
+    cursor.fetchall.return_value = [
+        {"split": "train", "total": 2, "labeled": 1},
+        {"split": None, "total": 3, "labeled": 2},
+    ]
+    cursor.__iter__.return_value = [{"boxes": '[{"class_name":"cat"}]'}]
+    result = database.AnnotationService.get_dataset_stats("d")
+    assert result["split_counts"] == {"train": 2}
+    assert result["class_counts"] == {"cat": 1}
+    assert result["completion_percentage"] == 60
+    cursor.fetchall.assert_called_once()

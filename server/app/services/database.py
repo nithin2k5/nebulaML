@@ -505,39 +505,25 @@ class AnnotationService:
 
             classes = json.loads(dataset['classes'])
 
-            # Get image counts
             cursor.execute("""
-                SELECT
-                    COUNT(*) as total_images,
-                    SUM(CASE WHEN annotated = TRUE THEN 1 ELSE 0 END) as annotated_images
-                FROM dataset_images
-                WHERE dataset_id = %s
+                SELECT split, COUNT(*) AS total, SUM(annotated) AS labeled
+                FROM dataset_images WHERE dataset_id = %s GROUP BY split
             """, (dataset_id,))
-            counts = cursor.fetchone()
+            groups = cursor.fetchall()
+            counts = {
+                "total_images": sum(row["total"] for row in groups),
+                "annotated_images": sum(int(row["labeled"] or 0) for row in groups),
+            }
+            split_counts = {row["split"]: row["total"] for row in groups if row["split"]}
 
-            # Get split counts
-            cursor.execute("""
-                SELECT split, COUNT(*) as count
-                FROM dataset_images
-                WHERE dataset_id = %s AND split IS NOT NULL
-                GROUP BY split
-            """, (dataset_id,))
-            split_counts = {row['split']: row['count'] for row in cursor.fetchall()}
-
-            # Get class counts from annotations
-            cursor.execute("""
-                SELECT boxes FROM annotations WHERE dataset_id = %s
-            """, (dataset_id,))
-            all_boxes = []
-            for row in cursor.fetchall():
-                boxes = json.loads(row['boxes'])
-                all_boxes.extend(boxes)
-
+            # Use the unbuffered cursor so memory scales with a single image.
             class_counts = dict.fromkeys(classes, 0)
-            for box in all_boxes:
-                class_name = box.get('class_name', '')
-                if class_name in class_counts:
-                    class_counts[class_name] += 1
+            cursor.execute("SELECT boxes FROM annotations WHERE dataset_id = %s", (dataset_id,))
+            for row in cursor:
+                for box in json.loads(row["boxes"] or "[]"):
+                    name = box.get("class_name", "")
+                    if name in class_counts:
+                        class_counts[name] += 1
 
             cursor.close()
 
