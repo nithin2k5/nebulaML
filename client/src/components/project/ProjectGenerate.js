@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import WorkspaceImage from "@/components/WorkspaceImage";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -36,11 +37,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
     const [splitRatios, setSplitRatios] = useState({ train: 70, val: 20, test: 10 });
     const [isSplitting, setIsSplitting] = useState(false);
 
-    useEffect(() => {
-        if (dataset?.id) fetchQualityCheck();
-    }, [dataset?.id]);
-
-    const fetchQualityCheck = async () => {
+    const fetchQualityCheck = useCallback(async () => {
         setQualityLoading(true);
         try {
             const res = await fetch(API_ENDPOINTS.TRAINING.PREFLIGHT(dataset.id), {
@@ -49,7 +46,11 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
             if (res.ok) setQualityCheck(await res.json());
         } catch(e) { /* non-critical */ }
         finally { setQualityLoading(false); }
-    };
+    }, [dataset?.id, token]);
+
+    useEffect(() => {
+        if (dataset?.id) fetchQualityCheck();
+    }, [dataset?.id, fetchQualityCheck]);
 
     useEffect(() => {
         if (!dataset?.id || !token) return;
@@ -532,7 +533,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                                 <div>
                                     <p className="text-sm font-medium mb-2 text-center">Original</p>
                                     <div className="rounded-none overflow-hidden border border-border bg-muted">
-                                        <img
+                                        <WorkspaceImage
                                             src={`data:image/jpeg;base64,${previewData.original.base64}`}
                                             alt="Original"
                                             className="w-full h-auto"
@@ -545,7 +546,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                                 <div>
                                     <p className="text-sm font-medium mb-2 text-center">Augmented</p>
                                     <div className="rounded-none overflow-hidden border border-primary/50 bg-muted">
-                                        <img
+                                        <WorkspaceImage
                                             src={`data:image/jpeg;base64,${previewData.augmented.base64}`}
                                             alt="Augmented"
                                             className="w-full h-auto"
