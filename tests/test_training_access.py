@@ -221,7 +221,7 @@ def test_no_training_endpoint_is_anonymous():
     assert not anonymous, f"training endpoints with no caller: {anonymous}"
 
 
-async def test_project_job_filter_preserves_visibility(monkeypatch):
+def test_project_job_filter_preserves_visibility(monkeypatch):
     monkeypatch.setattr(training, "_jobs_loaded", True)
     monkeypatch.setattr(training, "training_jobs", {
         "mine": {"dataset_id": "p", "user_id": ALICE["id"]},
@@ -229,7 +229,7 @@ async def test_project_job_filter_preserves_visibility(monkeypatch):
         "hidden": {"dataset_id": "p", "user_id": 9999},
     })
     _with_role(monkeypatch, None)
-    result = await training.list_training_jobs(ALICE, dataset_id="p")
+    result = training.list_training_jobs(ALICE, dataset_id="p")
     assert [job["job_id"] for job in result["jobs"]] == ["mine"]
 
 
@@ -255,7 +255,7 @@ async def test_training_rejects_foreign_version_before_analysis(monkeypatch):
     analyze.assert_not_called()
 
 
-async def test_active_jobs_omit_history_and_details(monkeypatch):
+def test_active_jobs_omit_history_and_details(monkeypatch):
     monkeypatch.setattr(training, "_jobs_loaded", True)
     monkeypatch.setattr(training, "training_jobs", {
         "mine": {"status": "running", "user_id": ALICE["id"], "output": "logs"},
@@ -263,6 +263,6 @@ async def test_active_jobs_omit_history_and_details(monkeypatch):
         "hidden": {"status": "running", "user_id": 9999, "dataset_id": "p"},
     })
     _with_role(monkeypatch, None)
-    result = await training.list_training_jobs(ALICE, active_only=True)
+    result = training.list_training_jobs(ALICE, active_only=True)
     assert [job["job_id"] for job in result["jobs"]] == ["mine"]
     assert "output" not in result["jobs"][0]

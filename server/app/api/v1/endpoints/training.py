@@ -978,15 +978,17 @@ async def get_queue_status(current_user: dict = Depends(get_current_user)):
 
 
 @router.get("/jobs")
-async def list_training_jobs(
+def list_training_jobs(
     current_user: dict = Depends(get_current_user),
     dataset_id: Optional[str] = None,
     active_only: bool = False,
 ):
-    """
-    List all training jobs
-    """
+    """Run blocking queue and membership queries in FastAPI's thread pool."""
     snapshot = job_snapshot(dataset_id=dataset_id or None, active_only=active_only)
+    if not settings.training_queue:
+        # A concurrent submission can change the in-memory dictionary while
+        # this worker waits for project membership queries.
+        snapshot = snapshot.copy()
     # Same rule as _job_owner_ok, rather than a second copy of it that drifts:
     # an unowned legacy job is admin-only, not everyone's. The cache keeps it
     # to one role lookup per project rather than one per job.
