@@ -7,6 +7,7 @@ Frames are saved as images in the dataset's image folder and registered in the d
 
 import logging
 import os
+import shutil
 import tempfile
 import uuid
 from pathlib import Path
@@ -24,11 +25,11 @@ logger = logging.getLogger(__name__)
 
 
 @router.post("/extract-frames")
-async def extract_frames(
+def extract_frames(
     file: UploadFile = File(...),
     dataset_id: str = Form(...),
-    frame_interval: int = Form(30),
-    max_frames: int = Form(500),
+    frame_interval: int = Form(30, ge=1),
+    max_frames: int = Form(500, ge=1),
     current_user: dict = Depends(get_current_user)
 ):
     """
@@ -49,7 +50,7 @@ async def extract_frames(
         )
 
     # Verify dataset exists and caller has annotator+ access
-    dataset = DatasetService.get_dataset(dataset_id)
+    dataset = DatasetService.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], "annotator")
@@ -60,11 +61,12 @@ async def extract_frames(
 
     # Save uploaded video to a temp file
     tmp_path = None
+    cap = None
+    staged = []
     try:
         with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
-            content = await file.read()
-            tmp.write(content)
             tmp_path = tmp.name
+            shutil.copyfileobj(file.file, tmp, length=1024 * 1024)
 
         # Open video with OpenCV
         cap = cv2.VideoCapture(tmp_path)
@@ -86,35 +88,29 @@ async def extract_frames(
                 break
 
             # Generate unique filename
-            image_id = str(uuid.uuid4())[:8]
+            image_id = str(uuid.uuid4())
             frame_filename = f"frame_{frame_idx:06d}_{image_id}.jpg"
             frame_path = images_dir / frame_filename
 
             # Save frame as JPEG
-            cv2.imwrite(str(frame_path), frame)
-
-            # Register in database
-            try:
-                DatasetService.add_image(
-                    dataset_id=dataset_id,
-                    image_id=image_id,
-                    filename=frame_filename,
-                    original_name=f"{file.filename}_frame_{frame_idx}",
-                    path=str(frame_path)
-                )
-                extracted.append({
-                    "image_id": image_id,
-                    "filename": frame_filename,
-                    "frame_number": frame_idx,
-                    "timestamp": round(frame_idx / fps, 2) if fps > 0 else 0
-                })
-                count += 1
-            except Exception as e:
-                logger.warning(f"Failed to register frame {frame_idx}: {e}")
-
+            staged.append(frame_path)
+            if not cv2.imwrite(str(frame_path), frame):
+                raise OSError("Could not write extracted frame")
+            extracted.append({
+                "image_id": image_id,
+                "filename": frame_filename,
+                "frame_number": frame_idx,
+                "timestamp": round(frame_idx / fps, 2) if fps > 0 else 0,
+            })
+            count += 1
             frame_idx += frame_interval
 
-        cap.release()
+        DatasetService.insert_images(dataset_id, [{
+            "id": row["image_id"], "filename": row["filename"],
+            "original_name": f"{file.filename}_frame_{row['frame_number']}",
+            "path": str(images_dir / row["filename"]),
+        } for row in extracted])
+        staged.clear()
 
         return JSONResponse(content={
             "success": True,
@@ -138,6 +134,10 @@ async def extract_frames(
         logger.error(f"Video extraction failed: {e}")
         raise HTTPException(status_code=500, detail=f"Video extraction failed: {str(e)}") from e
     finally:
+        if cap is not None:
+            cap.release()
+        for path in staged:
+            path.unlink(missing_ok=True)
         # Clean up temp file
         if tmp_path and os.path.exists(tmp_path):
             os.unlink(tmp_path)
