@@ -8,6 +8,8 @@ per-file `sys.path.insert` blocks the test modules used to carry.
 import sys
 from pathlib import Path
 
+import pytest
+
 # The supported floor is 3.9 (config.py evaluates `-> list[str]` at import, a
 # PEP 585 generic). CI pins 3.11, so syntax newer than the floor — a PEP 604
 # `X | None` annotation, say — passes there and then hard-fails at import for
@@ -23,3 +25,35 @@ if sys.version_info < MIN_PYTHON:
 SERVER_ROOT = Path(__file__).resolve().parent / "server"
 if str(SERVER_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVER_ROOT))
+
+
+@pytest.fixture
+def isolated_mysql(monkeypatch, tmp_path):
+    """Provision an isolated schema for local socket integration tests."""
+    import os
+    import uuid
+
+    import mysql.connector
+    from mysql.connector.pooling import MySQLConnectionPool
+
+    from app.db import session
+
+    monkeypatch.chdir(tmp_path)
+    socket = os.getenv("NEBULA_TEST_MYSQL_SOCKET")
+    if not socket:
+        pytest.skip("Set NEBULA_TEST_MYSQL_SOCKET to an isolated local MySQL test socket")
+    db = "nebula_test_" + uuid.uuid4().hex
+    options = {"unix_socket": socket, "user": "root"}
+    with mysql.connector.connect(**options, autocommit=True) as conn, conn.cursor() as cursor:
+        cursor.execute(f"CREATE DATABASE {db}")
+        try:
+            cursor.execute(f"USE {db}")
+            pool = MySQLConnectionPool(pool_size=6, database=db, **options)
+            monkeypatch.setattr(session, "_pool", pool)
+            assert session.create_tables()
+            assert session.create_tables()
+            cursor.execute("INSERT INTO users(username, email, password_hash) VALUES ('x','x@test','-')")
+            cursor.execute("INSERT INTO datasets(id,user_id,name,classes) VALUES ('d',1,'demo','[]')")
+            yield cursor
+        finally:
+            cursor.execute(f"DROP DATABASE {db}")

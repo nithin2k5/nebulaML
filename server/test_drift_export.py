@@ -3,6 +3,7 @@ import shutil
 import uuid
 
 import pytest
+from PIL import Image, ImageDraw
 
 from app.services.database import AnnotationService, DatasetService, DatasetVersionService
 from app.services.dataset_manifest import prepare_splits
@@ -14,7 +15,9 @@ from app.services.versioning import DatasetDriftError, VersioningEngine
 pytestmark = pytest.mark.integration
 
 @pytest.fixture
-def mock_dataset():
+def mock_dataset(request):
+    if os.getenv("NEBULA_TEST_MYSQL_SOCKET"):
+        request.getfixturevalue("isolated_mysql")
     dataset_id = str(uuid.uuid4())
     img1_id = str(uuid.uuid4())
     img2_id = str(uuid.uuid4())
@@ -22,10 +25,10 @@ def mock_dataset():
     os.makedirs(f"datasets/{dataset_id}/images", exist_ok=True)
     os.makedirs(f"datasets/{dataset_id}/labels", exist_ok=True)
 
-    with open(f"datasets/{dataset_id}/images/{img1_id}.jpg", "wb") as f:
-        f.write(os.urandom(1024))
-    with open(f"datasets/{dataset_id}/images/{img2_id}.jpg", "wb") as f:
-        f.write(os.urandom(1024))
+    for image_id, offset in ((img1_id, 10), (img2_id, 20)):
+        image = Image.new("RGB", (640, 640), "white")
+        ImageDraw.Draw(image).rectangle((offset, offset, offset + 50, offset + 50), fill="blue")
+        image.save(f"datasets/{dataset_id}/images/{image_id}.jpg")
 
     DatasetService.create_dataset(dataset_id, "Test DB", ["class1"], "", 1)
     DatasetService.add_image(dataset_id, img1_id, f"{img1_id}.jpg", "img1.jpg", f"datasets/{dataset_id}/images/{img1_id}.jpg")

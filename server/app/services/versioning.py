@@ -305,6 +305,7 @@ class VersioningEngine:
 
 
         aug_data = {
+            "min_box_fraction": 1e-6,
             "corrupt_images": [],
             "annotations": {},
             "image_dims": {}

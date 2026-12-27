@@ -1,40 +1,13 @@
 """Opt-in queue tests against a new schema on a disposable local server."""
 
-import os
-import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-import mysql.connector
 import pytest
-from mysql.connector.pooling import MySQLConnectionPool
 
-from app.db import session
 from app.services import training_queue as queue
 from app.services.database import TrainingJobService
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.fixture
-def mysql_queue(monkeypatch):
-    socket = os.getenv("NEBULA_TEST_MYSQL_SOCKET")
-    if not socket:
-        pytest.skip("Set NEBULA_TEST_MYSQL_SOCKET to an isolated local MySQL test socket")
-    db = "nebula_test_" + uuid.uuid4().hex
-    options = {"unix_socket": socket, "user": "root"}
-    with mysql.connector.connect(**options, autocommit=True) as conn, conn.cursor() as cursor:
-        cursor.execute(f"CREATE DATABASE {db}")
-        try:
-            cursor.execute(f"USE {db}")
-            pool = MySQLConnectionPool(pool_size=6, database=db, **options)
-            monkeypatch.setattr(session, "_pool", pool)
-            assert session.create_tables()
-            assert session.create_tables()
-            cursor.execute("INSERT INTO users(username, email, password_hash) VALUES ('x','x@test','-')")
-            cursor.execute("INSERT INTO datasets(id,user_id,name,classes) VALUES ('d',1,'demo','[]')")
-            yield cursor
-        finally:
-            cursor.execute(f"DROP DATABASE {db}")
 
 
 def submit(job_id):
@@ -48,7 +21,7 @@ def jobs(**kwargs):
     return TrainingJobService.load_all_jobs(queued=True, **kwargs)
 
 
-def test_competing_workers_and_cancellation(mysql_queue, monkeypatch):
+def test_competing_workers_and_cancellation(isolated_mysql, monkeypatch):
     monkeypatch.setattr(queue, "MAX_OUTSTANDING", 3)
     with ThreadPoolExecutor(4) as clients:
         assert sum(clients.map(submit, ("a", "b", "c", "d"))) == 3
@@ -69,10 +42,10 @@ def test_competing_workers_and_cancellation(mysql_queue, monkeypatch):
     assert not jobs(active_only=True)
 
 
-def test_expired_worker_cannot_overwrite_failure(mysql_queue):
+def test_expired_worker_cannot_overwrite_failure(isolated_mysql):
     assert submit("old")
     assert queue.claim(1)[0] == "old"
-    mysql_queue.execute("UPDATE training_queue SET heartbeat = NOW() - INTERVAL 3 MINUTE")
+    isolated_mysql.execute("UPDATE training_queue SET heartbeat = NOW() - INTERVAL 3 MINUTE")
     assert submit("next")
     assert queue.claim(1)[0] == "next"
     assert queue.heartbeat("old")
@@ -80,7 +53,7 @@ def test_expired_worker_cannot_overwrite_failure(mysql_queue):
     assert jobs()["old"]["status"] == "failed"
 
 
-async def test_worker_dispatch_and_api_visibility(mysql_queue, monkeypatch, tmp_path):
+async def test_worker_dispatch_and_api_visibility(isolated_mysql, monkeypatch, tmp_path):
     from types import SimpleNamespace
 
     from fastapi import BackgroundTasks

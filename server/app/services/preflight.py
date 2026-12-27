@@ -164,7 +164,10 @@ class PreflightPipeline:
         degenerate_boxes = []
         orphaned_annotations = []
 
-        epsilon = 1e-4
+        # Boxes are in pixels here. Version export also checks the normalized
+        # label precision, so a one-unit width at six decimals is degenerate
+        # independently of the image resolution.
+        min_fraction = data.get("min_box_fraction", 0.0)
         for img_id, boxes in data["annotations"].items():
             if img_id not in data["image_dims"]:
                 if len(boxes) > 0:
@@ -177,7 +180,7 @@ class PreflightPipeline:
                 bx, by = box.get("x", 0), box.get("y", 0)
 
                 # Degenerate
-                if bw <= epsilon or bh <= epsilon:
+                if bw <= max(1e-4, img_w * min_fraction) or bh <= max(1e-4, img_h * min_fraction):
                     degenerate_boxes.append(img_id)
                     continue
 
