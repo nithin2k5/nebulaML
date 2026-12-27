@@ -253,3 +253,17 @@ def test_save_uses_one_transaction_and_delta(monkeypatch, previous, boxes, delta
     context.assert_called_once_with(commit=True)
     assert cursor.execute.call_args.args[1] == (delta, "d")
     assert "FOR UPDATE" in cursor.execute.call_args_list[0].args[0]
+
+
+def test_inflight_prediction_cannot_overwrite_review(monkeypatch):
+    from unittest.mock import MagicMock
+    from app.services import database
+
+    context = MagicMock()
+    cursor = context.return_value.__enter__.return_value
+    cursor.fetchone.side_effect = [(True,), ("reviewed",)]
+    monkeypatch.setattr(database, "db_cursor", context)
+    assert not database.AnnotationService.save_annotation(
+        "d_i", "d", "i", "i.jpg", 10, 10, [{}], status="predicted"
+    )
+    assert all("SELECT" in call.args[0] for call in cursor.execute.call_args_list)

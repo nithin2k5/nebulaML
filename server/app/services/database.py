@@ -386,6 +386,12 @@ class AnnotationService:
                 previous = cursor.fetchone()
                 if not previous:
                     return False
+                if status == "predicted":
+                    # A reviewer may finish while auto-label inference is in flight.
+                    cursor.execute("SELECT status FROM annotations WHERE id = %s FOR UPDATE", (annotation_id,))
+                    existing = cursor.fetchone()
+                    if existing and existing[0] == "reviewed":
+                        return False
                 labeled = bool(boxes) and status != "unlabeled"
                 delta = int(labeled) - int(bool(previous[0]))
                 cursor.execute("""
@@ -426,7 +432,7 @@ class AnnotationService:
             cursor = connection.cursor(dictionary=True)
             annotation_id = f"{dataset_id}_{image_id}"
             cursor.execute("""
-                SELECT id, dataset_id, image_id, image_name, width, height, boxes, split, status, created_at, updated_at
+                SELECT id, dataset_id, image_id, image_name, width, height, boxes, split, status, annotation_type, created_at, updated_at
                 FROM annotations
                 WHERE id = %s
             """, (annotation_id,))

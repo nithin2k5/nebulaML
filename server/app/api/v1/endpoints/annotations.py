@@ -46,9 +46,6 @@ logger = logging.getLogger(__name__)
 _SERVER_ROOT = Path(__file__).resolve().parents[4]  # …/server/
 _RUNS_BASE = (_SERVER_ROOT / "runs" / "detect").resolve()
 
-# Keep in-memory storage as fallback/backup
-annotations_db: Dict[str, Dict] = {}
-datasets_db: Dict[str, Dict] = {}
 export_jobs: Dict[str, Dict] = {}
 auto_label_jobs: Dict[str, Dict] = {}
 
@@ -189,8 +186,7 @@ async def create_dataset(
     if not success:
         raise HTTPException(status_code=500, detail="Failed to create dataset in database")
 
-    # Also keep in memory for compatibility
-    datasets_db[dataset_id] = {
+    fallback = {
         "id": dataset_id,
         "name": dataset.name,
         "description": dataset.description,
@@ -208,7 +204,7 @@ async def create_dataset(
 
     # Get from database to return complete data
     db_dataset = DatasetService.get_dataset(dataset_id)
-    dataset_data = db_dataset or datasets_db[dataset_id]
+    dataset_data = db_dataset or fallback
 
     # Convert datetime objects to strings for JSON serialization
     return JSONResponse(content=jsonable_encoder({
@@ -241,7 +237,7 @@ def dataset_cards(current_user: dict = Depends(get_current_user)):
 
 
 @router.get("/datasets/list")
-async def list_datasets(current_user: dict = Depends(get_current_user)):
+def list_datasets(current_user: dict = Depends(get_current_user)):
     """
     List all datasets owned by or shared with the current user.
     """
@@ -274,9 +270,6 @@ async def list_datasets(current_user: dict = Depends(get_current_user)):
         if ds["id"] not in seen_ids:
             seen_ids.add(ds["id"])
             all_datasets.append(ds)
-
-    for ds in all_datasets:
-        datasets_db[ds["id"]] = ds
 
     return {"datasets": all_datasets}
 
@@ -361,7 +354,7 @@ def project_overview(dataset_id: str, current_user: dict = Depends(get_current_u
 
 
 @router.get("/datasets/{dataset_id}")
-async def get_dataset(
+def get_dataset(
     dataset_id: str,
     current_user: dict = Depends(get_current_user)
 ):
@@ -375,9 +368,6 @@ async def get_dataset(
         raise HTTPException(status_code=404, detail="Dataset not found")
 
     role = require_role(dataset_id, current_user["id"], db_dataset["user_id"], "viewer")
-
-    # Sync with memory
-    datasets_db[dataset_id] = db_dataset
 
     # The client needs the caller's own role to decide what to offer them. It
     # had no way to ask, so it showed every collaborator the admin-only steps
@@ -615,20 +605,6 @@ async def save_annotation(
     if not success:
         raise HTTPException(status_code=500, detail="Failed to save annotation to database")
 
-    # Also keep in memory for compatibility
-    annotations_db[annotation_id] = {
-        "dataset_id": dataset_id,
-        "image_id": image_id,
-        "image_name": image_name,
-        "width": width,
-        "height": height,
-        "boxes": boxes,
-        "split": split,
-        "status": status,
-        "annotation_type": annotation_type,
-        "updated_at": datetime.now().isoformat()
-    }
-
     # Convert to YOLO format and save
     labels_dir = Path(f"datasets/{dataset_id}/labels")
     labels_dir.mkdir(exist_ok=True, parents=True)
@@ -734,28 +710,13 @@ async def save_annotation(
     })
 
 @router.get("/annotations/{dataset_id}/{image_id}")
-async def get_annotation(
+def get_annotation(
     dataset_id: str,
     image_id: str,
     current_user: dict = Depends(get_current_user)
 ):
-    """
-    Get annotations for an image
-    """
-    # Get from database
-    db_annotation = AnnotationService.get_annotation(dataset_id, image_id)
-
-    if db_annotation:
-        # Sync with memory
-        annotations_db[db_annotation['id']] = db_annotation
-        return db_annotation
-
-    # Fallback to memory
-    annotation_id = f"{dataset_id}_{image_id}"
-    if annotation_id not in annotations_db:
-        return {"boxes": []}
-
-    return annotations_db[annotation_id]
+    _gallery_access(dataset_id, current_user)
+    return AnnotationService.get_annotation(dataset_id, image_id) or {"boxes": []}
 
 
 async def _export_task(job_id: str, dataset_id: str, split_ratio: float, augmentations: dict, dataset: dict, annotated_images: list, images_with_split: list):
@@ -958,7 +919,7 @@ val: val/images
 
 
 @router.post("/datasets/{dataset_id}/split")
-async def split_dataset(
+def split_dataset(
     dataset_id: str,
     request: dict,
     current_user: dict = Depends(get_current_user)
@@ -987,7 +948,7 @@ async def split_dataset(
             test_ratio /= total
 
     # Fetch images and annotations
-    images = DatasetService.get_dataset_images(dataset_id)
+    images = db_dataset["images"]
     annotations = {ann['image_id']: ann['boxes'] for ann in AnnotationService.get_all_dataset_annotations(dataset_id)}
 
     # Merge annotations into images for the splitter
@@ -1003,35 +964,17 @@ async def split_dataset(
         test_ratio=test_ratio
     )
 
-    # Update DB and memory cache
-    from app.services.database import get_db_connection
-    connection = get_db_connection()
-    if not connection:
-        raise HTTPException(status_code=500, detail="Database connection failed")
-
     try:
-        cursor = connection.cursor()
-
-        # We can optimize this by updating in batches if there are many images
-        for split_name, split_imgs in splits.items():
-            for img in split_imgs:
-                cursor.execute("""
-                    UPDATE dataset_images SET split = %s WHERE id = %s AND dataset_id = %s
-                """, (split_name, img['id'], dataset_id))
-
-                # Update memory cache
-                if dataset_id in datasets_db:
-                    for mem_img in datasets_db[dataset_id].get("images", []):
-                        if mem_img["id"] == img['id']:
-                            mem_img["split"] = split_name
-                            break
-
-        connection.commit()
-
-        cursor.execute("UPDATE datasets SET updated_at = CURRENT_TIMESTAMP WHERE id = %s", (dataset_id,))
-        connection.commit()
-
-        cursor.close()
+        with db_cursor(commit=True) as cursor:
+            for split_name, split_imgs in splits.items():
+                for start in range(0, len(split_imgs), 500):
+                    ids = [img["id"] for img in split_imgs[start:start + 500]]
+                    placeholders = ",".join(["%s"] * len(ids))
+                    cursor.execute(
+                        f"UPDATE dataset_images SET split = %s WHERE dataset_id = %s AND id IN ({placeholders})",
+                        (split_name, dataset_id, *ids),
+                    )
+            cursor.execute("UPDATE datasets SET updated_at = CURRENT_TIMESTAMP WHERE id = %s", (dataset_id,))
 
         return JSONResponse(content={
             "success": True,
@@ -1045,15 +988,6 @@ async def split_dataset(
     except Exception as e:
         logger.error(f"Error splitting dataset: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to apply splits: {str(e)}") from e
-    finally:
-        # Return the pooled connection no matter how we leave.
-        if connection is not None:
-            try:
-                connection.close()
-            except Exception:
-                pass
-
-
 @router.get("/datasets/{dataset_id}/export-status/{job_id}")
 async def get_export_status(dataset_id: str, job_id: str, current_user: dict = Depends(get_current_user)):
     # The only check here used to be job.dataset_id == dataset_id, which
@@ -1335,8 +1269,6 @@ def delete_images(dataset_id: str, image_ids: List[str] = Body(..., min_length=1
                 path.unlink(missing_ok=True)
             except OSError:
                 logger.warning("Failed to remove file %s", path)
-        annotations_db.pop(f"{dataset_id}_{row['id']}", None)
-    datasets_db.pop(dataset_id, None)
     return {"deleted": [row["id"] for row in rows]}
 
 
@@ -1355,7 +1287,7 @@ async def delete_dataset(
     """
     Delete a dataset
     """
-    db_dataset = DatasetService.get_dataset(dataset_id)
+    db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
@@ -1368,14 +1300,6 @@ async def delete_dataset(
 
     # Remove from database
     DatasetService.delete_dataset(dataset_id)
-    if dataset_id in datasets_db:
-        del datasets_db[dataset_id]
-
-    # Remove annotations
-    keys_to_delete = [k for k in annotations_db.keys() if k.startswith(f"{dataset_id}_")]
-    for key in keys_to_delete:
-        del annotations_db[key]
-
     return {"success": True, "message": "Dataset deleted"}
 
 @router.get("/datasets/{dataset_id}/progress")
@@ -1621,7 +1545,7 @@ async def update_image_split(
     Update the split assignment for an image
     """
     # Check if dataset exists and user has access
-    db_dataset = DatasetService.get_dataset(dataset_id)
+    db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
@@ -1636,13 +1560,6 @@ async def update_image_split(
 
     if not success:
         raise HTTPException(status_code=500, detail="Failed to update split in database")
-
-    # Update memory cache
-    if dataset_id in datasets_db:
-        for img in datasets_db[dataset_id].get("images", []):
-            if img["id"] == image_id:
-                img["split"] = split
-                break
 
     return JSONResponse(content={
         "success": True,
@@ -1697,7 +1614,6 @@ def _resolve_auto_label_model(
 async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_images: list,
                            model_path: str, model_type: str, confidence: float):
     try:
-        from datetime import datetime
 
         from PIL import Image
 
@@ -1715,9 +1631,7 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
         current_step = 0
 
         for img in target_images:
-            ann_id = f"{dataset_id}_{img['id']}"
-            curr_ann = annotations_db.get(ann_id)
-            if curr_ann and curr_ann.get("status") == "reviewed":
+            if img.get("status") == "reviewed":
                 current_step += 1
                 auto_label_jobs[job_id]["progress"] = int((current_step / total_steps) * 100)
                 continue
@@ -1772,7 +1686,8 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
 
             if boxes:
                 annotation_id = f"{dataset_id}_{img['id']}"
-                AnnotationService.save_annotation(
+                saved = await asyncio.to_thread(
+                    AnnotationService.save_annotation,
                     annotation_id=annotation_id,
                     dataset_id=dataset_id,
                     image_id=img['id'],
@@ -1784,20 +1699,8 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
                     status="predicted"
                 )
 
-                annotations_db[annotation_id] = {
-                    "dataset_id": dataset_id,
-                    "image_id": img['id'],
-                    "image_name": img['filename'],
-                    "width": width,
-                    "height": height,
-                    "boxes": boxes,
-                    "split": img.get("split"),
-                    "status": "predicted",
-                    "updated_at": datetime.now().isoformat()
-                }
-
-                img["annotated"] = True
-                count += 1
+                if saved:
+                    count += 1
 
             current_step += 1
             auto_label_jobs[job_id]["progress"] = int((current_step / total_steps) * 100)
