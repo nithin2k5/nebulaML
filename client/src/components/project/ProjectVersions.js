@@ -334,37 +334,15 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
 
 // ─── Main component ──────────────────────────────────────────────────────────
 
-export default function ProjectVersions({ dataset, onDeploy }) {
+export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs }) {
     const confirm = useConfirm();
-    const [jobs, setJobs] = useState([]);
     const [versions, setVersions] = useState([]);
     const [selectedJob, setSelectedJob] = useState(null);
     const { token } = useAuth();
 
-    const fetchJobs = async () => {
-        if (!token) return;
-        try {
-            const res = await fetch(`${API_BASE_URL}/api/training/jobs`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
-            if (res.ok) {
-                const data = await res.json();
-                const datasetJobs = (data.jobs || []).filter(j => j.dataset_id === dataset?.id);
-                setJobs(datasetJobs);
-                setSelectedJob(prevSelected => {
-                    if (prevSelected) {
-                        const updated = datasetJobs.find(j => j.job_id === prevSelected.job_id);
-                        return updated || prevSelected;
-                    }
-                    return prevSelected;
-                });
-            } else {
-                toast.error("Failed to load training jobs");
-            }
-        } catch (e) {
-            toast.error("Error loading jobs: " + e.message);
-        }
-    };
+    useEffect(() => {
+        setSelectedJob(current => current ? jobs.find(job => job.job_id === current.job_id) ?? null : null);
+    }, [jobs]);
 
     const fetchVersions = async () => {
         if (!token || !dataset?.id) return;
@@ -382,13 +360,6 @@ export default function ProjectVersions({ dataset, onDeploy }) {
     useEffect(() => {
         fetchVersions();
     }, [token, dataset?.id]);
-
-    usePolling(fetchJobs, {
-        intervalMs: 3000,
-        idleIntervalMs: 30000,
-        active: jobs.some(j => j.status === "running" || j.status === "pending"),
-        enabled: Boolean(token && dataset?.id),
-    });
 
     const cancelJob = async (jobId) => {
         if (!(await confirm({

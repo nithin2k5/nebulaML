@@ -2,6 +2,7 @@ export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost
 
 export const API_ENDPOINTS = {
     DATASETS: {
+        OVERVIEW: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}/overview`,
         CARDS: `${API_BASE_URL}/api/annotations/datasets/cards`,
         LIST: `${API_BASE_URL}/api/annotations/datasets/list`,
         SUMMARY: `${API_BASE_URL}/api/annotations/datasets/summary`,

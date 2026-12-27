@@ -9,7 +9,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Play, Cpu, Clock, AlertCircle, Zap, Scale, Target, ShieldCheck, AlertTriangle, XCircle, CheckCircle2, Loader2, ListOrdered, Activity, StopCircle, ChevronRight } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
-import { usePolling } from "@/lib/usePolling";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import ProjectVersions from "@/components/project/ProjectVersions";
@@ -34,7 +33,7 @@ const PRESET_META = {
     opensource: { icon: ShieldCheck, color: "text-violet-500", label: "Open Source", desc: "BSD License • Faster R-CNN, fully open", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
 };
 
-export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onDatasetChange, versionRefreshKey = 0 }) {
+export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onTrainingStarted, onDeploy, onDatasetChange, versionRefreshKey = 0 }) {
     const confirm = useConfirm();
     const { token } = useAuth();
     const [versions, setVersions] = useState([]);
@@ -52,7 +51,6 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
     const [preflight, setPreflight] = useState(null);
     const [preflightLoading, setPreflightLoading] = useState(false);
     const [queueStatus, setQueueStatus] = useState(null);
-    const [activeJobs, setActiveJobs] = useState([]);
     const [modelRegistry, setModelRegistry] = useState([]);
     // "permissive" keeps AGPL models (the YOLO family) out of this project:
     // the server refuses them, so they are hidden here rather than offered.
@@ -180,30 +178,6 @@ export default function ProjectTrain({ dataset, onTrainingStarted, onDeploy, onD
         runPreflight();
         fetchQueueStatus();
     }, [dataset?.id]);
-
-    const fetchActiveJobs = async () => {
-        try {
-            const res = await fetch(API_ENDPOINTS.TRAINING.JOBS, {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (res.ok) {
-                const data = await res.json();
-                const running = (data.jobs || []).filter(
-                    j => j.dataset_id === dataset.id && (j.status === "running" || j.status === "pending")
-                );
-                setActiveJobs(running);
-            }
-        } catch(e) { /* non-critical */ }
-    };
-
-    // Three seconds while a run is in flight; back off to thirty when the
-    // project is idle, and nothing at all behind a hidden tab.
-    usePolling(fetchActiveJobs, {
-        intervalMs: 3000,
-        idleIntervalMs: 30000,
-        active: activeJobs.length > 0,
-        enabled: Boolean(dataset?.id && token),
-    });
 
     const cancelJob = async (jobId) => {
         if (!(await confirm({

@@ -345,6 +345,21 @@ async def get_datasets_summary(current_user: dict = Depends(get_current_user)):
         cursor.close()
         connection.close()
 
+@router.get("/datasets/{dataset_id}/overview")
+def project_overview(dataset_id: str, current_user: dict = Depends(get_current_user)):
+    dataset = DatasetService.get_metadata(dataset_id)
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    role = require_role(dataset_id, current_user["id"], dataset["user_id"], "viewer")
+    with db_cursor(dictionary=True) as cursor:
+        cursor.execute("""
+            SELECT (SELECT COUNT(*) FROM dataset_versions
+                    WHERE dataset_id = %s AND yaml_path <> '') AS version_count,
+                   (SELECT COUNT(*) FROM monitoring_logs WHERE dataset_id = %s) AS monitoring_total
+        """, (dataset_id, dataset_id))
+        return {**dataset, "your_role": role, **cursor.fetchone()}
+
+
 @router.get("/datasets/{dataset_id}")
 async def get_dataset(
     dataset_id: str,
@@ -1362,7 +1377,7 @@ def dataset_progress(dataset_id: str, current_user: dict = Depends(get_current_u
 
 
 @router.get("/datasets/{dataset_id}/stats")
-async def get_dataset_stats(
+def get_dataset_stats(
     dataset_id: str,
     current_user: dict = Depends(get_current_user)
 ):

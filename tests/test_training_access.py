@@ -205,3 +205,15 @@ def test_no_training_endpoint_is_anonymous():
         if "current_user" not in params:
             anonymous.append(getattr(route, "path", endpoint.__name__))
     assert not anonymous, f"training endpoints with no caller: {anonymous}"
+
+
+async def test_project_job_filter_preserves_visibility(monkeypatch):
+    monkeypatch.setattr(training, "_jobs_loaded", True)
+    monkeypatch.setattr(training, "training_jobs", {
+        "mine": {"dataset_id": "p", "user_id": ALICE["id"]},
+        "other": {"dataset_id": "q", "user_id": ALICE["id"]},
+        "hidden": {"dataset_id": "p", "user_id": 9999},
+    })
+    _with_role(monkeypatch, None)
+    result = await training.list_training_jobs(ALICE, dataset_id="p")
+    assert [job["job_id"] for job in result["jobs"]] == ["mine"]

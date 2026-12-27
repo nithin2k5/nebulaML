@@ -1,5 +1,7 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { PanelSkeleton } from "@/components/ui/skeleton";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -15,22 +17,22 @@ import { useAuth } from "@/context/AuthContext";
 // Components for each tab
 import NextStepRail from "@/components/NextStepRail";
 import ProjectOverview from "@/components/project/ProjectOverview";
-import ProjectUpload from "@/components/project/ProjectUpload";
-import ProjectImages from "@/components/project/ProjectImages";
-import ProjectAnnotate from "@/components/project/ProjectAnnotate";
-import ProjectGenerate from "@/components/project/ProjectGenerate";
-import ProjectTrain from "@/components/project/ProjectTrain";
-import ProjectVersions from "@/components/project/ProjectVersions";
-import ProjectEvaluate from "@/components/project/ProjectEvaluate";
-import ProjectTest from "@/components/project/ProjectTest";
-import ProjectDeploy from "@/components/project/ProjectDeploy";
-import ProjectHealth from "@/components/project/ProjectHealth";
-import ProjectActiveLearning from "@/components/project/ProjectActiveLearning";
-import ProjectMonitoring from "@/components/project/ProjectMonitoring";
-import ProjectPublish from "@/components/project/ProjectPublish";
-import ProjectClasses from "@/components/project/ProjectClasses";
-import ProjectWebhooks from "@/components/project/ProjectWebhooks";
-import ProjectTeam from "@/components/project/ProjectTeam";
+const ProjectUpload = dynamic(() => import("@/components/project/ProjectUpload"), { loading: () => <PanelSkeleton /> });
+const ProjectImages = dynamic(() => import("@/components/project/ProjectImages"), { loading: () => <PanelSkeleton /> });
+const ProjectAnnotate = dynamic(() => import("@/components/project/ProjectAnnotate"), { loading: () => <PanelSkeleton /> });
+const ProjectGenerate = dynamic(() => import("@/components/project/ProjectGenerate"), { loading: () => <PanelSkeleton /> });
+const ProjectTrain = dynamic(() => import("@/components/project/ProjectTrain"), { loading: () => <PanelSkeleton /> });
+const ProjectVersions = dynamic(() => import("@/components/project/ProjectVersions"), { loading: () => <PanelSkeleton /> });
+const ProjectEvaluate = dynamic(() => import("@/components/project/ProjectEvaluate"), { loading: () => <PanelSkeleton /> });
+const ProjectTest = dynamic(() => import("@/components/project/ProjectTest"), { loading: () => <PanelSkeleton /> });
+const ProjectDeploy = dynamic(() => import("@/components/project/ProjectDeploy"), { loading: () => <PanelSkeleton /> });
+const ProjectHealth = dynamic(() => import("@/components/project/ProjectHealth"), { loading: () => <PanelSkeleton /> });
+const ProjectActiveLearning = dynamic(() => import("@/components/project/ProjectActiveLearning"), { loading: () => <PanelSkeleton /> });
+const ProjectMonitoring = dynamic(() => import("@/components/project/ProjectMonitoring"), { loading: () => <PanelSkeleton /> });
+const ProjectPublish = dynamic(() => import("@/components/project/ProjectPublish"), { loading: () => <PanelSkeleton /> });
+const ProjectClasses = dynamic(() => import("@/components/project/ProjectClasses"), { loading: () => <PanelSkeleton /> });
+const ProjectWebhooks = dynamic(() => import("@/components/project/ProjectWebhooks"), { loading: () => <PanelSkeleton /> });
+const ProjectTeam = dynamic(() => import("@/components/project/ProjectTeam"), { loading: () => <PanelSkeleton /> });
 
 export default function ProjectPage() {
     const params = useParams();
@@ -66,10 +68,7 @@ export default function ProjectPage() {
         if (params?.id && !authLoading) {
             if (token) {
                 fetchDataset(params.id);
-                fetchStats(params.id);
                 fetchTrainingJobs(params.id);
-                fetchMonitoringStats(params.id);
-                fetchVersionCount(params.id);
             } else {
                 setLoading(false);
             }
@@ -78,12 +77,15 @@ export default function ProjectPage() {
 
     const fetchDataset = async (id) => {
         try {
-            const res = await fetch(API_ENDPOINTS.DATASETS.GET(id), {
+            const res = await fetch(API_ENDPOINTS.DATASETS.OVERVIEW(id), {
                 headers: { "Authorization": `Bearer ${token}` }
             });
             if (!res.ok) throw new Error("Dataset not found");
             const data = await res.json();
             setDataset(data);
+            setVersionCount(data.version_count);
+            setMonitoringTotal(data.monitoring_total);
+            setStats(previous => ({ ...previous, total_images: data.total_images, annotated_images: data.annotated_images }));
         } catch (error) {
             console.error(error);
             toast.error("Failed to load project: " + error.message);
@@ -103,7 +105,7 @@ export default function ProjectPage() {
 
     const fetchTrainingJobs = async (datasetId) => {
         try {
-            const res = await fetch(API_ENDPOINTS.TRAINING.JOBS, {
+            const res = await fetch(`${API_ENDPOINTS.TRAINING.JOBS}?dataset_id=${encodeURIComponent(datasetId)}`, {
                 headers: { "Authorization": `Bearer ${token}` }
             });
             if (res.ok) {
@@ -125,41 +127,18 @@ export default function ProjectPage() {
         } catch (e) { console.error(e); }
     };
 
-    // Whether a frozen version exists is what separates "you can train" from
-    // "training would fail", so the gate model needs it on this page.
-    const fetchVersionCount = async (datasetId) => {
-        try {
-            const res = await fetch(API_ENDPOINTS.TRAINING.VERSIONS_LIST(datasetId), {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (res.ok) {
-                const data = await res.json();
-                setVersionCount((data.versions || []).length);
-            }
-        } catch (e) { /* non-critical */ }
-    };
+    useEffect(() => {
+        if (params?.id && token && ["overview", "generate"].includes(activeTab)) {
+            fetchStats(params.id);
+        }
+    }, [params?.id, token, activeTab]);
 
-    const fetchMonitoringStats = async (datasetId) => {
-        try {
-            const res = await fetch(API_ENDPOINTS.MONITORING.STATS(datasetId), {
-                headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (res.ok) {
-                const data = await res.json();
-                setMonitoringTotal(data.total_inferences || 0);
-            }
-        } catch (e) { /* non-critical */ }
-    };
-
-    // Keep the pipeline bar live while something is actually running. This used
-    // to poll every 8s unconditionally, on every tab and behind a hidden
-    // window, alongside the 3s pollers in ProjectTrain and ProjectVersions —
-    // three timers on the same endpoint, each costing a database round trip.
+    const trackRuns = activeTab === "train" || activeTab === "versions";
     usePolling(
         () => fetchTrainingJobs(params.id),
         {
-            intervalMs: 8000,
-            idleIntervalMs: 60000,
+            intervalMs: trackRuns ? 3000 : 8000,
+            idleIntervalMs: trackRuns ? 30000 : 60000,
             active: trainingJobs.some(
                 j => j.status === "running" || j.status === "pending"
             ),
@@ -302,11 +281,11 @@ export default function ProjectPage() {
                         </TabsContent>
 
                         <TabsContent value="upload" className="mt-0 h-full">
-                            <ProjectUpload dataset={dataset} onUploadComplete={() => fetchStats(dataset.id)} onNavigate={handleTabChange} />
+                            <ProjectUpload dataset={dataset} onUploadComplete={() => fetchDataset(dataset.id)} onNavigate={handleTabChange} />
                         </TabsContent>
 
                         <TabsContent value="images" className="mt-0 h-full overflow-y-auto">
-                            <ProjectImages dataset={dataset} onRefresh={() => { fetchDataset(dataset.id); fetchStats(dataset.id); }} />
+                            <ProjectImages dataset={dataset} onRefresh={() => fetchDataset(dataset.id)} />
                         </TabsContent>
 
                         <TabsContent value="annotate" className="mt-0 h-full">
@@ -318,15 +297,15 @@ export default function ProjectPage() {
                         </TabsContent>
 
                         <TabsContent value="generate" className="mt-0 h-full">
-                            <ProjectGenerate dataset={dataset} stats={stats} onGenerate={() => { fetchStats(dataset.id); fetchVersionCount(dataset.id); setVersionRefreshKey(k => k + 1); handleTabChange('train'); }} />
+                            <ProjectGenerate dataset={dataset} stats={stats} onGenerate={() => { fetchDataset(dataset.id); setVersionRefreshKey(k => k + 1); handleTabChange('train'); }} />
                         </TabsContent>
 
                         <TabsContent value="versions" className="mt-0 h-full">
-                            <ProjectVersions dataset={dataset} onDeploy={() => handleTabChange('deploy')} />
+                            <ProjectVersions dataset={dataset} jobs={trainingJobs} fetchJobs={() => fetchTrainingJobs(dataset.id)} onDeploy={() => handleTabChange('deploy')} />
                         </TabsContent>
 
                         <TabsContent value="train" className="mt-0 h-full">
-                            <ProjectTrain dataset={dataset} onDatasetChange={() => fetchDataset(dataset.id)} versionRefreshKey={versionRefreshKey} onTrainingStarted={() => handleTabChange('versions')} onDeploy={() => handleTabChange('deploy')} />
+                            <ProjectTrain dataset={dataset} activeJobs={runningJobs} fetchActiveJobs={() => fetchTrainingJobs(dataset.id)} onDatasetChange={() => fetchDataset(dataset.id)} versionRefreshKey={versionRefreshKey} onTrainingStarted={() => handleTabChange('versions')} onDeploy={() => handleTabChange('deploy')} />
                         </TabsContent>
 
                         <TabsContent value="evaluate" className="mt-0 h-full">
