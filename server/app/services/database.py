@@ -409,44 +409,6 @@ class DatasetService:
                 except Error:
                     pass
 
-    @staticmethod
-    def mark_image_annotated(dataset_id: str, image_id: str, annotated: bool = True) -> bool:
-        """Mark image as annotated"""
-        connection = get_db_connection()
-        if not connection:
-            return False
-
-        try:
-            cursor = connection.cursor()
-            cursor.execute("""
-                UPDATE dataset_images
-                SET annotated = %s
-                WHERE id = %s AND dataset_id = %s
-            """, (annotated, image_id, dataset_id))
-            connection.commit()
-
-            # Update annotated_images count
-            cursor.execute("""
-                UPDATE datasets
-                SET annotated_images = (SELECT COUNT(*) FROM dataset_images WHERE dataset_id = %s AND annotated = TRUE),
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = %s
-            """, (dataset_id, dataset_id))
-            connection.commit()
-
-            cursor.close()
-            return True
-        except Error as e:
-            logger.error(f"Error marking image annotated: {e}")
-            return False
-        finally:
-            # Return the pooled connection no matter how we leave.
-            if connection is not None:
-                try:
-                    connection.close()
-                except Error:
-                    pass
-
 
 class AnnotationService:
     """Service for annotation database operations"""
@@ -455,54 +417,45 @@ class AnnotationService:
     def save_annotation(annotation_id: str, dataset_id: str, image_id: str,
                        image_name: str, width: int, height: int, boxes: List[Dict],
                        split: Optional[str] = None, status: str = "annotated",
-                       annotation_type: str = "detection") -> bool:
-        """Save annotation to database"""
-        connection = get_db_connection()
-        if not connection:
-            return False
-
+                       annotation_type: str = "detection", progress: Optional[Dict] = None) -> bool:
+        """Serialize edits to an image and count only label state transitions."""
         try:
-            cursor = connection.cursor()
-            # Check if annotation exists
-            cursor.execute("SELECT id FROM annotations WHERE id = %s", (annotation_id,))
-            exists = cursor.fetchone()
-
-            if exists:
-                # Update existing
+            with db_cursor(commit=True) as cursor:
                 cursor.execute("""
-                    UPDATE annotations
-                    SET boxes = %s, width = %s, height = %s, split = %s, status = %s, updated_at = CURRENT_TIMESTAMP
-                    WHERE id = %s
-                """, (json.dumps(boxes), width, height, split, status, annotation_id))
-            else:
-                # Insert new
+                    SELECT annotated FROM dataset_images
+                    WHERE dataset_id = %s AND id = %s FOR UPDATE
+                """, (dataset_id, image_id))
+                previous = cursor.fetchone()
+                if not previous:
+                    return False
+                labeled = bool(boxes) and status != "unlabeled"
+                delta = int(labeled) - int(bool(previous[0]))
                 cursor.execute("""
-                    INSERT INTO annotations (id, dataset_id, image_id, image_name, width, height, boxes, split, status)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """, (annotation_id, dataset_id, image_id, image_name, width, height, json.dumps(boxes), split, status))
-
-            connection.commit()
-
-            # Only mark as annotated when the image actually has labels
-            is_annotated = len(boxes) > 0 and status not in ("unlabeled",)
-            DatasetService.mark_image_annotated(dataset_id, image_id, is_annotated)
-
-            # Update image split if provided
-            if split:
-                DatasetService.update_image_split(dataset_id, image_id, split)
-
-            cursor.close()
+                    INSERT INTO annotations
+                        (id, dataset_id, image_id, image_name, width, height, boxes, split, status, annotation_type)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE boxes = VALUES(boxes), width = VALUES(width),
+                        height = VALUES(height), split = VALUES(split), status = VALUES(status),
+                        annotation_type = VALUES(annotation_type), updated_at = CURRENT_TIMESTAMP
+                """, (annotation_id, dataset_id, image_id, image_name, width, height,
+                      json.dumps(boxes), split, status, annotation_type))
+                if delta or split:
+                    cursor.execute("""
+                        UPDATE dataset_images SET annotated = %s, split = COALESCE(%s, split)
+                        WHERE dataset_id = %s AND id = %s
+                    """, (labeled, split or None, dataset_id, image_id))
+                cursor.execute("""
+                    UPDATE datasets SET annotated_images = GREATEST(0, annotated_images + %s),
+                        updated_at = CURRENT_TIMESTAMP WHERE id = %s
+                """, (delta, dataset_id))
+                if progress is not None:
+                    cursor.execute("SELECT total_images, annotated_images FROM datasets WHERE id = %s", (dataset_id,))
+                    total, annotated = cursor.fetchone()
+                    progress.update(total_images=total, annotated_images=annotated)
             return True
-        except Error as e:
+        except (Error, RuntimeError) as e:
             logger.error(f"Error saving annotation: {e}")
             return False
-        finally:
-            # Return the pooled connection no matter how we leave.
-            if connection is not None:
-                try:
-                    connection.close()
-                except Error:
-                    pass
 
     @staticmethod
     def get_annotation(dataset_id: str, image_id: str) -> Optional[Dict]:

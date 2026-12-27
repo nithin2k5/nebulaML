@@ -557,7 +557,9 @@ async def save_annotation(
 
     # Save to database
     annotation_id = f"{dataset_id}_{image_id}"
-    success = AnnotationService.save_annotation(
+    progress = {}
+    success = await asyncio.to_thread(
+        AnnotationService.save_annotation, progress=progress,
         annotation_id=annotation_id,
         dataset_id=dataset_id,
         image_id=image_id,
@@ -644,15 +646,6 @@ async def save_annotation(
 
                     f.write(f"{box['class_id']} {center_x:.6f} {center_y:.6f} {norm_width:.6f} {norm_height:.6f}\n")
 
-    # Update memory cache
-    if dataset_id in datasets_db:
-        for img in datasets_db[dataset_id].get("images", []):
-            if img["id"] == image_id:
-                img["annotated"] = True
-                if split:
-                    img["split"] = split
-                break
-
     # ── Auto-retrain trigger ─────────────────────────────────────────────
     # Only the cheap part runs here: count the save and, at the threshold,
     # reserve a training slot. Preflight and freezing a version read every
@@ -694,6 +687,8 @@ async def save_annotation(
         "success": True,
         "annotation_id": annotation_id,
         "label_file": str(label_file),
+        "progress": progress,
+        "annotated": bool(boxes) and status != "unlabeled",
         "split": split,
         "annotation_type": annotation_type
     })
@@ -1272,6 +1267,15 @@ async def delete_dataset(
         del annotations_db[key]
 
     return {"success": True, "message": "Dataset deleted"}
+
+@router.get("/datasets/{dataset_id}/progress")
+def dataset_progress(dataset_id: str, current_user: dict = Depends(get_current_user)):
+    dataset = DatasetService.get_metadata(dataset_id)
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    require_role(dataset_id, current_user["id"], dataset["user_id"], "viewer")
+    return {key: dataset[key] for key in ("total_images", "annotated_images")}
+
 
 @router.get("/datasets/{dataset_id}/stats")
 async def get_dataset_stats(

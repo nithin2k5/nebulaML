@@ -238,3 +238,18 @@ async def test_a_blocked_auto_retrain_fails_visibly(monkeypatch):
 
     assert training.training_jobs["j"]["status"] == "failed"
     assert "Preflight blocked" in training.training_jobs["j"]["error"]
+
+
+@pytest.mark.parametrize("previous,boxes,delta", [(False, [{}], 1), (True, [{}], 0), (True, [], -1)])
+def test_save_uses_one_transaction_and_delta(monkeypatch, previous, boxes, delta):
+    from unittest.mock import MagicMock
+    from app.services import database
+
+    context = MagicMock()
+    cursor = context.return_value.__enter__.return_value
+    cursor.fetchone.return_value = (previous,)
+    monkeypatch.setattr(database, "db_cursor", context)
+    assert database.AnnotationService.save_annotation("d_i", "d", "i", "i.jpg", 10, 10, boxes)
+    context.assert_called_once_with(commit=True)
+    assert cursor.execute.call_args.args[1] == (delta, "d")
+    assert "FOR UPDATE" in cursor.execute.call_args_list[0].args[0]

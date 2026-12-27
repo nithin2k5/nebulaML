@@ -7,7 +7,6 @@ flags uncertain images for human review, and supports re-training loops.
 
 import json
 import logging
-import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -402,8 +401,8 @@ async def approve_predictions(
             continue
 
         try:
-            annotation_id = str(uuid.uuid4())[:8]
-            AnnotationService.save_annotation(
+            annotation_id = f"{request.dataset_id}_{image_id}"
+            saved = AnnotationService.save_annotation(
                 annotation_id=annotation_id,
                 dataset_id=request.dataset_id,
                 image_id=image_id,
@@ -414,6 +413,8 @@ async def approve_predictions(
                 split="train",
                 status="annotated",
             )
+            if not saved:
+                continue
             approved_ids.add(image_id)
             approved_count += 1
         except Exception as e:

@@ -3,6 +3,7 @@
 
 import { useState, useEffect, useRef, useCallback, Suspense, useMemo } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { usePolling } from "@/lib/usePolling";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from 'sonner';
 import { Button } from "@/components/ui/button";
@@ -285,7 +286,7 @@ function AnnotationToolContent() {
   const fetchStats = useCallback(async () => {
     if (!datasetId || !token) return;
     try {
-      const response = await fetch(API_ENDPOINTS.DATASETS.STATS(datasetId), {
+      const response = await fetch(API_ENDPOINTS.DATASETS.PROGRESS(datasetId), {
         headers: { "Authorization": `Bearer ${token}` }
       });
       if (response.ok) setStats(await response.json());
@@ -294,12 +295,10 @@ function AnnotationToolContent() {
     }
   }, [datasetId, token]);
 
-  useEffect(() => {
-    if (!datasetId || !token) return;
-    fetchStats();
-    const interval = setInterval(fetchStats, 5000);
-    return () => clearInterval(interval);
-  }, [datasetId, token, fetchStats]);
+  usePolling(fetchStats, {
+    intervalMs: 30000,
+    enabled: Boolean(datasetId && token),
+  });
 
   useEffect(() => {
     if (images.length > 0 && currentImageIndex < images.length) {
@@ -503,47 +502,6 @@ function AnnotationToolContent() {
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
-  const fetchUnannotatedImages = useCallback(async () => {
-    if (!datasetId || !token) return;
-    try {
-      const response = await fetch(API_ENDPOINTS.DATASETS.GET_UNANNOTATED_IMAGES(datasetId), {
-        headers: { "Authorization": `Bearer ${token}` }
-      });
-      if (!response.ok) return;
-      const data = await response.json();
-      const unannotatedList = (data.images || []).map(img => ({
-        ...img,
-        status: 'unlabeled',
-        annotated: false
-      }));
-
-      setImages(prevImages => {
-        if (!prevImages || prevImages.length === 0) {
-          return unannotatedList;
-        }
-        const unannotatedIds = new Set(unannotatedList.map(img => img.id));
-        const updated = prevImages.map(img => {
-          if (unannotatedIds.has(img.id)) {
-            return { ...img, status: 'unlabeled', annotated: false };
-          } else if (img.status === 'unlabeled' || (!img.status && !img.annotated)) {
-            return { ...img, status: 'annotated', annotated: true };
-          }
-          return img;
-        });
-
-        const existingIds = new Set(updated.map(img => img.id));
-        for (const uImg of unannotatedList) {
-          if (!existingIds.has(uImg.id)) {
-            updated.push(uImg);
-          }
-        }
-        return updated;
-      });
-    } catch (error) {
-      console.error("Error fetching unannotated images:", error);
-    }
-  }, [datasetId, token]);
-
   const fetchDataset = useCallback(async () => {
     if (!datasetId || !token) return;
     try {
@@ -590,16 +548,8 @@ function AnnotationToolContent() {
   useEffect(() => {
     if (datasetId) {
       fetchDataset();
-      fetchStats();
     }
-  }, [datasetId, fetchDataset, fetchStats]);
-
-  // Fetch unannotated images separately whenever switching to the unlabeled / unannotated tab
-  useEffect(() => {
-    if ((filterStatus === 'unlabeled' || filterStatus === 'unannotated') && datasetId && token) {
-      fetchUnannotatedImages();
-    }
-  }, [filterStatus, datasetId, token, fetchUnannotatedImages]);
+  }, [datasetId, fetchDataset]);
 
   const loadImage = useCallback(async (index) => {
     if (!images[index] || !datasetId || !token) return;
@@ -1933,7 +1883,9 @@ function AnnotationToolContent() {
           idx === currentImageIndex ? { ...image, status: newStatus } : image
         ));
         setTimeout(() => setSaveStatus(null), 2000);
-        await fetchStats();
+        const result = await response.json();
+        if (result.progress) setStats(result.progress);
+        else void fetchStats();
         return true;
       } else {
         setSaveStatus('error');

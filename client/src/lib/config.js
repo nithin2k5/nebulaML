@@ -9,6 +9,7 @@ export const API_ENDPOINTS = {
         GET_UNANNOTATED_IMAGES: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}/unannotated-images`,
         DELETE: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}`,
         DELETE_IMAGE: (datasetId, imageId) => `${API_BASE_URL}/api/annotations/datasets/${datasetId}/images/${imageId}`,
+        PROGRESS: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}/progress`,
         STATS: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}/stats`,
         UPDATE: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}`,
         CLASSES: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}/classes`,
