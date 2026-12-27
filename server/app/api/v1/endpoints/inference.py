@@ -1,9 +1,11 @@
 import io
 import logging
 import time
+from functools import partial
 from pathlib import Path
 from typing import List, Optional
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image
@@ -25,12 +27,28 @@ _MAX_INFERENCE_SIZE = 10 * 1024 * 1024
 
 
 
+# Serialize model initialization and forward passes without blocking HTTP.
+# Shared predictors may mutate per-call state.
+_model_slot = CapacityLimiter(1)
+
+
+async def _model_call(fn, *args, **kwargs):
+    return await to_thread.run_sync(partial(fn, *args, **kwargs), limiter=_model_slot)
+
+
 class ModelCache:
-    """Production model cache sized by approximate memory budget."""
+    """LRU with a model count limit and optional tensor memory budget."""
     def __init__(self, max_models: int = 10):
         self.max_models = max_models
         self.cache = {}
         self.access_times = {}
+
+    @staticmethod
+    def _bytes(engine):
+        model = getattr(engine, "model", None)
+        if not hasattr(model, "parameters"):
+            return 0
+        return sum(t.numel() * t.element_size() for group in (model.parameters(), model.buffers()) for t in group)
 
     def get(self, model_path: str, model_type: str = "yolo", version: str = None):
         if version is not None:
@@ -53,6 +71,15 @@ class ModelCache:
 
             from app.services.trainer_factory import create_inference
             self.cache[cache_key] = create_inference(model_path, model_type)
+            from app.core.config import settings
+
+            budget = settings.model_cache_mb * 1024 * 1024
+            if budget > 0:
+                sizes = {key: self._bytes(engine) for key, engine in self.cache.items()}
+                # Keep the requested model even when it alone exceeds the budget.
+                while self.access_times and sum(sizes.values()) > budget:
+                    oldest = min(self.access_times, key=self.access_times.get)
+                    del self.cache[oldest], self.access_times[oldest], sizes[oldest]
 
         self.access_times[cache_key] = time.time()
         return self.cache[cache_key]
@@ -200,10 +227,10 @@ async def predict_image(
         model_path, model_type, version = _resolve_model(job_id, model_name, current_user, dataset_id)
 
         # Get cached model
-        inference_model = get_inference_model(model_path, model_type, version)
+        inference_model = await _model_call(get_inference_model, model_path, model_type, version)
 
         # Enforce file size limit
-        content = await file.read()
+        content = await file.read(_MAX_INFERENCE_SIZE + 1)
         if len(content) > _MAX_INFERENCE_SIZE:
             raise HTTPException(status_code=413, detail=f"File too large (max {_MAX_INFERENCE_SIZE // 1024 // 1024} MB)")
 
@@ -216,7 +243,8 @@ async def predict_image(
             raise HTTPException(status_code=400, detail="Uploaded file is not a valid image") from exc
 
         # Run inference
-        detections = inference_model.predict(
+        detections = await _model_call(
+            inference_model.predict,
             image,
             conf_threshold=confidence,
             iou_threshold=iou,
@@ -263,14 +291,14 @@ async def predict_batch(
         # Resolve model path and type (same logic as /predict)
         model_path, model_type, version = _resolve_model(job_id, model_name, current_user, dataset_id)
 
-        inference_model = get_inference_model(model_path, model_type, version)
+        inference_model = await _model_call(get_inference_model, model_path, model_type, version)
 
         all_results = []
         images = []
 
         # Read all files into memory
         for file in files:
-            content = await file.read()
+            content = await file.read(_MAX_INFERENCE_SIZE + 1)
             if len(content) > _MAX_INFERENCE_SIZE:
                 raise HTTPException(status_code=413, detail=f"{file.filename}: File too large (max {_MAX_INFERENCE_SIZE // 1024 // 1024} MB)")
             try:
@@ -279,7 +307,8 @@ async def predict_batch(
                 raise HTTPException(status_code=400, detail=f"{file.filename}: Not a valid image") from exc
 
         # Run batch inference
-        all_detections = inference_model.predict_batch(
+        all_detections = await _model_call(
+            inference_model.predict_batch,
             images,
             conf_threshold=confidence,
             agnostic_nms=agnostic_nms,
@@ -331,7 +360,7 @@ def parse_expected(expected: Optional[str]) -> Optional[List[str]]:
 
 
 async def _read_upload(file: UploadFile) -> Image.Image:
-    content = await file.read()
+    content = await file.read(_MAX_INFERENCE_SIZE + 1)
     if len(content) > _MAX_INFERENCE_SIZE:
         raise HTTPException(status_code=413, detail=f"{file.filename} is too large")
     try:
@@ -414,13 +443,13 @@ async def read_text(
     rec_path, rec_type, rec_version = _resolve_model(recognizer_job_id, None, current_user, dataset_id)
     if rec_type != "ocr":
         raise HTTPException(status_code=400, detail="recognizer_job_id must be a text-recognition (OCR) run")
-    recognizer = get_inference_model(rec_path, rec_type, rec_version)
+    recognizer = await _model_call(get_inference_model, rec_path, rec_type, rec_version)
 
     detector = None
     if detector_job_id:
         require_detector_run(detector_job_id)
         det_path, det_type, det_version = _resolve_model(detector_job_id, None, current_user, dataset_id)
-        detector = get_inference_model(det_path, det_type, det_version)
+        detector = await _model_call(get_inference_model, det_path, det_type, det_version)
 
     if threshold is None:
         threshold = getattr(recognizer, "suggested_threshold", None)
@@ -431,8 +460,8 @@ async def read_text(
     best_per_frame = []
     for file in files:
         image = await _read_upload(file)
-        regions = text_regions(image, detector, detector_conf, class_name)
-        readings = recognizer.read([r["crop"] for r in regions]) if regions else []
+        regions = await _model_call(text_regions, image, detector, detector_conf, class_name)
+        readings = await _model_call(recognizer.read, [r["crop"] for r in regions]) if regions else []
         frame_regions = [
             {
                 "bbox": [round(float(v), 1) for v in region["bbox"]],

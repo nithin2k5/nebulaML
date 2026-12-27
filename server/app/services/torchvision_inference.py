@@ -122,15 +122,11 @@ class TorchVisionInference(BaseInference):
         augment: bool = False,
     ) -> List[Dict[str, Any]]:
         """Run inference on a single image."""
-        pil_image = self._to_pil(image)
-        width, height = pil_image.size
+        return self.predict_batch([image], conf_threshold, iou_threshold, agnostic_nms, augment)[0]
 
-        img_tensor = self.transforms(pil_image).to(self.device)
-
-        with torch.no_grad():
-            outputs = self.model([img_tensor])
-
-        preds = outputs[0]
+    def _format_predictions(self, preds, size, conf_threshold):
+        width, height = size
+        preds = {key: preds[key].cpu() for key in ("boxes", "labels", "scores")}
         detections = []
 
         for i in range(len(preds["boxes"])):
@@ -165,8 +161,14 @@ class TorchVisionInference(BaseInference):
         agnostic_nms: bool = False,
         augment: bool = False,
     ) -> List[List[Dict[str, Any]]]:
-        """Run inference on multiple images."""
-        return [
-            self.predict(img, conf_threshold, iou_threshold, agnostic_nms, augment)
-            for img in images
-        ]
+        """Bound padding and device memory while batching mixed image sizes."""
+        results = []
+        with torch.inference_mode():
+            for start in range(0, len(images), 4):
+                batch = [self._to_pil(image) for image in images[start:start + 4]]
+                tensors = [self.transforms(image).to(self.device) for image in batch]
+                outputs = self.model(tensors)
+                results.extend(self._format_predictions(pred, image.size, conf_threshold)
+                               for pred, image in zip(outputs, batch))
+                del tensors, outputs
+        return results

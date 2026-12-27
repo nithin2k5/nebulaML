@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     # 32; keep this at or below the server's max_connections divided by the
     # number of API processes.
     db_pool_size: int = 10
+    model_cache_mb: int = 0  # Optional soft limit on cached inference tensor memory
 
     # API Configuration
     api_v1_str: str = "/api/v1"
