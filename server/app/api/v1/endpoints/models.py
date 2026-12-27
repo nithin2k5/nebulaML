@@ -83,11 +83,11 @@ def _require_model_license(model_name: str) -> None:
     """
     if not model_name.startswith(_RUN_PREFIX):
         return
-    from app.api.v1.endpoints.training import _ensure_jobs_loaded, training_jobs
+    from app.api.v1.endpoints.training import job_snapshot
     from app.core.license_policy import require_run_allowed
 
-    _ensure_jobs_loaded()
-    job = training_jobs.get(model_name[len(_RUN_PREFIX):])
+    job_id = model_name[len(_RUN_PREFIX):]
+    job = job_snapshot(job_id=job_id).get(job_id)
     if job is not None:
         require_run_allowed(job)
 
@@ -111,11 +111,11 @@ async def list_models(current_user: dict = Depends(get_current_user)):
         else TrainingJobService.get_job_ids_visible_to(current_user["id"])
     )
 
-    from app.api.v1.endpoints.training import _ensure_jobs_loaded, training_jobs
+    from app.api.v1.endpoints.training import job_snapshot
     from app.core.license_policy import blocked_reason, project_policy
     from app.services.model_registry import MODEL_REGISTRY
 
-    _ensure_jobs_loaded()
+    training_jobs = job_snapshot()
     policies: dict = {}
 
     def licence_fields(run_name: str) -> dict:

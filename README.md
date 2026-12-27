@@ -323,3 +323,39 @@ This project is licensed under the MIT License.
 
 ## Last Updated
 - 2026-09-25
+
+## Optional MySQL training workers
+
+By default the API runs training locally in a single API process. For durable
+training, finish existing runs before switching modes. Set `TRAINING_QUEUE=true`
+in the environment of the API and every training worker. Start the API once
+to initialize the MySQL schema, then launch a worker from the same working
+directory and Python environment as the API.
+
+```sh
+python -m app.training_worker --slot 1
+```
+
+A second process can use `--slot 2`. Each slot runs one job at a time. To
+pin a worker, add `--device cpu`, `--device mps` or `--device cuda`. Pinned
+workers accept automatic device selection and jobs requesting that exact
+device. An unpinned worker accepts all jobs and uses the trainer's device
+selection. Keep an unpinned worker available for other device strings.
+Use one slot on a GPU until memory headroom has been measured.
+
+All processes need the same MySQL database, model dependencies, dataset paths
+and run directories. Allow for a connection pool per process. The backlog
+limit is 64 outstanding runs including running jobs. Submissions stay pending
+when no compatible worker is running. Cancellation removes pending work or
+signals the trainer at a batch boundary. When a worker polls it marks runs
+with a heartbeat older than two minutes failed. Inspect the run and resubmit
+if needed. Drain the queue before switching back to in-process training.
+
+Multiple API processes can share training state with this option. Configure
+a common `SECRET_KEY` for those processes. Other background work including
+exports and embedding builds still keeps process-local state, so keep one API
+process for those workflows. Training workers scale independently.
+
+For integration tests, point `NEBULA_TEST_MYSQL_SOCKET` at an isolated MySQL
+test socket with local root access. Run `pytest -m integration tests/test_training_queue.py`
+at the repository root. Each test creates and removes its own schema.

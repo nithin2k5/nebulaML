@@ -78,3 +78,45 @@ def test_expired_worker_cannot_overwrite_failure(mysql_queue):
     assert queue.heartbeat("old")
     assert not queue.save("old", {"status": "completed"})
     assert jobs()["old"]["status"] == "failed"
+
+
+async def test_worker_dispatch_and_api_visibility(mysql_queue, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from fastapi import BackgroundTasks
+
+    from app import training_worker
+    from app.api.v1.endpoints import training
+
+    monkeypatch.setattr(training.settings, "training_queue", True)
+    monkeypatch.setenv("WEB_CONCURRENCY", "2")
+    training._assert_single_worker()
+    monkeypatch.setattr(training.webhook_service, "emit", lambda *args: None)
+    monkeypatch.setattr(training, "_JOB_WORKSPACE_ROOT", tmp_path)
+    yaml = tmp_path / "data.yaml"
+    yaml.write_text("names: []")
+    owner = {"id": 1}
+
+    def train(**kwargs):
+        assert kwargs["device"] == "cpu"
+        kwargs["on_train_epoch_end"](SimpleNamespace(epoch=0, epochs=2, metrics={"loss": 1}))
+        assert training.job_snapshot(job_id="example")["example"]["progress"] == 50
+        return {"epochs_completed": 2, "model_path": "best.pt"}
+
+    monkeypatch.setattr(training, "create_trainer", lambda _: SimpleNamespace(train=train))
+    tasks = BackgroundTasks()
+    config = training.TrainingConfig(epochs=2, device="cpu")
+    training._submit("example", {
+        "user_id": 1, "dataset_id": "d", "model_type": "yolo", "config": config.model_dump(),
+    }, {"yaml": str(yaml)}, tasks, config)
+    assert not tasks.tasks
+    assert (await training.get_training_status("example", owner))["status"] == "pending"
+    assert not await training_worker.run_one(1, "cuda")
+    assert await training_worker.run_one(1, "cpu")
+    assert "example" not in training.training_jobs
+    result = await training.get_training_status("example", owner)
+    assert result["status"] == "completed"
+    assert result["current_epoch"] == 2
+    assert result["model_path"] == "best.pt"
+    assert result["weights_version"] == 1
+    assert not await training_worker.run_one(1)

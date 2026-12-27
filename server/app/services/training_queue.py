@@ -39,7 +39,7 @@ def enqueue(job_id, job, task):
     return True
 
 
-def claim(slot):
+def claim(slot, device=None):
     """Recover lost slots, then take the oldest compatible job.
 
     Never replay a partly trained run into the same output directory. Removing
@@ -63,9 +63,13 @@ def claim(slot):
         if cursor.fetchone():
             return None
         cursor.execute("""
-            SELECT job_id, task FROM training_queue WHERE slot IS NULL
-            ORDER BY queued_at, job_id LIMIT 1 FOR UPDATE
-        """)
+            SELECT q.job_id, q.task FROM training_queue q JOIN training_jobs j ON j.id=q.job_id
+            WHERE q.slot IS NULL AND (
+                %s IS NULL OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(j.config, '$.device')), 'null')
+                    IN ('null', '', %s)
+            )
+            ORDER BY q.queued_at, q.job_id LIMIT 1 FOR UPDATE
+        """, (device, device))
         row = cursor.fetchone()
         if not row:
             return None

@@ -95,9 +95,8 @@ logger = logging.getLogger(__name__)
 
 def _get_job_info(job_id: str) -> dict:
     """Get job information."""
-    from app.api.v1.endpoints.training import _ensure_jobs_loaded, training_jobs
-    _ensure_jobs_loaded()
-    return training_jobs.get(job_id, {})
+    from app.api.v1.endpoints.training import job_snapshot
+    return job_snapshot(job_id=job_id).get(job_id, {})
 
 def _get_job_model_type(job_id: str) -> str:
     """Get the model backend type for a training job.

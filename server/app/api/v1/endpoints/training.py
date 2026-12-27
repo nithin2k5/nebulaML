@@ -14,7 +14,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, validator
 
 from app.api.v1.endpoints.auth import get_current_user
+from app.core.config import settings
 from app.core.license_policy import project_policy, require_model_allowed
+from app.services import training_queue
 from app.services import webhooks as webhook_service
 
 # Import trainer
@@ -42,26 +44,17 @@ logger = logging.getLogger(__name__)
 _SERVER_ROOT = Path(__file__).resolve().parents[4]  # …/server/
 _RUNS_BASE = (_SERVER_ROOT / "runs" / "detect").resolve()
 
-MAX_CONCURRENT_JOBS = 2
+MAX_CONCURRENT_JOBS = training_queue.MAX_SLOTS
 
-# ── Single-process invariant ─────────────────────────────────────────────────
-# `training_jobs` is an in-process dict and MAX_CONCURRENT_JOBS is enforced by
-# counting it, so the limit only holds while exactly one process serves the API.
-# Run uvicorn with --workers 2 and each worker keeps its own registry: the cap
-# silently becomes 2 per worker, cancellation reaches only the worker that owns
-# the job, and a status poll routed to the other worker reports 404.
-#
-# Both start scripts are single-worker today. This check makes a future
-# --workers flag fail loudly at import instead of corrupting job bookkeeping.
-# Lifting it means moving job state to the DB (rows already exist via
-# TrainingJobService) or to a real queue, and taking the capacity check with it.
+
+# Only the default in-process backend depends on one API process.
 def _assert_single_worker() -> None:
     workers = os.environ.get("WEB_CONCURRENCY") or os.environ.get("UVICORN_WORKERS")
     try:
         count = int(workers) if workers else 1
     except ValueError:
         return
-    if count > 1:
+    if count > 1 and not settings.training_queue:
         raise RuntimeError(
             f"NebulaML is configured for {count} workers, but training job state "
             "is per-process: the concurrency limit, cancellation and status polling "
@@ -77,6 +70,8 @@ _jobs_loaded = False
 
 def _ensure_jobs_loaded():
     global _jobs_loaded
+    if settings.training_queue:
+        return
     if not _jobs_loaded:
         try:
             persisted = TrainingJobService.load_all_jobs()
@@ -97,6 +92,24 @@ def _ensure_jobs_loaded():
             logger.warning(f"Could not load jobs from DB: {e}")
             _jobs_loaded = True
 
+def job_snapshot(**filters):
+    """Query only the requested rows in worker mode. Local jobs stay in memory."""
+    if settings.training_queue:
+        return TrainingJobService.load_all_jobs(queued=True, **filters)
+    _ensure_jobs_loaded()
+    return training_jobs
+
+
+def _submit(job_id, job, task, background_tasks, config):
+    if settings.training_queue:
+        if not training_queue.enqueue(job_id, job, task):
+            raise HTTPException(status_code=429, detail="Training queue is full")
+    else:
+        training_jobs[job_id] = job
+        _persist_job(job_id)
+        background_tasks.add_task(run_training, job_id, task["yaml"], config)
+
+
 def _persist_job(job_id: str):
     """Persist full job state to DB — includes extended fields beyond the base schema."""
     try:
@@ -116,8 +129,19 @@ def _persist_job(job_id: str):
             "current_epoch": job.get("current_epoch", 0),
             "version_id": job.get("version_id"),
         }
-        TrainingJobService.upsert_job(job_id, enriched)
+        if settings.training_queue:
+            for key in ("device_used", "weights_version", "model_type", "auto_retrain",
+                        "completed_at", "cancelled_at", "failed_at", "filtered_classes"):
+                if key in job:
+                    enriched["results"][key] = job[key]
+            if not training_queue.save(job_id, enriched):
+                job["cancel_requested"] = True
+                raise RuntimeError("Training slot no longer held")
+        else:
+            TrainingJobService.upsert_job(job_id, enriched)
     except Exception as e:
+        if settings.training_queue:
+            raise
         logger.warning(f"Could not persist job {job_id}: {e}")
 
 
@@ -128,6 +152,8 @@ def _assert_capacity():
     registration and the background task picking it up, so counting only
     'running' lets concurrent requests slip past the limit.
     """
+    if settings.training_queue:
+        return  # enqueue checks the backlog atomically with insertion
     active = sum(1 for j in training_jobs.values() if j.get("status") in ("running", "pending"))
     if active >= MAX_CONCURRENT_JOBS:
         raise HTTPException(
@@ -191,8 +217,7 @@ def _get_owned_job(job_id: str, current_user: dict, minimum: str = "viewer") -> 
     Also loads persisted jobs first, so a job started before the last restart is
     still addressable.
     """
-    _ensure_jobs_loaded()
-    job = training_jobs.get(job_id)
+    job = job_snapshot(job_id=job_id).get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
     if not _job_owner_ok(job, current_user, minimum):
@@ -464,7 +489,7 @@ async def start_micro_training(
 
         # Another request could reserve a slot while analysis was running.
         _assert_capacity()
-        training_jobs[job_id] = {
+        job = {
             "status": "pending",
             "config": config.dict(),
             "output": [f"Starting micro-training on dataset {dataset_id}..."],
@@ -476,9 +501,7 @@ async def start_micro_training(
             "cancel_requested": False,
             "model_type": get_backend(config.model_name),
         }
-        _persist_job(job_id)
-
-        background_tasks.add_task(run_training, job_id, str(yaml_path), config)
+        _submit(job_id, job, {"yaml": str(yaml_path)}, background_tasks, config)
 
         return {"job_id": job_id, "status": "started"}
 
@@ -770,12 +793,12 @@ def start_auto_retrain(
     """
     _ensure_jobs_loaded()
     active = sum(1 for j in training_jobs.values() if j.get("status") in ("running", "pending"))
-    if active >= MAX_CONCURRENT_JOBS:
+    if not settings.training_queue and active >= MAX_CONCURRENT_JOBS:
         return None
 
     config = _auto_retrain_config(dataset_id)
     job_id = str(uuid.uuid4())
-    training_jobs[job_id] = {
+    job = {
         "status": "pending",
         "config": config.dict(),
         "progress": 0,
@@ -787,6 +810,10 @@ def start_auto_retrain(
         "cancel_requested": False,
         "model_type": get_backend(config.model_name),
     }
+    if settings.training_queue:
+        queued = training_queue.enqueue(job_id, job, {"new_count": new_count})
+        return job_id if queued else None
+    training_jobs[job_id] = job
     _persist_job(job_id)
     background_tasks.add_task(run_auto_retrain, job_id, dataset_id, config, new_count)
     return job_id
@@ -886,7 +913,7 @@ async def stream_job_details(job_id: str, current_user: dict = Depends(get_curre
         last_signature = None
         while True:
             # Re-fetch the job from the dict to get latest reference
-            current_job = training_jobs.get(job_id)
+            current_job = job_snapshot(job_id=job_id).get(job_id)
             if not current_job:
                 break
 
@@ -920,8 +947,12 @@ async def cancel_training_job(job_id: str, current_user: dict = Depends(get_curr
     status = job.get("status")
     if status not in ("running", "pending"):
         raise HTTPException(status_code=400, detail=f"Cannot cancel job with status '{status}'")
-    job["cancel_requested"] = True
-    _persist_job(job_id)
+    if settings.training_queue:
+        if not training_queue.cancel(job_id):
+            raise HTTPException(status_code=409, detail="This run already ended")
+    else:
+        job["cancel_requested"] = True
+        _persist_job(job_id)
     return {"success": True, "message": "Cancellation requested; training stops at the next batch boundary"}
 
 @router.get("/queue-status")
@@ -929,11 +960,11 @@ async def get_queue_status(current_user: dict = Depends(get_current_user)):
     """
     Return current queue capacity so the UI can show slot availability and position.
     """
-    _ensure_jobs_loaded()
-    running = sum(1 for j in training_jobs.values() if j.get("status") == "running")
+    snapshot = job_snapshot(active_only=True)
+    running = sum(1 for j in snapshot.values() if j.get("status") == "running")
     pending_jobs = [
         {"job_id": jid, "created_at": j.get("created_at"), "dataset_id": j.get("dataset_id")}
-        for jid, j in training_jobs.items() if j.get("status") == "pending"
+        for jid, j in snapshot.items() if j.get("status") == "pending" and _job_owner_ok(j, current_user)
     ]
     # Sort pending by creation time so callers know queue order
     pending_jobs.sort(key=lambda x: x.get("created_at") or "")
@@ -955,7 +986,7 @@ async def list_training_jobs(
     """
     List all training jobs
     """
-    _ensure_jobs_loaded()
+    snapshot = job_snapshot(dataset_id=dataset_id or None, active_only=active_only)
     # Same rule as _job_owner_ok, rather than a second copy of it that drifts:
     # an unowned legacy job is admin-only, not everyone's. The cache keeps it
     # to one role lookup per project rather than one per job.
@@ -969,7 +1000,7 @@ async def list_training_jobs(
                 "progress": job_data.get("progress", 0),
                 "model_name": (job_data.get("config") or {}).get("model_name"),
             } if active_only else {"job_id": job_id, **job_data})
-            for job_id, job_data in training_jobs.items()
+            for job_id, job_data in snapshot.items()
             if (not active_only or job_data.get("status") in ("pending", "running"))
             and (not dataset_id or job_data.get("dataset_id") == dataset_id)
             and _job_owner_ok(job_data, current_user, _role_cache=roles)
@@ -984,10 +1015,11 @@ async def delete_training_job(job_id: str, current_user: dict = Depends(get_curr
     job = _get_owned_job(job_id, current_user, minimum="admin")
     if job.get("status") in ("running", "pending"):
         raise HTTPException(status_code=400, detail="Cancel the job first; training is still in progress")
-    del training_jobs[job_id]
+    training_jobs.pop(job_id, None)
     # Removing it from memory alone meant the row reloaded on the next
     # restart, so a deleted job came back.
-    TrainingJobService.delete_job(job_id)
+    if not TrainingJobService.delete_job(job_id) and settings.training_queue:
+        raise HTTPException(status_code=503, detail="Could not delete training job")
     # Belt and braces: the run's finally already removed this, but a job
     # deleted after a crash mid-run would otherwise leave it behind.
     _cleanup_job_workspace(job_id)
@@ -1216,7 +1248,7 @@ async def start_training_from_dataset(
         job_id = str(uuid.uuid4())
 
         # Default config in job init
-        training_jobs[job_id] = {
+        job = {
             "status": "pending",
             "config": request.config.dict(),
             "progress": 0,
@@ -1227,6 +1259,13 @@ async def start_training_from_dataset(
             "cancel_requested": False,
             "model_type": get_backend(request.config.model_name),
         }
+        if settings.training_queue:
+            task = {"yaml": str(yaml_path)}
+            if request.classes and model_task != "ocr" and set(request.classes) != set(dataset.get("classes", [])):
+                task["classes"] = request.classes
+            _submit(job_id, job, task, background_tasks, request.config)
+            return JSONResponse(content={"success": True, "job_id": job_id, "message": "Training queued"})
+        training_jobs[job_id] = job
         _persist_job(job_id)
 
         # Handle Class Filtering

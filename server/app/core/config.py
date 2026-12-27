@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     # 32; keep this at or below the server's max_connections divided by the
     # number of API processes.
     db_pool_size: int = 10
+    training_queue: bool = False  # opt in only with a dedicated training worker
     model_cache_mb: int = 0  # Optional soft limit on cached inference tensor memory
 
     # API Configuration
