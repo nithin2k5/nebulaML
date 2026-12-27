@@ -25,11 +25,11 @@ function modelFitsTask(model, versionTask) {
 }
 
 const PRESET_META = {
-    fast: { icon: Zap, color: "text-amber-500", label: "Fast", desc: "~5 min • Quick iteration, lower accuracy", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
-    balanced: { icon: Scale, color: "text-blue-500", label: "Balanced", desc: "~30 min • Good speed/accuracy tradeoff", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
-    accurate: { icon: Target, color: "text-emerald-500", label: "Accurate", desc: "~2 hrs • Maximum accuracy for production", epochs: 300, batch_size: 8, img_size: 1024, model_name: "yolov8m.pt", learning_rate: 0.001, patience: 80 },
+    fast: { icon: Zap, color: "text-amber-500", label: "Fast", desc: "25 epochs · Quick iteration", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
+    balanced: { icon: Scale, color: "text-blue-500", label: "Balanced", desc: "100 epochs · General purpose", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
+    accurate: { icon: Target, color: "text-emerald-500", label: "Accurate", desc: "300 epochs · High resolution", epochs: 300, batch_size: 8, img_size: 1024, model_name: "yolov8m.pt", learning_rate: 0.001, patience: 80 },
     rtdetr: { icon: ShieldCheck, color: "text-teal-500", label: "RT-DETR", desc: "Apache 2.0 • Transformer detector, great accuracy", epochs: 50, batch_size: 4, img_size: 640, model_name: "rtdetr-r50", learning_rate: 0.00005, patience: 20 },
-    dfine: { icon: ShieldCheck, color: "text-sky-500", label: "D-FINE", desc: "Apache 2.0 • Strongest real-time transformer", epochs: 50, batch_size: 8, img_size: 640, model_name: "dfine-m", learning_rate: 0.00005, patience: 15 },
+    dfine: { icon: ShieldCheck, color: "text-sky-500", label: "D-FINE", desc: "Apache 2.0 • Real-time transformer", epochs: 50, batch_size: 8, img_size: 640, model_name: "dfine-m", learning_rate: 0.00005, patience: 15 },
     opensource: { icon: ShieldCheck, color: "text-violet-500", label: "Open Source", desc: "BSD License • Faster R-CNN, fully open", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
 };
 
@@ -114,6 +114,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                 batch_size: p.batch_size,
                 img_size: p.img_size,
                 model_name: p.model_name,
+                patience: p.patience,
                 learning_rate: p.learning_rate
             });
         }
@@ -301,7 +302,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
 
             {/* Pre-flight Check Banner */}
             {preflightLoading && (
-                <div className="p-3 rounded-none border border-border bg-muted/30 flex items-center gap-2 text-sm text-muted-foreground">
+                <div className="p-3 rounded-xl border border-border bg-muted/30 flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="w-4 h-4 animate-spin" /> Running pre-flight checks...
                 </div>
             )}
@@ -313,7 +314,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                         <span>Active Runs ({activeJobs.length})</span>
                     </div>
                     {activeJobs.map(job => (
-                        <div key={job.job_id} className="rounded-none border border-blue-500/30 bg-blue-500/5 p-4 space-y-2">
+                        <div key={job.job_id} className="rounded-xl border border-blue-500/30 bg-blue-500/5 p-4 space-y-2">
                             <div className="flex items-center justify-between gap-3">
                                 <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-2">
@@ -343,9 +344,9 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                                     </Button>
                                 </div>
                             </div>
-                            <div className="w-full bg-muted-foreground/20 rounded-none h-1.5 overflow-hidden">
+                            <div className="w-full bg-muted-foreground/20 rounded-xl h-1.5 overflow-hidden">
                                 <div
-                                    className="bg-blue-500 h-1.5 rounded-none transition-all duration-500"
+                                    className="bg-blue-500 h-1.5 rounded-xl transition-all duration-500"
                                     style={{ width: `${Math.max(2, job.progress || 0)}%` }}
                                 />
                             </div>
@@ -368,7 +369,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
             {preflight && !preflightLoading && (
                 <div className="space-y-2">
                     {/* Quality Score */}
-                    <div className={`p-3 rounded-none border flex items-center justify-between ${
+                    <div className={`p-3 rounded-xl border flex items-center justify-between ${
                         preflight.quality_score >= 70 ? 'border-emerald-500/30 bg-emerald-500/5' :
                         preflight.quality_score >= 40 ? 'border-amber-500/30 bg-amber-500/5' : 
                         'border-red-500/30 bg-red-500/5'
@@ -387,7 +388,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
 
                     {/* Blockers */}
                     {preflight.blockers?.map((b, i) => (
-                        <div key={`b-${i}`} className="p-3 rounded-none border border-red-500/40 bg-red-500/10 flex items-start gap-2">
+                        <div key={`b-${i}`} className="p-3 rounded-xl border border-red-500/40 bg-red-500/10 flex items-start gap-2">
                             <XCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                             <div className="text-sm">
                                 <span className="font-medium text-red-500">Blocker: </span>
@@ -399,7 +400,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
 
                     {/* Warnings */}
                     {preflight.warnings?.map((w, i) => (
-                        <div key={`w-${i}`} className="p-3 rounded-none border border-amber-500/30 bg-amber-500/5 flex items-start gap-2">
+                        <div key={`w-${i}`} className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 flex items-start gap-2">
                             <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                             <div className="text-sm">
                                 <span className="font-medium text-amber-500">Warning: </span>
@@ -410,7 +411,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                     ))}
 
                     {preflight.can_train && preflight.warnings?.length === 0 && preflight.blockers?.length === 0 && (
-                        <div className="p-3 rounded-none border border-emerald-500/30 bg-emerald-500/5 flex items-center gap-2 text-sm">
+                        <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex items-center gap-2 text-sm">
                             <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                             <span className="text-emerald-600 font-medium">All pre-flight checks passed!</span>
                         </div>
@@ -418,8 +419,8 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                 </div>
             )}
 
-            <div className="grid md:grid-cols-3 gap-6">
-                <div className="md:col-span-2 space-y-6">
+            <div className="grid xl:grid-cols-3 gap-6">
+                <div className="xl:col-span-2 min-w-0 space-y-6">
                     {/* Presets */}
                     <Card>
                         <CardHeader>
@@ -445,7 +446,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                                     onCheckedChange={changeLicensePolicy}
                                 />
                             </div>
-                            <div className="grid grid-cols-3 gap-3">
+                            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
                                 {Object.entries(PRESET_META)
                                     // A preset whose model this server cannot run would
                                     // only fail at submit.
@@ -459,8 +460,9 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                                     return (
                                         <button
                                             key={key}
+                                            aria-pressed={isActive}
                                             onClick={() => setActivePreset(key)}
-                                            className={`p-4 rounded-none border-2 transition-all text-left ${
+                                            className={`p-4 rounded-xl border-2 transition-all text-left ${
                                                 isActive 
                                                     ? 'border-primary bg-primary/5 shadow-none' 
                                                     : 'border-border hover:border-muted-foreground/30'
@@ -482,7 +484,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                             <CardTitle>Configuration</CardTitle>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                            <div className="space-y-2 mb-6 p-4 bg-muted/30 rounded-none border border-border">
+                            <div className="space-y-2 mb-6 p-4 bg-muted/30 rounded-xl border border-border">
                                 <div className="flex items-start justify-between gap-3">
                                     <div className="space-y-1">
                                         <Label className="text-base font-semibold">Dataset Versions</Label>
@@ -528,7 +530,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                                                     return (
                                                         <div
                                                             key={verId}
-                                                            className={`flex items-center justify-between gap-3 p-3 rounded-none border transition-all ${
+                                                            className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-all ${
                                                                 checked ? "border-primary/40 bg-primary/5" : "border-border hover:border-muted-foreground/30 bg-background/10"
                                                             }`}
                                                         >
@@ -564,7 +566,10 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                                     </div>
                                 )}
                             </div>
-                            <div className="grid md:grid-cols-2 gap-4">
+                            <details className="rounded-lg border p-4">
+                                <summary className="cursor-pointer text-sm font-medium">Advanced settings</summary>
+                                <p className="mt-2 text-xs text-muted-foreground">Changing the model or training settings creates a custom configuration.</p>
+                            <div className="mt-4 grid md:grid-cols-2 gap-4">
                                 <div className="space-y-2">
                                     <Label>Model Architecture</Label>
                                     <Select
@@ -634,23 +639,25 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                                     </Select>
                                 </div>
                                 <div className="space-y-2">
-                                    <Label>Epochs</Label>
+                                    <Label htmlFor="epochs">Epochs</Label>
                                     <Input
                                         type="number"
                                         min={1}
+                                        id="epochs"
                                         max={1000}
                                         value={config.epochs}
-                                        onChange={e => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 1) { setConfig({ ...config, epochs: v }); setActivePreset(null); } }}
+                                        onChange={e => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 1 && v <= 1000) { setConfig({ ...config, epochs: v }); setActivePreset(null); } }}
                                     />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label>Batch Size</Label>
+                                    <Label htmlFor="batch">Batch size</Label>
                                     <Input
                                         type="number"
                                         min={1}
+                                        id="batch"
                                         max={128}
                                         value={config.batch_size}
-                                        onChange={e => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 1) { setConfig({ ...config, batch_size: v }); setActivePreset(null); } }}
+                                        onChange={e => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 1 && v <= 128) { setConfig({ ...config, batch_size: v }); setActivePreset(null); } }}
                                     />
                                 </div>
                                 <div className="space-y-2">
@@ -665,11 +672,13 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                                         <SelectContent>
                                             <SelectItem value="416">416</SelectItem>
                                             <SelectItem value="640">640</SelectItem>
+                                            <SelectItem value="800">800</SelectItem>
                                             <SelectItem value="1024">1024</SelectItem>
                                         </SelectContent>
                                     </Select>
                                 </div>
                             </div>
+                            </details>
                         </CardContent>
                     </Card>
 
@@ -678,7 +687,7 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                             <CardTitle className="flex justify-between items-center">
                                 <span>Class Selection</span>
                                 <Button variant="ghost" size="sm" onClick={toggleAll}>
-                                    Select All ({dataset.classes?.length})
+                                    {selectedClasses.length === dataset.classes?.length ? "Clear all" : "Select all"}
                                 </Button>
                             </CardTitle>
                             <CardDescription>Select which classes to include in training</CardDescription>
@@ -688,15 +697,11 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                                 {dataset.classes?.map((cls, i) => {
                                     const isSelected = selectedClasses.includes(cls);
                                     return (
-                                        <Badge
-                                            key={i}
-                                            variant={isSelected ? "default" : "outline"}
-                                            className="cursor-pointer text-sm py-1 px-3 hover:opacity-80 transition-all select-none"
-                                            onClick={() => toggleClass(cls)}
-                                        >
-                                            {cls}
-                                            {isSelected && <span className="ml-1">✓</span>}
-                                        </Badge>
+                                        <Button key={i} size="sm" aria-pressed={isSelected}
+                                            variant={isSelected ? "secondary" : "outline"}
+                                            onClick={() => toggleClass(cls)}>
+                                            {cls}{isSelected && <CheckCircle2 />}
+                                        </Button>
                                     );
                                 })}
                             </div>
@@ -711,22 +716,23 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                 </div>
 
                 <div className="space-y-6">
-                    <Card className="bg-muted/30">
-                        <CardContent className="p-6">
-                            <h3 className="font-semibold mb-4">Training Estimates</h3>
+                    <Card className="xl:sticky xl:top-0">
+                        <CardContent className="p-5">
+                            <h3 className="font-semibold mb-4">Run summary</h3>
                             <div className="space-y-3 text-sm">
-                                <div className="flex justify-between">
-                                    <span className="text-muted-foreground flex items-center gap-2">
-                                        <Cpu /> GPU
-                                    </span>
-                                    <span>T4 (Free)</span>
-                                </div>
-                                <div className="flex justify-between">
-                                    <span className="text-muted-foreground flex items-center gap-2">
-                                        <Clock /> Time
-                                    </span>
-                                    <span>~{(config.epochs * 0.5 * (selectedClasses.length / (dataset.classes?.length || 1))).toFixed(1)} mins</span>
-                                </div>
+                                {[
+                                    ["Model", config.model_name],
+                                    ["Versions", selectedVersionIds.length],
+                                    ["Classes", selectedClasses.length],
+                                    ["Epochs", config.epochs],
+                                    ["Batch size", config.batch_size],
+                                    ["Image size", config.img_size + " px"],
+                                ].map(([label, value]) => (
+                                    <div key={label} className="flex justify-between gap-2">
+                                        <span className="text-muted-foreground">{label}</span>
+                                        <span className="break-all text-right">{value}</span>
+                                    </div>
+                                ))}
                                 {activePreset && (
                                     <div className="flex justify-between">
                                         <span className="text-muted-foreground">Preset</span>
@@ -760,9 +766,10 @@ export default function ProjectTrain({ dataset, activeJobs, fetchActiveJobs, onT
                                 onClick={startTraining}
                                 disabled={training || selectedClasses.length === 0 || (selectedVersionIds.length === 0) || mixedTasks || (preflight && !preflight.can_train)}
                             >
-                                {training ? "Starting..." : "Start Training"}
+                                {training ? "Starting…" : "Start training"}
                                 {!training && <Play className="ml-2" />}
                             </Button>
+                            {!selectedVersionIds.length && <p className="mt-2 text-sm text-muted-foreground">Select a dataset version to start.</p>}
                             {preflight && !preflight.can_train && (
                                 <p className="text-destructive text-xs mt-2 text-center">Fix blocking issues above before training</p>
                             )}
