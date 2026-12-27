@@ -196,3 +196,20 @@ def test_export_status_still_returns_what_the_client_reads():
     returned = inspect.getsource(get_export_status).split("return")[-1]
     for field in ("status", "progress", "error"):
         assert f'"{field}"' in returned
+
+
+@pytest.mark.parametrize("fmt", ["coco", "voc", "csv", "createml"])
+def test_format_download_batches_and_removes_temp_file(monkeypatch, fmt):
+    from unittest.mock import Mock
+    from pathlib import Path
+    from app.api.v1.endpoints import annotations
+
+    dataset = {"user_id": 1, "images": _images({"a": "train", "b": "val"}), "classes": [], "name": "test"}
+    monkeypatch.setattr(annotations.DatasetService, "get_dataset", lambda d: dataset)
+    read = Mock(return_value=[{"image_id": "a", "boxes": []}])
+    monkeypatch.setattr(annotations.AnnotationService, "get_all_dataset_annotations", read)
+    response = annotations.download_format("d", fmt, {"id": 1})
+    read.assert_called_once_with("d")
+    assert Path(response.path).exists()
+    asyncio.run(response.background())
+    assert not Path(response.path).exists()

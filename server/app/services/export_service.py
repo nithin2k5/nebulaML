@@ -53,11 +53,12 @@ class ExportService:
         class_map = {name: idx for idx, name in enumerate(classes)}
         ann_id = 1
 
+        annotations = {row["image_id"]: row for row in AnnotationService.get_all_dataset_annotations(dataset_id)}
         for img in images:
             image_id = img.get("id", "")
             filename = img.get("filename", "")
             # Get annotation for this image
-            annotation = AnnotationService.get_annotation(dataset_id, image_id)
+            annotation = annotations.get(image_id)
 
             img_width = 640
             img_height = 640
@@ -115,8 +116,8 @@ class ExportService:
                     ann_id += 1
 
         # Write to temp file
-        output_path = tempfile.mktemp(suffix="_coco.json")
-        with open(output_path, "w") as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix="_coco.json", delete=False) as f:
+            output_path = f.name
             json.dump(coco, f, indent=2)
 
         return output_path
@@ -127,60 +128,50 @@ class ExportService:
         Export annotations in Pascal VOC XML format.
         Returns path to a ZIP file containing XML annotation files.
         """
-        output_dir = tempfile.mkdtemp(prefix="voc_export_")
-        xml_dir = os.path.join(output_dir, "Annotations")
-        os.makedirs(xml_dir, exist_ok=True)
-
-        for img in images:
-            image_id = img.get("id", "")
-            filename = img.get("filename", "")
-            annotation = AnnotationService.get_annotation(dataset_id, image_id)
-
-            root = Element("annotation")
-            SubElement(root, "folder").text = "images"
-            SubElement(root, "filename").text = filename
-
-            size = SubElement(root, "size")
-            img_w = annotation.get("width", 640) if annotation else 640
-            img_h = annotation.get("height", 640) if annotation else 640
-            SubElement(size, "width").text = str(img_w)
-            SubElement(size, "height").text = str(img_h)
-            SubElement(size, "depth").text = "3"
-
-            SubElement(root, "segmented").text = "0"
-
-            if annotation and annotation.get("boxes"):
-                for box in annotation["boxes"]:
-                    obj = SubElement(root, "object")
-                    SubElement(obj, "name").text = box.get("class_name", "unknown")
-                    SubElement(obj, "pose").text = "Unspecified"
-                    SubElement(obj, "truncated").text = "0"
-                    SubElement(obj, "difficult").text = "0"
-
-                    bndbox = SubElement(obj, "bndbox")
-                    x = float(box.get("x", 0))
-                    y = float(box.get("y", 0))
-                    w = float(box.get("width", 0))
-                    h = float(box.get("height", 0))
-                    SubElement(bndbox, "xmin").text = str(int(x))
-                    SubElement(bndbox, "ymin").text = str(int(y))
-                    SubElement(bndbox, "xmax").text = str(int(x + w))
-                    SubElement(bndbox, "ymax").text = str(int(y + h))
-
-            # Pretty print XML
-            xml_str = minidom.parseString(tostring(root)).toprettyxml(indent="  ")
-            xml_filename = os.path.splitext(filename)[0] + ".xml"
-            with open(os.path.join(xml_dir, xml_filename), "w") as f:
-                f.write(xml_str)
-
-        # Zip the directory
-        zip_path = tempfile.mktemp(suffix="_voc.zip")
+        with tempfile.NamedTemporaryFile(suffix="_voc.zip", delete=False) as tmp:
+            zip_path = tmp.name
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root_dir, _dirs, files in os.walk(output_dir):
-                for file in files:
-                    file_path = os.path.join(root_dir, file)
-                    arcname = os.path.relpath(file_path, output_dir)
-                    zf.write(file_path, arcname)
+            annotations = {row["image_id"]: row for row in AnnotationService.get_all_dataset_annotations(dataset_id)}
+            for img in images:
+                image_id = img.get("id", "")
+                filename = img.get("filename", "")
+                annotation = annotations.get(image_id)
+
+                root = Element("annotation")
+                SubElement(root, "folder").text = "images"
+                SubElement(root, "filename").text = filename
+
+                size = SubElement(root, "size")
+                img_w = annotation.get("width", 640) if annotation else 640
+                img_h = annotation.get("height", 640) if annotation else 640
+                SubElement(size, "width").text = str(img_w)
+                SubElement(size, "height").text = str(img_h)
+                SubElement(size, "depth").text = "3"
+
+                SubElement(root, "segmented").text = "0"
+
+                if annotation and annotation.get("boxes"):
+                    for box in annotation["boxes"]:
+                        obj = SubElement(root, "object")
+                        SubElement(obj, "name").text = box.get("class_name", "unknown")
+                        SubElement(obj, "pose").text = "Unspecified"
+                        SubElement(obj, "truncated").text = "0"
+                        SubElement(obj, "difficult").text = "0"
+
+                        bndbox = SubElement(obj, "bndbox")
+                        x = float(box.get("x", 0))
+                        y = float(box.get("y", 0))
+                        w = float(box.get("width", 0))
+                        h = float(box.get("height", 0))
+                        SubElement(bndbox, "xmin").text = str(int(x))
+                        SubElement(bndbox, "ymin").text = str(int(y))
+                        SubElement(bndbox, "xmax").text = str(int(x + w))
+                        SubElement(bndbox, "ymax").text = str(int(y + h))
+
+                # Pretty print XML
+                xml_str = minidom.parseString(tostring(root)).toprettyxml(indent="  ")
+                xml_filename = os.path.splitext(filename)[0] + ".xml"
+                zf.writestr(f"Annotations/{xml_filename}", xml_str)
 
         return zip_path
 
@@ -190,14 +181,14 @@ class ExportService:
         Export annotations in CSV format.
         Format: filename,class,x,y,width,height,confidence
         """
-        output_path = tempfile.mktemp(suffix="_annotations.csv")
-
-        with open(output_path, "w") as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix="_annotations.csv", delete=False) as f:
+            output_path = f.name
             f.write("filename,class_name,x,y,width,height,confidence\n")
+            annotations = {row["image_id"]: row for row in AnnotationService.get_all_dataset_annotations(dataset_id)}
             for img in images:
                 image_id = img.get("id", "")
                 filename = img.get("filename", "")
-                annotation = AnnotationService.get_annotation(dataset_id, image_id)
+                annotation = annotations.get(image_id)
 
                 if annotation and annotation.get("boxes"):
                     for box in annotation["boxes"]:
@@ -223,10 +214,11 @@ class ExportService:
         """
         createml = []
 
+        annotations = {row["image_id"]: row for row in AnnotationService.get_all_dataset_annotations(dataset_id)}
         for img in images:
             image_id = img.get("id", "")
             filename = img.get("filename", "")
-            annotation = AnnotationService.get_annotation(dataset_id, image_id)
+            annotation = annotations.get(image_id)
 
             img_entry = {
                 "image": filename,
@@ -252,8 +244,8 @@ class ExportService:
 
             createml.append(img_entry)
 
-        output_path = tempfile.mktemp(suffix="_createml.json")
-        with open(output_path, "w") as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix="_createml.json", delete=False) as f:
+            output_path = f.name
             json.dump(createml, f, indent=2)
 
         return output_path

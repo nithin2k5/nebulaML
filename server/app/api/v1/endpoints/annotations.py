@@ -759,6 +759,16 @@ async def get_annotation(
 
 
 async def _export_task(job_id: str, dataset_id: str, split_ratio: float, augmentations: dict, dataset: dict, annotated_images: list, images_with_split: list):
+    from app.services.dataset_manifest import build_lock
+
+    def run():
+        with build_lock(dataset_id):
+            _write_export(job_id, dataset_id, split_ratio, augmentations, dataset, annotated_images, images_with_split)
+
+    await asyncio.to_thread(run)
+
+
+def _write_export(job_id, dataset_id, split_ratio, augmentations, dataset, annotated_images, images_with_split):
     try:
         import shutil
         import zipfile
@@ -921,7 +931,8 @@ val: val/images
             f.write(yaml_content)
 
         zip_path = dataset_dir / f"{safe_name_stem(dataset['name'])}_export.zip"
-        with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+        temporary_zip = zip_path.with_suffix(".zip.part")
+        with zipfile.ZipFile(temporary_zip, "w", zipfile.ZIP_DEFLATED) as zipf:
             zipf.write(yaml_path, "data.yaml")
             for split_name in ["train", "val", "test"]:
                 split_path = dataset_dir / "split" / split_name
@@ -934,6 +945,7 @@ val: val/images
                                     arcname = f"{split_name}/{folder}/{file.name}"
                                     zipf.write(file, arcname)
 
+        temporary_zip.replace(zip_path)
         export_jobs[job_id]["progress"] = 100
         export_jobs[job_id]["status"] = "completed"
         export_jobs[job_id]["yaml_path"] = str(yaml_path)
@@ -1089,8 +1101,7 @@ async def export_dataset(
 
     dataset = db_dataset
 
-    all_images = DatasetService.get_dataset_images(dataset_id)
-    annotated_images = list(all_images or [])
+    annotated_images = list(dataset["images"])
 
     if not annotated_images:
         raise HTTPException(status_code=400, detail="No images in dataset")
@@ -1992,7 +2003,7 @@ def serve_image(
 
 
 @router.get("/datasets/{dataset_id}/download-format")
-async def download_format(
+def download_format(
     dataset_id: str,
     format: str = "yolo",
     current_user: dict = Depends(get_current_user)
@@ -2009,7 +2020,7 @@ async def download_format(
 
     require_role(dataset_id, current_user["id"], db_dataset["user_id"], "admin")
 
-    images = DatasetService.get_dataset_images(dataset_id)
+    images = db_dataset["images"]
     classes = db_dataset.get("classes", [])
 
     if format == "yolo":
@@ -2021,19 +2032,19 @@ async def download_format(
 
     elif format == "coco":
         output_path = ExportService.export_coco(dataset_id, images, [], classes)
-        return FileResponse(path=output_path, filename=f"{db_dataset['name']}_coco.json", media_type="application/json")
+        return FileResponse(path=output_path, background=BackgroundTask(os.unlink, output_path), filename=f"{db_dataset['name']}_coco.json", media_type="application/json")
 
     elif format == "voc":
         output_path = ExportService.export_voc(dataset_id, images, classes)
-        return FileResponse(path=output_path, filename=f"{db_dataset['name']}_voc.zip", media_type="application/zip")
+        return FileResponse(path=output_path, background=BackgroundTask(os.unlink, output_path), filename=f"{db_dataset['name']}_voc.zip", media_type="application/zip")
 
     elif format == "csv":
         output_path = ExportService.export_csv(dataset_id, images, classes)
-        return FileResponse(path=output_path, filename=f"{db_dataset['name']}_annotations.csv", media_type="text/csv")
+        return FileResponse(path=output_path, background=BackgroundTask(os.unlink, output_path), filename=f"{db_dataset['name']}_annotations.csv", media_type="text/csv")
 
     elif format == "createml":
         output_path = ExportService.export_createml(dataset_id, images, classes)
-        return FileResponse(path=output_path, filename=f"{db_dataset['name']}_createml.json", media_type="application/json")
+        return FileResponse(path=output_path, background=BackgroundTask(os.unlink, output_path), filename=f"{db_dataset['name']}_createml.json", media_type="application/json")
 
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported format: {format}. Use: yolo, coco, voc, csv, createml")
