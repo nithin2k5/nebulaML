@@ -61,13 +61,12 @@ export default function ProjectTest({ dataset, jobs }) {
   const fileInputRef = useRef(null);
   const dropRef     = useRef(null);
 
-  // Cleanup object URLs on unmount
+  const previewUrls = useRef(new Set());
   useEffect(() => {
+    const urls = previewUrls.current;
     return () => {
-      setTestImages(current => {
-        current.forEach(img => URL.revokeObjectURL(img.url));
-        return [];
-      });
+      urls.forEach(url => URL.revokeObjectURL(url));
+      urls.clear();
     };
   }, []);
 
@@ -115,12 +114,16 @@ export default function ProjectTest({ dataset, jobs }) {
       result: null,
       loading: false,
     }));
+    newImages.forEach(img => previewUrls.current.add(img.url));
     setTestImages(prev => [...prev, ...newImages]);
     setUploading(false);
     toast.success(`Added ${newImages.length} image${newImages.length > 1 ? "s" : ""}`);
   }, []);
 
-  const handleFileSelect = (e) => processFiles(e.target.files || []);
+  const handleFileSelect = (e) => {
+    processFiles(e.target.files || []);
+    e.target.value = "";
+  };
 
   // drag-and-drop
   const onDragOver = (e) => { e.preventDefault(); setDragging(true); };
@@ -137,7 +140,11 @@ export default function ProjectTest({ dataset, jobs }) {
     const idx = testImages.findIndex(img => img.id === imageId);
     if (idx === -1) return;
 
-    setTestImages(prev => { const u = [...prev]; u[idx] = { ...u[idx], loading: true }; return u; });
+    // A different image can be removed while inference is in flight.
+    const updateImage = changes => setTestImages(current =>
+      current.map(img => img.id === imageId ? { ...img, ...changes } : img)
+    );
+    updateImage({ loading: true });
 
     try {
       const formData = new FormData();
@@ -168,16 +175,12 @@ export default function ProjectTest({ dataset, jobs }) {
         })),
       };
 
-      setTestImages(prev => {
-        const u = [...prev];
-        u[idx] = { ...u[idx], loading: false, result: normalised };
-        return u;
-      });
+      updateImage({ loading: false, result: normalised });
       toast.success(`${normalised.predictions.length} detection${normalised.predictions.length !== 1 ? "s" : ""} found`);
     } catch (err) {
       console.error(err);
       toast.error("Inference failed: " + err.message);
-      setTestImages(prev => { const u = [...prev]; u[idx] = { ...u[idx], loading: false }; return u; });
+      updateImage({ loading: false });
     }
   };
 
@@ -255,16 +258,15 @@ export default function ProjectTest({ dataset, jobs }) {
 
   // ── remove / clear ──
   const removeImage = (imageId) => {
-    setTestImages(prev => {
-      const img = prev.find(i => i.id === imageId);
-      if (img?.url) URL.revokeObjectURL(img.url);
-      return prev.filter(i => i.id !== imageId);
-    });
+    const img = testImages.find(i => i.id === imageId);
+    if (img && previewUrls.current.delete(img.url)) URL.revokeObjectURL(img.url);
+    setTestImages(prev => prev.filter(i => i.id !== imageId));
     if (selectedResult?.id === imageId) setSelectedResult(null);
   };
 
   const clearAll = () => {
-    testImages.forEach(img => { if (img.url) URL.revokeObjectURL(img.url); });
+    previewUrls.current.forEach(url => URL.revokeObjectURL(url));
+    previewUrls.current.clear();
     setTestImages([]);
     setSelectedResult(null);
   };
@@ -415,10 +417,10 @@ export default function ProjectTest({ dataset, jobs }) {
 
   // ── main render ──
   return (
-    <div className="flex flex-col gap-6 h-full">
+    <div className="flex flex-col gap-6 lg:h-full">
 
       {/* ── Header ── */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-xl font-semibold flex items-center gap-2">
             <FlaskConical className="w-5 h-5 text-violet-400" />
@@ -443,16 +445,16 @@ export default function ProjectTest({ dataset, jobs }) {
       </div>
 
       {/* ── Body: 3-column layout ── */}
-      <div className="grid grid-cols-[260px_1fr] gap-5 flex-1 min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-5 lg:flex-1 lg:min-h-0">
 
         {/* ── Left Panel ── */}
-        <div className="flex flex-col gap-4 overflow-y-auto pr-1" style={{ scrollbarWidth: "none" }}>
+        <div className="flex min-w-0 flex-col gap-4 lg:overflow-y-auto lg:pr-1" style={{ scrollbarWidth: "none" }}>
 
           {/* Model Selector */}
           <div className="rounded-none border border-white/8 bg-white/[0.03] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Model</span>
-              <button onClick={fetchModels} className="text-gray-500 hover:text-gray-300 transition-colors p-1 rounded-none hover:bg-white/5">
+              <button aria-label="Refresh models" onClick={fetchModels} className="text-gray-500 hover:text-gray-300 transition-colors p-1 rounded-none hover:bg-white/5">
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -460,6 +462,7 @@ export default function ProjectTest({ dataset, jobs }) {
             {/* Custom styled dropdown */}
             <div className="relative" data-model-selector>
               <button
+                aria-expanded={modelOpen}
                 onClick={() => setModelOpen(o => !o)}
                 className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-none border border-white/10 bg-white/5 hover:bg-white/8 text-sm text-left transition-all"
               >
@@ -496,11 +499,11 @@ export default function ProjectTest({ dataset, jobs }) {
             {modelInfo && (
               <div className="flex flex-wrap gap-1.5 pt-0.5">
                 <span className="text-[10px] px-2 py-0.5 rounded-none bg-violet-400/10 text-indigo-300 border border-violet-500/20">
-                  {modelInfo.format || "PyTorch"}
+                  {modelInfo.base_model || modelInfo.format || "Trained model"}
                 </span>
-                {modelInfo.size_mb && (
+                {modelInfo.size > 0 && (
                   <span className="text-[10px] px-2 py-0.5 rounded-none bg-white/5 text-gray-400 border border-white/8">
-                    {modelInfo.size_mb.toFixed(1)} MB
+                    Checkpoint {(modelInfo.size / 1048576).toFixed(1)} MiB
                   </span>
                 )}
               </div>
@@ -517,41 +520,31 @@ export default function ProjectTest({ dataset, jobs }) {
             {/* Confidence */}
             <div className="space-y-1.5">
               <div className="flex justify-between items-center">
-                <label className="text-xs text-gray-400">Confidence</label>
+                <label htmlFor="test-confidence" className="text-xs text-gray-400">Confidence</label>
                 <span className="text-xs font-semibold text-indigo-300 tabular-nums">{(confidence * 100).toFixed(0)}%</span>
               </div>
-              <div className="relative h-1.5 rounded-none bg-white/10">
-                <div
-                  className="absolute left-0 top-0 h-full rounded-none    transition-all"
-                  style={{ width: `${((confidence - 0.05) / 0.90) * 100}%` }}
-                />
-                <input
-                  type="range" min="0.05" max="0.95" step="0.05"
-                  value={confidence}
-                  onChange={e => setConfidence(parseFloat(e.target.value))}
-                  className="absolute inset-0 w-full opacity-0 cursor-pointer h-full"
-                />
-              </div>
+              <input
+                id="test-confidence"
+                type="range" min="0.05" max="0.95" step="0.05"
+                value={confidence}
+                onChange={e => setConfidence(parseFloat(e.target.value))}
+                className="block h-6 w-full cursor-pointer accent-violet-500 focus-visible:outline-violet-400"
+              />
             </div>
 
             {/* IoU */}
             <div className="space-y-1.5">
               <div className="flex justify-between items-center">
-                <label className="text-xs text-gray-400">IoU</label>
+                <label htmlFor="test-iou" className="text-xs text-gray-400">IoU</label>
                 <span className="text-xs font-semibold text-violet-300 tabular-nums">{(iou * 100).toFixed(0)}%</span>
               </div>
-              <div className="relative h-1.5 rounded-none bg-white/10">
-                <div
-                  className="absolute left-0 top-0 h-full rounded-none    transition-all"
-                  style={{ width: `${((iou - 0.1) / 0.80) * 100}%` }}
-                />
-                <input
-                  type="range" min="0.1" max="0.9" step="0.05"
-                  value={iou}
-                  onChange={e => setIou(parseFloat(e.target.value))}
-                  className="absolute inset-0 w-full opacity-0 cursor-pointer h-full"
-                />
-              </div>
+              <input
+                id="test-iou"
+                type="range" min="0.1" max="0.9" step="0.05"
+                value={iou}
+                onChange={e => setIou(parseFloat(e.target.value))}
+                className="block h-6 w-full cursor-pointer accent-violet-500 focus-visible:outline-violet-400"
+              />
             </div>
           </div>
 
@@ -639,10 +632,10 @@ export default function ProjectTest({ dataset, jobs }) {
 
               <div className="flex flex-col md:flex-row gap-4 flex-1 min-h-0">
                 {/* canvas */}
-                <div className="flex-1 rounded-none overflow-hidden bg-black/40 border border-white/8 flex items-center justify-center min-h-0">
+                <div className="lg:flex-1 overflow-hidden bg-black/40 border border-white/8 flex items-center justify-center min-h-48 lg:min-h-0 min-w-0">
                   <canvas
                     ref={canvasRef}
-                    className="max-w-full max-h-full object-contain"
+                    className="max-w-full max-h-[60dvh] lg:max-h-full object-contain"
                     style={{ imageRendering: "crisp-edges" }}
                   />
                 </div>
@@ -692,7 +685,7 @@ export default function ProjectTest({ dataset, jobs }) {
               </div>
               {!dragging && (
                 <span className="text-xs text-gray-600 border border-white/5 rounded-none px-4 py-1.5">
-                  Select a model on the left, then upload images to test
+                  Choose a model and upload images to test
                 </span>
               )}
             </div>
@@ -707,7 +700,7 @@ export default function ProjectTest({ dataset, jobs }) {
               className={`flex-1 overflow-y-auto rounded-none transition-all ${dragging ? "ring-2 ring-indigo-500/50 ring-offset-2 ring-offset-black" : ""}`}
               style={{ scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.1) transparent" }}
             >
-              <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 pb-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 pb-4">
                 {testImages.map(img => (
                   <ImageCard
                     key={img.id}
@@ -775,8 +768,9 @@ function ImageCard({ img, selectedModel, onRun, onRemove, onView }) {
 
         {/* remove button */}
         <button
+          aria-label={"Remove " + img.name}
           onClick={(e) => { e.stopPropagation(); onRemove(img.id); }}
-          className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 w-6 h-6 rounded-none bg-red-500/90 hover:bg-red-400 flex items-center justify-center transition-all"
+          className="absolute top-2 right-2 md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 w-9 h-9 md:w-7 md:h-7 rounded-md bg-red-500/90 hover:bg-red-400 flex items-center justify-center transition-all"
         >
           <X className="w-3.5 h-3.5 text-white" />
         </button>
