@@ -11,7 +11,6 @@ import pytest
 
 from app.api.v1.endpoints import auth
 
-
 # ── Code generation ──────────────────────────────────────────────────────────
 
 def test_otp_is_always_six_digits():

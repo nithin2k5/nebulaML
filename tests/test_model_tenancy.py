@@ -12,7 +12,6 @@ import pytest
 
 from app.api.v1.endpoints import models
 
-
 ALICE = {"id": 1, "username": "alice", "role": "user"}
 BOB = {"id": 2, "username": "bob", "role": "user"}
 ADMIN = {"id": 9, "username": "root", "role": "admin"}

@@ -209,7 +209,7 @@ def test_db_cursor_returns_connection_when_body_raises(pool):
     with pytest.raises(ZeroDivisionError):
         with db_session.db_cursor() as cursor:
             cursor.execute("SELECT 1")
-            1 / 0
+            raise ZeroDivisionError
 
     assert pool.leaked == 0
 

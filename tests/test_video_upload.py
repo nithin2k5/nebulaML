@@ -2,6 +2,7 @@ from io import BytesIO
 from unittest.mock import MagicMock
 
 from fastapi import UploadFile
+
 from app.api.v1.endpoints import video
 
 

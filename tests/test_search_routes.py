@@ -8,6 +8,7 @@ block so the lifespan handler — and therefore the database — is never needed
 
 import pytest
 from fastapi.testclient import TestClient
+
 from main import app
 
 client = TestClient(app, raise_server_exceptions=False)
@@ -67,6 +68,7 @@ def test_text_search_rejects_an_empty_query_before_touching_the_model():
 
 def test_coverage_does_not_materialize_vectors(monkeypatch):
     from unittest.mock import MagicMock
+
     from app.api.v1.endpoints import search
 
     monkeypatch.setattr(search.DatasetService, "get_metadata", lambda ds: {"user_id": 1, "total_images": 5})

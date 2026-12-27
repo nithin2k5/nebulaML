@@ -12,10 +12,10 @@ import pytest
 
 from app.services import dataset_importer
 from app.services.dataset_importer import (
-
     ZipTooLarge,
     _assert_archive_is_sane,
 )
+
 
 def _archive(entries, path):
     """entries: {name: bytes}"""
@@ -132,6 +132,7 @@ def test_the_client_url_resolves():
 def test_labeled_import(tmp_path, monkeypatch, fmt):
     import io
     import json
+
     from PIL import Image
 
     monkeypatch.chdir(tmp_path)
@@ -167,11 +168,12 @@ def test_labeled_import(tmp_path, monkeypatch, fmt):
 
 def test_bulk_insert_one_transaction(monkeypatch):
     from unittest.mock import MagicMock
+
     from app.services import database
 
     context = MagicMock()
     monkeypatch.setattr(database, "db_cursor", context)
-    rows = [dict(id=str(i), filename="x", original_name="x", path="x") for i in range(101)]
+    rows = [{"id": str(i), "filename": "x", "original_name": "x", "path": "x"} for i in range(101)]
     rows[0].update(boxes=[{"x": 0}], width=10, height=20)
     database.DatasetService.insert_images("ds", rows)
     context.assert_called_once_with(commit=True)

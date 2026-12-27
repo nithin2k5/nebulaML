@@ -4,8 +4,7 @@ import datetime
 
 import pytest
 
-from app.services import versioning
-from app.services import dataset_manifest
+from app.services import dataset_manifest, versioning
 
 
 @pytest.fixture

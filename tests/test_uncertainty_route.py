@@ -34,6 +34,7 @@ def test_uncertainty_endpoint_requires_auth():
 def test_uncertainty_limits_reads_and_reports_total(monkeypatch, tmp_path):
     import json
     from unittest.mock import MagicMock
+
     from app.api.v1.endpoints import annotations_analyze as routes
     from app.db import session
     from app.services import inference

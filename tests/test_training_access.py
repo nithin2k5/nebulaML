@@ -11,7 +11,6 @@ import pytest
 
 from app.api.v1.endpoints import training
 
-
 ALICE = {"id": 1, "username": "alice", "role": "user"}
 BOB = {"id": 2, "username": "bob", "role": "user"}
 ADMIN = {"id": 9, "username": "root", "role": "admin"}
@@ -145,7 +144,7 @@ def test_every_start_path_enforces_the_queue_cap(endpoint):
 )
 def test_dataset_scoped_endpoints_check_the_role(endpoint, minimum):
     source = inspect.getsource(getattr(training, endpoint))
-    assert f'_require_dataset_role(' in source and f'"{minimum}"' in source, (
+    assert '_require_dataset_role(' in source and f'"{minimum}"' in source, (
         f"{endpoint} touches a dataset without a {minimum} role check"
     )
 
@@ -235,9 +234,10 @@ async def test_project_job_filter_preserves_visibility(monkeypatch):
 
 
 async def test_training_rejects_foreign_version_before_analysis(monkeypatch):
-    from fastapi import BackgroundTasks, HTTPException
     from types import SimpleNamespace
     from unittest.mock import Mock
+
+    from fastapi import BackgroundTasks, HTTPException
 
     monkeypatch.setattr(training, "_jobs_loaded", True)
     monkeypatch.setattr(training, "training_jobs", {})

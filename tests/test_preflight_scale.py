@@ -20,7 +20,7 @@ def test_manifest_streams_files_and_preserves_digest(tmp_path, monkeypatch):
     photo.write_bytes(b"x" * 1200000)
     context = MagicMock()
     cursor = context.return_value.__enter__.return_value
-    cursor.fetchall.return_value = [dict(id="i", path=photo, boxes='[{"x":1}]', split="val")]
+    cursor.fetchall.return_value = [{"id": "i", "path": photo, "boxes": '[{"x":1}]', "split": "val"}]
     monkeypatch.setattr(dataset_manifest, "db_cursor", context)
     result = dataset_manifest.compute_manifest("d", include_images=True)
     cursor.execute.assert_called_once()

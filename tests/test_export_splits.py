@@ -17,7 +17,6 @@ from PIL import Image
 
 from app.api.v1.endpoints.annotations import _export_task, export_jobs
 
-
 DATASET_ID = "ds-test"
 
 
@@ -200,8 +199,9 @@ def test_export_status_still_returns_what_the_client_reads():
 
 @pytest.mark.parametrize("fmt", ["coco", "voc", "csv", "createml"])
 def test_format_download_batches_and_removes_temp_file(monkeypatch, fmt):
-    from unittest.mock import Mock
     from pathlib import Path
+    from unittest.mock import Mock
+
     from app.api.v1.endpoints import annotations
 
     dataset = {"user_id": 1, "images": _images({"a": "train", "b": "val"}), "classes": [], "name": "test"}

@@ -10,6 +10,7 @@ Boxes are xyxy in absolute pixels, matching detection_metrics.
 
 import numpy as np
 import pytest
+
 from app.services import error_analysis as ea
 
 CLASS_NAMES = {0: "car", 1: "truck"}
@@ -198,7 +199,7 @@ def test_an_empty_prediction_set_on_an_empty_image_is_clean():
     result = ea.classify_image_errors(_pred([], [], []), _gt([], []))
     assert result["counts"] == {
         "tp": 0, "fp": 0, "fn": 0,
-        "by_kind": {kind: 0 for kind in ea.ERROR_KINDS},
+        "by_kind": dict.fromkeys(ea.ERROR_KINDS, 0),
         "precision": 0.0, "recall": 0.0,
     }
 

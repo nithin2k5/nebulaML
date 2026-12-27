@@ -1,4 +1,5 @@
 from fastapi import BackgroundTasks
+
 from app.api.v1.endpoints import annotations_analyze as health
 
 
@@ -21,6 +22,7 @@ def test_polls_never_enqueue_scans_or_return_stale_results(monkeypatch):
 
 def test_analyzer_reads_annotation_dimensions_in_bulk(monkeypatch):
     from unittest.mock import MagicMock
+
     from app.services import database
     conn = MagicMock()
     monkeypatch.setattr(database, "get_db_connection", lambda: conn)

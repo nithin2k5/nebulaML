@@ -11,9 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from app.api.v1.endpoints.annotations import _prune_finished_jobs
 from app.api.v1.endpoints import training
-
+from app.api.v1.endpoints.annotations import _prune_finished_jobs
 
 # ── In-memory job dicts ──────────────────────────────────────────────────────
 

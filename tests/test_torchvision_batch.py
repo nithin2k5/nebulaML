@@ -2,6 +2,7 @@ from unittest.mock import Mock
 
 import torch
 from PIL import Image
+
 from app.services.torchvision_inference import TorchVisionInference
 
 

@@ -7,9 +7,9 @@ def test_dataset_cards_share_a_scoped_query(monkeypatch):
     context = MagicMock()
     monkeypatch.setattr(annotations, "db_cursor", context)
     cursor = context.return_value.__enter__.return_value
-    cursor.fetchall.return_value = [dict(
-        id="d", user_id=9, role=None, preview="cat.jpg", classes='["cat"]', total_images=3, annotated_images=2, reviewed_images=1,
-    )]
+    cursor.fetchall.return_value = [{
+        "id": "d", "user_id": 9, "role": None, "preview": "cat.jpg", "classes": '["cat"]', "total_images": 3, "annotated_images": 2, "reviewed_images": 1,
+    }]
     result = annotations.dataset_cards({"id": 9})["datasets"]
     cursor.execute.assert_called_once()
     query, args = cursor.execute.call_args.args
@@ -18,7 +18,7 @@ def test_dataset_cards_share_a_scoped_query(monkeypatch):
     assert result[0]["your_role"] == "owner"
     assert result[0]["preview"] == "cat.jpg"
     assert result[0]["classes"] == ["cat"]
-    assert result[0]["stats"] == dict(total_images=3, annotated_images=2, reviewed_images=1)
+    assert result[0]["stats"] == {"total_images": 3, "annotated_images": 2, "reviewed_images": 1}
 
 
 def test_detailed_stats_count_unsplit_and_stream_boxes(monkeypatch):

@@ -13,7 +13,6 @@ from pydantic import ValidationError
 
 from app.api.v1.endpoints.annotations import Dataset, safe_name_stem
 
-
 # ── safe_name_stem ───────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(

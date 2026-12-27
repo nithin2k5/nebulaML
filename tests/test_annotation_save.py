@@ -7,7 +7,6 @@ that no longer exists, and called `sys.exit(1)` at import time when that failed
 database.
 """
 
-from pathlib import Path
 
 import pytest
 from fastapi import BackgroundTasks, HTTPException
@@ -153,8 +152,8 @@ async def test_auto_retrain_helpers_are_importable():
 @pytest.fixture
 def retrain_due(patched, monkeypatch):
     """Auto-retrain is enabled and this save crosses the threshold."""
-    from app.services import database as db
     from app.api.v1.endpoints import training
+    from app.services import database as db
 
     state = {"resets": 0}
     monkeypatch.setattr(db.AutoRetrainConfigService, "increment_annotation_count",
@@ -243,6 +242,7 @@ async def test_a_blocked_auto_retrain_fails_visibly(monkeypatch):
 @pytest.mark.parametrize("previous,boxes,delta", [(False, [{}], 1), (True, [{}], 0), (True, [], -1)])
 def test_save_uses_one_transaction_and_delta(monkeypatch, previous, boxes, delta):
     from unittest.mock import MagicMock
+
     from app.services import database
 
     context = MagicMock()
@@ -257,6 +257,7 @@ def test_save_uses_one_transaction_and_delta(monkeypatch, previous, boxes, delta
 
 def test_inflight_prediction_cannot_overwrite_review(monkeypatch):
     from unittest.mock import MagicMock
+
     from app.services import database
 
     context = MagicMock()
@@ -271,6 +272,7 @@ def test_inflight_prediction_cannot_overwrite_review(monkeypatch):
 
 def test_explicit_split_clear_updates_image_without_label_delta(monkeypatch):
     from unittest.mock import MagicMock
+
     from app.services import database
 
     context = MagicMock()

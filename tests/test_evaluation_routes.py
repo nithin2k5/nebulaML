@@ -11,6 +11,7 @@ TestClient is built without a `with` block so no database is needed.
 
 import pytest
 from fastapi.testclient import TestClient
+
 from main import app
 
 client = TestClient(app, raise_server_exceptions=False)
@@ -65,6 +66,7 @@ def _resolve(url: str) -> str:
     order is exactly what decides whether the catch-all steals a path.
     """
     from starlette.routing import Match
+
     from app.api.v1.endpoints import evaluation
 
     prefix = "/api/evaluation"
