@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +15,7 @@ export default function ProjectMonitoring({ dataset }) {
     const [drift, setDrift] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    const fetchStats = async () => {
+    const fetchStats = useCallback(async () => {
         try {
             const res = await fetch(`${API_ENDPOINTS.MONITORING.STATS(dataset.id)}?include_drift=true`, {
                 headers: { "Authorization": `Bearer ${token}` }
@@ -27,11 +27,11 @@ export default function ProjectMonitoring({ dataset }) {
         } catch (e) {
             toast.error(e.message);
         }
-    };
+    }, [dataset.id, token]);
 
     useEffect(() => {
         if (token) fetchStats().finally(() => setLoading(false));
-    }, [dataset.id, token]);
+    }, [fetchStats, token]);
 
     if (loading) return <div className="p-8 text-center text-muted-foreground">Loading monitoring data...</div>;
 
