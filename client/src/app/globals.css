@@ -34,7 +34,7 @@
     --input: 240 5.9% 90%;
     --ring: 250 80% 55%;
 
-    --radius: 0rem;
+    --radius: 0.75rem;
   }
 
   .dark {
@@ -43,7 +43,7 @@
     /* Almost black (Zinc-950) */
     --foreground: 0 0% 98%;
 
-    --card: 240 10% 7%;
+    --card: 240 6% 10%;
     /* Slightly lighter than bg */
     --card-foreground: 0 0% 98%;
 
@@ -52,7 +52,7 @@
 
     --primary: 255 92% 76%;
     /* Indigo-400 (Brighter for dark mode) */
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 250 45% 10%;
 
     --secondary: 240 4% 16%;
     --secondary-foreground: 0 0% 98%;
@@ -493,4 +493,23 @@
   100% {
     transform: translate(0);
   }
+}
+
+
+:where(button, a, select, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (hover: none) {
+  .group .group-hover\:opacity-100 { opacity: 1; }
 }
