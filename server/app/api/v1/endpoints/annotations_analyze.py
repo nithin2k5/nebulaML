@@ -1,4 +1,6 @@
 import logging
+import threading
+import uuid
 from dataclasses import asdict
 from pathlib import Path
 
@@ -13,62 +15,66 @@ from app.services.dataset_analyzer import DatasetAnalyzer
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-def run_analysis_task(dataset_id: str):
-    """Background task to run heavy dataset analysis and save snapshot."""
+# One API worker, with synchronous background tasks running on worker threads.
+_scans = {}
+_scan_lock = threading.Lock()
+
+
+def _revision(dataset):
+    return str((dataset.get("updated_at"), dataset.get("total_images"), dataset.get("annotated_images")))
+
+
+def run_analysis_task(dataset_id: str, revision: str):
+    status = "failed"
     try:
-        logger.info(f"Starting background analysis for {dataset_id}")
-        analysis = DatasetAnalyzer.analyze_dataset(dataset_id)
-        result = asdict(analysis)
-        QualitySnapshotService.save_snapshot(dataset_id, result)
-        logger.info(f"Finished background analysis for {dataset_id}")
-    except Exception as e:
-        logger.error(f"Background analysis failed for {dataset_id}: {e}", exc_info=True)
+        result = asdict(DatasetAnalyzer.analyze_dataset(dataset_id))
+        result["revision"] = revision
+        current = DatasetService.get_metadata(dataset_id)
+        if current and _revision(current) == revision and QualitySnapshotService.save_snapshot(dataset_id, result):
+            status = "completed"
+    except Exception:
+        logger.exception("Background analysis failed for %s", dataset_id)
+    finally:
+        with _scan_lock:
+            _scans[dataset_id]["status"] = status
+
 
 @router.get("/datasets/{dataset_id}/analyze")
-async def analyze_dataset(
+def analyze_dataset(
     dataset_id: str,
     background_tasks: BackgroundTasks,
     force_refresh: bool = False,
+    job_id: str = None,
     current_user: dict = Depends(get_current_user)
 ):
-    """
-    Perform comprehensive dataset analysis for training readiness
-    Returns cached analysis if available and recent, or kicks off a background task.
-    """
-    try:
-        dataset = DatasetService.get_dataset(dataset_id)
-        if not dataset:
-            raise HTTPException(status_code=404, detail="Dataset not found")
-        require_role(dataset_id, current_user["id"], dataset["user_id"], "annotator")
-
-        # Try to get latest snapshot
-        latest = QualitySnapshotService.get_latest_snapshot(dataset_id)
-
-        if latest and not force_refresh:
-            return JSONResponse(content={
-                "success": True,
-                "status": "completed",
-                "analysis": latest
-            })
-
-        # We need to run it. Kick off background task
-        background_tasks.add_task(run_analysis_task, dataset_id)
-
-        return JSONResponse(content={
-            "success": True,
-            "status": "processing",
-            "message": "Analysis started in background"
-        })
-
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    except Exception as e:
-        logger.error(f"Error starting dataset analysis: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+    dataset = DatasetService.get_metadata(dataset_id)
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    require_role(dataset_id, current_user["id"], dataset["user_id"], "annotator")
+    revision = _revision(dataset)
+    with _scan_lock:
+        scan = _scans.get(dataset_id)
+        if job_id and (not scan or scan["job_id"] != job_id):
+            raise HTTPException(status_code=409, detail="Scan expired")
+        if scan and (scan["status"] == "processing" or (job_id and scan["status"] == "failed")):
+            return dict(scan)
+    latest = QualitySnapshotService.get_latest_snapshot(dataset_id)
+    if latest and latest.get("revision") == revision and (job_id or not force_refresh):
+        return {"success": True, "status": "completed", "analysis": latest}
+    if job_id:
+        return {"success": False, "status": "failed"}
+    with _scan_lock:
+        current = _scans.get(dataset_id)
+        if current is not scan or (current and current["status"] == "processing"):
+            return {"status": "processing", "job_id": current["job_id"]}
+        job = {"success": True, "status": "processing", "job_id": uuid.uuid4().hex}
+        _scans[dataset_id] = job
+        background_tasks.add_task(run_analysis_task, dataset_id, revision)
+        return dict(job)
 
 
 @router.get("/datasets/{dataset_id}/quality-history")
-async def get_quality_history(
+def get_quality_history(
     dataset_id: str,
     limit: int = 30,
     current_user: dict = Depends(get_current_user),
@@ -76,7 +82,7 @@ async def get_quality_history(
     """Return historical quality scores for a dataset (for trend charts)."""
     try:
         from app.services.database import DatasetService, QualitySnapshotService
-        dataset = DatasetService.get_dataset(dataset_id)
+        dataset = DatasetService.get_metadata(dataset_id)
         if not dataset:
             raise HTTPException(status_code=404, detail="Dataset not found")
         require_role(dataset_id, current_user["id"], dataset["user_id"], "viewer")

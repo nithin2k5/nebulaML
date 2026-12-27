@@ -277,7 +277,7 @@ class DatasetAnalyzer:
         if not dataset:
             raise ValueError(f"Dataset {dataset_id} not found")
 
-        images = DatasetService.get_dataset_images(dataset_id)
+        images = dataset["images"]
         annotated_images = [img for img in images if img.get("annotated", False)]
 
         # Get all annotations
@@ -323,8 +323,9 @@ class DatasetAnalyzer:
             phash_sample = random.sample(annotated_images, DatasetAnalyzer.MAX_PHASH_COMPARE)
         phash_sample_set = {img["filename"] for img in phash_sample}
 
+        annotations = {row["image_id"]: row for row in AnnotationService.get_all_dataset_annotations(dataset_id)}
         for img in annotated_images:
-            annotation = AnnotationService.get_annotation(dataset_id, img["id"])
+            annotation = annotations.get(img["id"])
             if not annotation:
                 empty_annotations.append(img["filename"])
                 continue

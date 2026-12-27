@@ -499,7 +499,7 @@ class AnnotationService:
         try:
             cursor = connection.cursor(dictionary=True)
             cursor.execute("""
-                SELECT image_id, boxes
+                SELECT image_id, width, height, boxes, status, split, image_name
                 FROM annotations
                 WHERE dataset_id = %s
             """, (dataset_id,))
@@ -1044,7 +1044,7 @@ class QualitySnapshotService:
                        created_at
                 FROM dataset_quality_snapshots
                 WHERE dataset_id = %s
-                ORDER BY created_at ASC
+                ORDER BY created_at DESC, id DESC
                 LIMIT %s
                 """,
                 (dataset_id, limit),
@@ -1052,7 +1052,7 @@ class QualitySnapshotService:
             rows = cursor.fetchall()
             cursor.close()
             result = []
-            for row in rows:
+            for row in reversed(rows):
                 row["created_at"] = row["created_at"].isoformat() if row["created_at"] else None
                 result.append(dict(row))
             return result
@@ -1080,7 +1080,7 @@ class QualitySnapshotService:
                 SELECT full_snapshot
                 FROM dataset_quality_snapshots
                 WHERE dataset_id = %s
-                ORDER BY created_at DESC
+                ORDER BY created_at DESC, id DESC
                 LIMIT 1
                 """,
                 (dataset_id,),

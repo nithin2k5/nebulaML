@@ -1,5 +1,6 @@
 "use client";
 
+import { usePolling } from "@/lib/usePolling";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
@@ -19,7 +20,8 @@ export default function ProjectHealth({ params }) {
     const [history, setHistory] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
-    const [isPolling, setIsPolling] = useState(false);
+    const [scanId, setScanId] = useState(null);
+    const isPolling = Boolean(scanId);
     // Embedding-space coverage. Separate from the main analysis because it
     // depends on the search index, which a project may simply not have built.
     const [clusters, setClusters] = useState(null);
@@ -32,45 +34,35 @@ export default function ProjectHealth({ params }) {
     // pHash scores as unrelated.
     const [semanticDups, setSemanticDups] = useState(null);
 
-    const fetchAnalysis = async (forceRefresh = false) => {
-        if (!analysis && !isPolling) setLoading(true);
+    const fetchAnalysis = async (forceRefresh = false, jobId = null) => {
+        if (!jobId) setLoading(true);
         setError(null);
+        const headers = { Authorization: `Bearer ${token}` };
         try {
-            const url = forceRefresh 
-                ? `${API_ENDPOINTS.DATASETS.ANALYZE(params.id)}?force_refresh=true` 
-                : API_ENDPOINTS.DATASETS.ANALYZE(params.id);
-            
-            const [analysisRes, historyRes] = await Promise.all([
-                fetch(url, { headers: { "Authorization": `Bearer ${token}` } }),
-                fetch(API_ENDPOINTS.DATASETS.QUALITY_HISTORY(params.id), {
-                    headers: { "Authorization": `Bearer ${token}` }
-                }).catch(() => null),
-            ]);
-            
-            if (!analysisRes.ok) throw new Error("Analysis failed");
-            const data = await analysisRes.json();
-            
+            const suffix = jobId ? `?job_id=${jobId}` : forceRefresh ? "?force_refresh=true" : "";
+            const res = await fetch(API_ENDPOINTS.DATASETS.ANALYZE(params.id) + suffix, { headers });
+            if (!res.ok) throw new Error("Could not load analysis");
+            const data = await res.json();
             if (data.status === "processing") {
-                setIsPolling(true);
-                setTimeout(() => fetchAnalysis(false), 3000);
+                setScanId(data.job_id);
                 return;
             }
-            
-            setIsPolling(false);
-            setAnalysis(data.analysis || data);
-            
-            if (historyRes?.ok) {
-                const hData = await historyRes.json();
-                setHistory(hData.history || []);
-            }
+            setScanId(null);
+            if (data.status === "failed") throw new Error("Analysis failed or the dataset changed. Retry the scan.");
+            setAnalysis(data.analysis);
+            const historyRes = await fetch(API_ENDPOINTS.DATASETS.QUALITY_HISTORY(params.id), { headers }).catch(() => null);
+            if (historyRes?.ok) setHistory((await historyRes.json()).history || []);
         } catch (e) {
-            console.error(e);
             setError(e.message);
-            setIsPolling(false);
+            setScanId(null);
         } finally {
             setLoading(false);
         }
     };
+
+    usePolling(() => fetchAnalysis(false, scanId), {
+        enabled: isPolling, intervalMs: 3000, runImmediately: false,
+    });
 
     const fetchClusters = async () => {
         setClustersError(null);
@@ -114,7 +106,7 @@ export default function ProjectHealth({ params }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [params.id]);
 
-    if (loading && !analysis) {
+    if ((loading || isPolling) && !analysis) {
         return (
             <div className="flex flex-col items-center justify-center h-64 space-y-4">
                 <RefreshCw className="w-8 h-8 animate-spin text-purple-500" />
@@ -159,6 +151,7 @@ export default function ProjectHealth({ params }) {
             <div className="flex items-center justify-between">
                 <h2 className="text-xl font-semibold text-white flex items-center gap-2">
                     Health Overview
+                    {error && <span role="alert">{error}</span>}
                     {isPolling && (
                         <span className="flex items-center gap-1.5 text-xs font-normal text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded-none border border-purple-500/20">
                             <RefreshCw className="w-3 h-3 animate-spin" />
