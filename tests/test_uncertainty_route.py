@@ -29,3 +29,24 @@ def test_uncertainty_endpoint_requires_auth():
     """
     response = client.get("/api/annotations/datasets/fake-id/uncertainty")
     assert response.status_code in (401, 403), response.text
+
+
+def test_uncertainty_limits_reads_and_reports_total(monkeypatch, tmp_path):
+    import json
+    from unittest.mock import MagicMock
+    from app.api.v1.endpoints import annotations_analyze as routes
+    from app.db import session
+    from app.services import inference
+
+    monkeypatch.chdir(tmp_path)
+    project = {"user_id": 1, "total_images": 300, "annotated_images": 100}
+    monkeypatch.setattr(routes.DatasetService, "get_metadata", lambda ds: project)
+    context = MagicMock()
+    cursor = context.return_value.__enter__.return_value
+    cursor.fetchall.return_value = [{"filename": "missing.jpg"}]
+    monkeypatch.setattr(session, "db_cursor", context)
+    monkeypatch.setattr(inference, "YOLOInference", MagicMock())
+    result = json.loads(routes.analyze_uncertainty("d", {"id": 1}).body)
+    assert result["total_unlabeled"] == 200
+    assert result["analyzed_count"] == 0
+    assert "LIMIT 50" in cursor.execute.call_args.args[0]

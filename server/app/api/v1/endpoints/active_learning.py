@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.access import require_role
-from app.db.session import get_db_connection
+from app.db.session import db_cursor, get_db_connection
 from app.services.database import AnnotationService, DatasetService
 
 router = APIRouter()
@@ -235,7 +235,6 @@ def _collect_task(
         # This always loaded YOLOInference, so a scan with a transformer or
         # torchvision run failed to load its checkpoint.
         inference = create_inference(model_path, backend)
-        images = DatasetService.get_dataset_images(dataset_id)
 
         # Diversity sampling needs more candidates than it will keep, otherwise
         # there is nothing to choose between. Uncertainty-only stops as soon as
@@ -244,8 +243,15 @@ def _collect_task(
         candidate_cap = max_images * 4 if want_diversity else max_images
         scan_limit = max_images * 6 if want_diversity else max_images * 3
 
+        with db_cursor(dictionary=True) as cursor:
+            cursor.execute("""
+                SELECT id, path, filename FROM dataset_images
+                WHERE dataset_id = %s ORDER BY uploaded_at, id LIMIT %s
+            """, (dataset_id, max(0, scan_limit)))
+            images = cursor.fetchall()
+
         uncertain = []
-        for img_data in images[:scan_limit]:
+        for img_data in images:
             if len(uncertain) >= candidate_cap:
                 break
 
@@ -254,8 +260,8 @@ def _collect_task(
                 continue
 
             try:
-                pil_img = PILImage.open(str(img_path))
-                detections = inference.predict(pil_img, conf_threshold=0.01)
+                with PILImage.open(img_path) as pil_img:
+                    detections = inference.predict(pil_img, conf_threshold=0.01)
 
                 low_conf = [d for d in detections if d.get("confidence", 1.0) < confidence_threshold]
                 high_conf = [d for d in detections if d.get("confidence", 1.0) >= confidence_threshold]
@@ -307,7 +313,7 @@ async def collect_uncertain(
     Run inference on dataset images and collect predictions with confidence
     below the threshold. These are flagged for human review.
     """
-    dataset = DatasetService.get_dataset(request.dataset_id)
+    dataset = DatasetService.get_metadata(request.dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(request.dataset_id, current_user["id"], dataset["user_id"], "annotator")
@@ -364,7 +370,7 @@ async def get_uncertain_images(
 ):
     """List images with uncertain/low-confidence predictions that need human review."""
     from app.services.database import DatasetService as DS
-    dataset = DS.get_dataset(dataset_id)
+    dataset = DS.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, current_user["id"], dataset["user_id"], "viewer")
@@ -385,7 +391,7 @@ async def approve_predictions(
     Approve uncertain predictions and save them as annotations.
     This adds the reviewed predictions to the training dataset.
     """
-    dataset = DatasetService.get_dataset(request.dataset_id)
+    dataset = DatasetService.get_metadata(request.dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(request.dataset_id, current_user["id"], dataset["user_id"], "annotator")
@@ -440,7 +446,7 @@ async def reject_predictions(
     Removes the selected image_ids from the uncertain_images queue.
     """
     from app.services.database import DatasetService as DS
-    dataset = DS.get_dataset(request.dataset_id)
+    dataset = DS.get_metadata(request.dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(request.dataset_id, current_user["id"], dataset["user_id"], "annotator")

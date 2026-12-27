@@ -94,7 +94,7 @@ def get_quality_history(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 @router.get("/datasets/{dataset_id}/uncertainty")
-async def analyze_uncertainty(dataset_id: str, current_user: dict = Depends(get_current_user)):
+def analyze_uncertainty(dataset_id: str, current_user: dict = Depends(get_current_user)):
     """
     Analyze unlabeled images and return them sorted by uncertainty (active learning).
     Uncertainty is calculated as 1.0 - max_confidence.
@@ -104,16 +104,20 @@ async def analyze_uncertainty(dataset_id: str, current_user: dict = Depends(get_
         from app.services.database import DatasetService
         from app.services.inference import YOLOInference
 
-        dataset = DatasetService.get_dataset(dataset_id)
+        dataset = DatasetService.get_metadata(dataset_id)
         if not dataset:
             raise HTTPException(status_code=404, detail="Dataset not found")
         require_role(dataset_id, current_user["id"], dataset["user_id"], "viewer")
 
-        # Get all images
-        all_images = DatasetService.get_dataset_images(dataset_id)
+        from app.db.session import db_cursor
 
-        # Filter for unlabeled images
-        unlabeled_images = [img for img in all_images if not img.get("annotated", False)]
+        with db_cursor(dictionary=True) as cursor:
+            cursor.execute("""
+                SELECT id, filename, original_name, path, annotated, split, uploaded_at
+                FROM dataset_images WHERE dataset_id = %s AND annotated = FALSE
+                ORDER BY uploaded_at, id LIMIT 50
+            """, (dataset_id,))
+            unlabeled_images = cursor.fetchall()
 
         if not unlabeled_images:
             return JSONResponse(content={"success": True, "images": []})
@@ -131,11 +135,10 @@ async def analyze_uncertainty(dataset_id: str, current_user: dict = Depends(get_
 
         scored_images = []
 
-        # Limit to batch size for responsiveness
-        # In production, this should be a background task or paginated
-        batch_images = unlabeled_images[:50]
-
-        for img in batch_images:
+        for img in unlabeled_images:
+            if img.get("uploaded_at"):
+                img["uploaded_at"] = img["uploaded_at"].isoformat()
+            img["status"] = "unlabeled"
             img_path = datasets_dir / img["filename"]
             if not img_path.exists():
                 continue
@@ -164,8 +167,8 @@ async def analyze_uncertainty(dataset_id: str, current_user: dict = Depends(get_
         return JSONResponse(content={
             "success": True,
             "images": scored_images,
-            "total_unlabeled": len(unlabeled_images),
-            "analyzed_count": len(batch_images)
+            "total_unlabeled": dataset["total_images"] - dataset["annotated_images"],
+            "analyzed_count": len(scored_images)
         })
 
     except Exception as e:
