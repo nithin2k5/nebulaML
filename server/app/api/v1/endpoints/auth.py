@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Literal, Optional
 
 import mysql.connector
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, EmailStr, field_validator
 from slowapi import Limiter
@@ -224,6 +224,16 @@ def require_permission(permission: str):
     return permission_checker
 
 
+def _store_sign_in_code(cursor, user_id: int) -> str:
+    code = _generate_otp()
+    cursor.execute(
+        "UPDATE users SET verification_code = %s, verification_code_expires = %s, "
+        "verification_purpose = 'sign_in' WHERE id = %s",
+        (code, datetime.now() + timedelta(minutes=10), user_id),
+    )
+    return code
+
+
 @router.post("/register")
 @limiter.limit("5/minute")
 async def register(request: Request, user_data: UserRegister):
@@ -250,11 +260,15 @@ async def register(request: Request, user_data: UserRegister):
 
         # Check if email exists in users table
         cursor.execute("SELECT id FROM users WHERE email = %s", (user_data.email,))
-        if cursor.fetchone():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Email already exists"
-            )
+        existing = cursor.fetchone()
+        if existing:
+            # Saying so would tell anyone who has an account here. The answer
+            # is the same, and the code signs the owner in to that account.
+            otp_code = _store_sign_in_code(cursor, existing["id"])
+            connection.commit()
+            cursor.close()
+            send_otp_email(user_data.email, otp_code)
+            return {"message": "OTP sent to email", "email": user_data.email}
 
         # Generate OTP
         otp_code = _generate_otp()
@@ -312,7 +326,7 @@ async def register(request: Request, user_data: UserRegister):
 
 @router.post("/login")
 @limiter.limit("5/minute")
-async def login(request: Request, credentials: UserLogin):
+async def login(request: Request, credentials: UserLogin, background_tasks: BackgroundTasks):
     """Login user and return OTP message or token for fast pass"""
     connection = get_db_connection()
     if not connection:
@@ -340,20 +354,10 @@ async def login(request: Request, credentials: UserLogin):
             # Generate OTP only for accounts that actually exist. The
             # response below is identical either way so the endpoint can't
             # be used to enumerate which emails are registered.
-            otp_code = _generate_otp()
-            otp_expiry = datetime.now() + timedelta(minutes=10)
-
-            cursor.execute(
-                "UPDATE users SET verification_code = %s, verification_code_expires = %s, "
-                "verification_purpose = 'sign_in' WHERE id = %s",
-                (otp_code, otp_expiry, user["id"])
-            )
+            otp_code = _store_sign_in_code(cursor, user["id"])
             connection.commit()
-
-            try:
-                send_otp_email(credentials.email, otp_code)
-            except Exception as mail_err:
-                logger.exception("send_otp_email failed after OTP was stored: %s", mail_err)
+            # Afterwards, or the wait for the mail server gives the answer away.
+            background_tasks.add_task(send_otp_email, credentials.email, otp_code)
 
         cursor.close()
 
@@ -531,7 +535,7 @@ async def verify_otp(request: Request, verify_data: UserVerify):
 
 @router.post("/resend-otp")
 @limiter.limit("3/minute")
-async def resend_otp(request: Request, body: EmailRequest):
+async def resend_otp(request: Request, body: EmailRequest, background_tasks: BackgroundTasks):
     """Resend OTP to existing user or pending registration"""
     connection = get_db_connection()
     if not connection:
@@ -543,29 +547,24 @@ async def resend_otp(request: Request, body: EmailRequest):
         cursor.execute("SELECT id FROM users WHERE email = %s", (body.email,))
         user = cursor.fetchone()
 
-        otp_code = _generate_otp()
-        otp_expiry = datetime.now() + timedelta(minutes=10)
-
+        otp_code = None
         if user:
-            cursor.execute(
-                "UPDATE users SET verification_code = %s, verification_code_expires = %s, "
-                "verification_purpose = 'sign_in' WHERE id = %s",
-                (otp_code, otp_expiry, user["id"])
-            )
+            otp_code = _store_sign_in_code(cursor, user["id"])
         else:
             # Check pending_registrations
             cursor.execute("SELECT id FROM pending_registrations WHERE email = %s", (body.email,))
             pending_user = cursor.fetchone()
             if pending_user:
+                otp_code = _generate_otp()
                 cursor.execute(
                     "UPDATE pending_registrations SET verification_code = %s, verification_code_expires = %s WHERE id = %s",
-                    (otp_code, otp_expiry, pending_user["id"])
+                    (otp_code, datetime.now() + timedelta(minutes=10), pending_user["id"])
                 )
-            else:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
         connection.commit()
-        send_otp_email(body.email, otp_code)
+        # The answer is the same for an unknown address, as it is for /login.
+        if otp_code:
+            background_tasks.add_task(send_otp_email, body.email, otp_code)
 
         return {"message": "OTP resent successfully"}
     except HTTPException:
@@ -1016,7 +1015,7 @@ async def get_user_by_username(
     try:
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
-            "SELECT id, username, email, role, created_at FROM users WHERE username = %s",
+            "SELECT id, username FROM users WHERE username = %s",
             (username,),
         )
         user = cursor.fetchone()
@@ -1028,7 +1027,6 @@ async def get_user_by_username(
                 detail="User not found",
             )
 
-        user["created_at"] = str(user["created_at"])
         return user
     except HTTPException:
         raise

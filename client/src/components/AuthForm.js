@@ -53,7 +53,8 @@ export default function AuthForm({ signup = false, destination }) {
     result => { if (result.isFastPass) return enter(); setVerify(true); });
   const checkCode = value => run("verify", () => verifyOtp(email, value), enter);
   const resend = () => run("resend", () => resendOtp(email),
-    () => { setCode(""); setNotice("We sent a new code. Use the most recent email."); });
+    () => { setCode(""); setNotice(signup ? "We sent a new code. Use the most recent email."
+      : "If this address has an account, a new code is on its way. Use the most recent email."); });
 
   const typeCode = value => {
     setCode(value);
@@ -140,6 +141,7 @@ export default function AuthForm({ signup = false, destination }) {
                   {signup ? "Change details" : "Change email"}
                 </button>
               </div>
+              {signup && <p className="mt-2 leading-relaxed">If you already have an account with this address, the code signs you in to it.</p>}
               {!signup && <p className="mt-2 leading-relaxed">No email? We only send codes to addresses that have an account. Check the spelling, or <Link className={textLink} href={switchPage}>create an account</Link>.</p>}
             </div>
           )}
