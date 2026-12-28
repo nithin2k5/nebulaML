@@ -6,7 +6,7 @@ import re
 import secrets
 import uuid
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Literal, Optional
 
 import mysql.connector
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -62,7 +62,7 @@ MAX_OTP_ATTEMPTS = 5
 class UserRegister(BaseModel):
     username: str
     email: EmailStr
-    role: Optional[str] = Role.USER
+    role: Literal["user", "viewer"] = Role.USER
 
     @field_validator("username")
     @classmethod
@@ -92,6 +92,7 @@ class UserResponse(BaseModel):
     username: str
     email: str
     role: str
+    permissions: list[str]
     created_at: str
 
 
@@ -122,6 +123,7 @@ def _issue_token_pair(user: dict) -> dict:
             "username": user["username"],
             "email": user.get("email"),
             "role": user["role"],
+            "permissions": get_role_permissions(user["role"]),
         },
     }
     try:
@@ -236,7 +238,9 @@ async def register(request: Request, user_data: UserRegister):
         cursor = connection.cursor(dictionary=True)
 
         # Check if username exists
-        cursor.execute("SELECT id FROM users WHERE username = %s UNION SELECT id FROM pending_registrations WHERE username = %s", (user_data.username, user_data.username))
+        cursor.execute("SELECT id FROM users WHERE username = %s "
+                       "UNION SELECT id FROM pending_registrations WHERE username = %s AND email <> %s",
+                       (user_data.username, user_data.username, user_data.email))
         if cursor.fetchone():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -450,6 +454,9 @@ async def verify_otp(request: Request, verify_data: UserVerify):
             )
 
         if pending_user:
+            # Older pending rows predate validation of public signup roles.
+            if pending_user["role"] not in (Role.USER, Role.VIEWER):
+                raise HTTPException(status_code=400, detail="Please register again.")
             # Move to users table
             dummy_hash = "otp_auth_only"
             cursor.execute(
@@ -556,6 +563,7 @@ async def get_me(current_user: dict = Depends(get_current_user)):
         "username": current_user["username"],
         "email": current_user["email"],
         "role": current_user["role"],
+        "permissions": get_role_permissions(current_user["role"]),
         "created_at": str(current_user["created_at"])
     }
 
@@ -902,6 +910,7 @@ async def refresh_tokens(request: Request, body: RefreshRequest):
             "username": user["username"],
             "email": user["email"],
             "role": user["role"],
+            "permissions": get_role_permissions(user["role"]),
         },
     }
 

@@ -29,7 +29,7 @@ from PIL import Image
 from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
-from app.api.v1.endpoints.auth import get_current_user
+from app.api.v1.endpoints.auth import get_current_user, require_permission
 from app.core.access import require_role
 from app.db.session import db_cursor, get_db_connection
 from app.services import class_manager
@@ -167,7 +167,7 @@ class ExportRequest(BaseModel):
 @router.post("/datasets/create")
 async def create_dataset(
     dataset: Dataset,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_permission("create_dataset"))
 ):
     """
     Create a new dataset

@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timedelta
+from typing import Literal
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,7 +17,7 @@ router = APIRouter()
 
 class AddMemberRequest(BaseModel):
     query: str  # username or email address
-    role: str
+    role: Literal["viewer", "annotator", "admin"]
 
 @router.get("/{dataset_id}/members")
 async def get_members(dataset_id: str, current_user: dict = Depends(get_current_user)):
@@ -155,9 +156,13 @@ async def accept_invite(req: AcceptInviteRequest, current_user: dict = Depends(g
         email = payload.get("email")
         dataset_id = payload.get("dataset_id")
         role = payload.get("role")
+        if role not in ("viewer", "annotator", "admin"):
+            raise HTTPException(status_code=400, detail="Invalid invitation role")
 
         if not email or email.lower() != current_user.get("email", "").lower():
             raise HTTPException(status_code=403, detail="This invite was sent to a different email address. Please login with the correct account.")
+    except HTTPException:
+        raise
     except jwt.ExpiredSignatureError as exc:
         raise HTTPException(status_code=400, detail="Invite link has expired.") from exc
     except Exception as exc:

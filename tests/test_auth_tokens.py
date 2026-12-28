@@ -225,3 +225,32 @@ def test_hsts_is_off_by_default():
     """Sending HSTS over plain http://localhost pins the browser to https."""
     response = client.get("/health")
     assert "strict-transport-security" not in response.headers
+
+
+@pytest.mark.parametrize("role", ["admin", "owner", "", None])
+def test_signup_only_accepts_public_account_types(role):
+    response = client.post("/api/auth/register", json={
+        "username": "new_user", "email": "new@example.org", "role": role,
+    })
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "role"]
+
+
+@pytest.mark.parametrize("role", ["user", "viewer", "admin"])
+def test_session_and_profile_include_permissions(role, monkeypatch):
+    from app.api.v1.endpoints import auth
+
+    account = {"id": 17, "username": "member", "role": role, "email": "member@example.org",
+               "created_at": "2026-01-01"}
+    monkeypatch.setattr(RefreshTokenService, "issue", lambda *_: "test-id")
+    expected = rbac.get_role_permissions(role)
+    assert auth._issue_token_pair(account)["user"]["permissions"] == expected
+    app.dependency_overrides[auth.get_current_user] = lambda: account
+    try:
+        assert client.get("/api/auth/me").json()["permissions"] == expected
+        if role == "viewer":
+            response = client.post("/api/annotations/datasets/create",
+                                   json={"name": "Samples", "classes": ["runner"]})
+            assert response.status_code == 403
+    finally:
+        app.dependency_overrides.pop(auth.get_current_user, None)
