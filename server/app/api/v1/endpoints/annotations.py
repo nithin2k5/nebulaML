@@ -3,7 +3,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import tempfile
 import uuid
 import zipfile
@@ -33,7 +32,7 @@ from app.api.v1.endpoints.auth import get_current_user, require_permission
 from app.core import plans
 from app.core.access import require_role
 from app.db.session import db_cursor, get_db_connection
-from app.services import class_manager
+from app.services import class_manager, storage
 from app.services.class_manager import ClassOperationError
 
 # Add parent directory to path for imports
@@ -1294,12 +1293,12 @@ def delete_image(dataset_id: str, image_id: str, current_user: dict = Depends(ge
 
 
 @router.delete("/datasets/{dataset_id}")
-async def delete_dataset(
+def delete_dataset(
     dataset_id: str,
     current_user: dict = Depends(get_current_user)
 ):
     """
-    Delete a dataset
+    Delete a dataset, with its frozen versions and published copies
     """
     db_dataset = DatasetService.get_metadata(dataset_id)
     if not db_dataset:
@@ -1307,13 +1306,11 @@ async def delete_dataset(
 
     require_role(dataset_id, current_user["id"], db_dataset["user_id"], "owner")
 
-    # Delete directory
-    dataset_dir = Path(f"datasets/{dataset_id}")
-    if dataset_dir.exists():
-        shutil.rmtree(dataset_dir)
-
-    # Remove from database
-    DatasetService.delete_dataset(dataset_id)
+    with db_cursor() as cursor:
+        folders = storage.project_folders(cursor, dataset_id)
+    if not DatasetService.delete_dataset(dataset_id):
+        raise HTTPException(status_code=500, detail="Could not delete the project")
+    storage.remove(folders)
     return {"success": True, "message": "Dataset deleted"}
 
 @router.get("/datasets/{dataset_id}/progress")

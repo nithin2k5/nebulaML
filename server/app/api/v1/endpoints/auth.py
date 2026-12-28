@@ -1068,43 +1068,55 @@ async def update_user_role(
 
 
 @router.delete("/users/{user_id}")
-async def delete_user(
+def delete_user(
     user_id: int,
     current_user: dict = Depends(require_permission(Permission.MANAGE_USERS))
 ):
-    """Delete user (Admin only)"""
+    """Delete a user, their projects and every file those hold (Admin only)"""
     if user_id == current_user["id"]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot delete your own account"
         )
 
-    connection = get_db_connection()
-    if not connection:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Database connection failed"
-        )
+    # Both import this module.
+    from app.api.v1.endpoints import training
+    from app.services import storage
 
     try:
-        cursor = connection.cursor()
-        cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
-        connection.commit()
-        cursor.close()
-
-        return {"message": "User deleted successfully"}
+        with db_cursor() as cursor:
+            cursor.execute("SELECT id FROM datasets WHERE user_id = %s", (user_id,))
+            projects = {row[0] for row in cursor.fetchall()}
+            folders = storage.account_folders(cursor, user_id)
+        # A run still in progress would write its files back after this.
+        if any(
+            job.get("status") in ("pending", "running")
+            and (job.get("user_id") == user_id or job.get("dataset_id") in projects)
+            for job in training.job_snapshot(active_only=True).values()
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Training is still running for this account. Cancel it first."
+            )
+        with db_cursor(commit=True) as cursor:
+            cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
+            if not cursor.rowcount:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error deleting user: {str(e)}"
         ) from e
-    finally:
-        # Return the pooled connection no matter how we leave.
-        if connection is not None:
-            try:
-                connection.close()
-            except Exception:
-                pass
+
+    failed = storage.remove(folders)
+    if failed:
+        return {
+            "message": f"User deleted, but {len(failed)} folders could not be removed. "
+                       "The server log lists them."
+        }
+    return {"message": "User deleted successfully"}
 
 
 # ---------------------------------------------------------------------------
