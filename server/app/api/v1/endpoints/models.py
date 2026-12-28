@@ -210,6 +210,9 @@ async def delete_model(model_name: str, current_user: dict = Depends(get_current
 
     if not model_dir.exists():
         raise HTTPException(status_code=404, detail="Model not found")
+    if model_name.startswith(_RUN_PREFIX):
+        from app.api.v1.endpoints.deployments import require_not_live
+        require_not_live(model_name[len(_RUN_PREFIX):])
 
     import shutil
     shutil.rmtree(model_dir)

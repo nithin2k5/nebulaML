@@ -2,6 +2,7 @@
 
 import { CodeBlock, EmptyState, PageHeader, Section } from "@/components/ui/page";
 import WorkspaceImage from "@/components/WorkspaceImage";
+import LiveModel from "@/components/project/LiveModel";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +13,7 @@ import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
-export default function ProjectDeploy({ dataset, jobs }) {
+export default function ProjectDeploy({ dataset, jobs, onNavigate }) {
     const confirm = useConfirm();
     const { token } = useAuth();
     const [selectedJob, setSelectedJob] = useState(null);
@@ -26,6 +27,9 @@ export default function ProjectDeploy({ dataset, jobs }) {
     const [newKeyName, setNewKeyName] = useState("");
     const [newKeyToken, setNewKeyToken] = useState(null);
     const [exportingFormat, setExportingFormat] = useState(null);
+
+    // null while loading, false if it could not be loaded.
+    const [live, setLive] = useState(null);
 
     const canvasRef = useRef(null);
     // Keep a stable ref to the current preview URL so the draw effect always has fresh data
@@ -62,6 +66,19 @@ export default function ProjectDeploy({ dataset, jobs }) {
             setSelectedJob(jobs.find(allowed)?.job_id || null);
         }
     }, [jobs, selectedJob, licences, permissiveOnly]);
+
+    const fetchLive = useCallback(async () => {
+        setLive(null);
+        try {
+            const res = await fetch(API_ENDPOINTS.LIVE.MODEL(dataset.id), { headers: { Authorization: `Bearer ${token}` } });
+            if (!res.ok) throw new Error();
+            setLive(await res.json());
+        } catch {
+            setLive(false);
+        }
+    }, [dataset.id, token]);
+
+    useEffect(() => { if (token) fetchLive(); }, [token, fetchLive]);
 
     const fetchApiKeys = useCallback(async () => {
         if (!token) return;
@@ -312,9 +329,9 @@ export default function ProjectDeploy({ dataset, jobs }) {
     const example = `import os
 import requests
 
-url = ${JSON.stringify(API_ENDPOINTS.INFERENCE.PREDICT)}
+url = ${JSON.stringify(live?.job_id ? API_ENDPOINTS.LIVE.PREDICT(dataset.id) : API_ENDPOINTS.INFERENCE.PREDICT)}
 headers = {"X-API-Key": os.environ["NEBULAML_API_KEY"]}
-data = {"job_id": ${JSON.stringify(selectedJob || "JOB_ID")}, "confidence": ${Number(confidence)}}
+data = {${live?.job_id ? "" : `"job_id": ${JSON.stringify(selectedJob || "JOB_ID")}, `}"confidence": ${Number(confidence)}}
 
 with open("image.jpg", "rb") as image:
     response = requests.post(url, headers=headers, files={"file": image}, data=data, timeout=60)
@@ -426,6 +443,8 @@ cv2.destroyAllWindows()`;
             </div>
 
             <div className="mt-16">
+                <LiveModel dataset={dataset} jobs={jobs} selectedJob={selectedJob} live={live} onChange={setLive} onRetry={fetchLive} onNavigate={onNavigate} onCopy={copyText} />
+
                 <Section title="Call it over the API" summary="Create a key, keep it in an environment variable called NEBULAML_API_KEY and put image.jpg next to the script.">
                     <CodeBlock label="Python" action={copyButton(example, "Python example", !selectedJob)}>{example}</CodeBlock>
                 </Section>
@@ -465,7 +484,7 @@ cv2.destroyAllWindows()`;
                         ].map((target) => (
                             <li key={target.platform} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b py-4">
                                 <span className="min-w-[180px] flex-1"><span className="block text-lg font-medium tracking-[-.02em]">{target.platform}</span><span className="text-[15px] text-muted-foreground">{target.desc}</span></span>
-                                <Button variant="outline" aria-label={`Export for ${target.platform}`} disabled={!selectedJob || exportingFormat === target.format} onClick={() => handleExportModel(target.format)}>
+                                <Button variant="outline" aria-label={`Export ${{ onnx: "ONNX", engine: "TensorRT", coreml: "Core ML" }[target.format]} for ${target.platform}`} disabled={!selectedJob || exportingFormat === target.format} onClick={() => handleExportModel(target.format)}>
                                     <Download /> {exportingFormat === target.format ? "Exporting…" : `Export ${{ onnx: "ONNX", engine: "TensorRT", coreml: "Core ML" }[target.format]}`}
                                 </Button>
                             </li>

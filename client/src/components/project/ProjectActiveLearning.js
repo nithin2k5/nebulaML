@@ -1,8 +1,9 @@
 "use client";
 
 import { PageHeader, Section } from "@/components/ui/page";
-import WorkspaceImage from "@/components/WorkspaceImage";
+import ReviewImage from "@/components/project/ReviewImage";
 import { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -17,6 +18,8 @@ import { roleAtLeast } from "@/lib/pipeline";
 
 export default function ProjectActiveLearning({ dataset, onNavigate, completedJobs }) {
     const { token } = useAuth();
+    const router = useRouter();
+    const [reviewing, setReviewing] = useState(false);
     const [uncertainImages, setUncertainImages] = useState([]);
     const [collecting, setCollecting] = useState(false);
     const [confidenceThreshold, setConfidenceThreshold] = useState(0.5);
@@ -204,45 +207,51 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
         }
     };
 
+    const approve = async (imageIds, toCorrect = false) => {
+        const res = await fetch(API_ENDPOINTS.ACTIVE_LEARNING.APPROVE, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+            body: JSON.stringify({ dataset_id: dataset.id, image_ids: imageIds, to_correct: toCorrect })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Could not save these images. Try again.");
+        return data;
+    };
+
     const handleApprove = async () => {
-        const toApprove = uncertainImages
-            .filter(img => selectedImages.has(img.image_id))
-            .map(img => ({
-                image_id: img.image_id,
-                filename: img.filename,
-                width: 640,
-                height: 640,
-                boxes: [...img.low_confidence_detections, ...img.high_confidence_detections]
-            }));
-
-        if (toApprove.length === 0) {
-            toast.error("No images selected");
-            return;
-        }
-
+        setReviewing(true);
         try {
-            const res = await fetch(API_ENDPOINTS.ACTIVE_LEARNING.APPROVE, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    dataset_id: dataset.id,
-                    predictions: toApprove
-                })
-            });
-
-            if (res.ok) {
-                const data = await res.json();
+            const data = await approve([...selectedImages]);
+            if (data.approved_count) {
                 setApprovedCount(data.approved_count);
-                toast.success(`Approved ${data.approved_count} image${data.approved_count === 1 ? "" : "s"}`);
-                setSelectedImages(new Set());
-                fetchUncertain();
                 setShowRetrainBanner(true);
+                toast.success(`Approved ${data.approved_count} image${data.approved_count === 1 ? "" : "s"}`);
             }
+            if (data.unlabeled_count) {
+                toast.info(`${data.unlabeled_count} image${data.unlabeled_count === 1 ? " has" : "s have"} no boxes to approve. Open ${data.unlabeled_count === 1 ? "it" : "them"} in the annotator instead.`);
+            }
+            if (data.already_labeled_count) {
+                toast.info(`${data.already_labeled_count} already had labels, which were kept.`);
+            }
+            setSelectedImages(new Set());
         } catch (e) {
-            toast.error("Error: " + e.message);
+            toast.error(e.message);
+        } finally {
+            setReviewing(false);
+            fetchUncertain();
+        }
+    };
+
+    // The boxes go along as predictions, so only the wrong ones need work.
+    const handleCorrect = async () => {
+        const [imageId] = selectedImages;
+        setReviewing(true);
+        try {
+            await approve([imageId], true);
+            router.push(`/annotate?dataset=${encodeURIComponent(dataset.id)}&image=${encodeURIComponent(imageId)}`);
+        } catch (e) {
+            toast.error(e.message);
+            setReviewing(false);
         }
     };
 
@@ -306,15 +315,16 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
 
             <section className="border-t border-input py-9">
                 <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div>
+                    <div className="max-w-[44em]">
                         <h3 className="section-heading">To review{uncertainImages.length > 0 && <span className="ml-3 font-normal tabular-nums text-muted-foreground">{uncertainImages.length}</span>}</h3>
-                        <p className="mt-2 text-[15px] text-muted-foreground">{uncertainImages.length ? "Approve images whose detections look right. Reject the rest." : "Nothing is waiting. Images appear here after a scan."}</p>
+                        <p className="mt-2 text-[15px] text-muted-foreground">{uncertainImages.length ? "Approve images whose boxes are right, and fix the others in the annotator. Rejecting deletes an image that came from your live model. One that is already in this project stays." : "Nothing is waiting. Images appear here after a scan, or when your live model is unsure about one."}</p>
                     </div>
                     {uncertainImages.length > 0 && (
                         <div className="flex flex-wrap gap-2">
                             <Button variant="ghost" onClick={selectAll}>{selectedImages.size === uncertainImages.length ? "Deselect all" : "Select all"}</Button>
-                            <Button variant="outline" className="text-destructive" onClick={handleReject} disabled={selectedImages.size === 0}>Reject ({selectedImages.size})</Button>
-                            <Button onClick={handleApprove} disabled={selectedImages.size === 0}>Approve ({selectedImages.size})</Button>
+                            <Button variant="outline" className="text-destructive" onClick={handleReject} disabled={reviewing || selectedImages.size === 0}>Reject ({selectedImages.size})</Button>
+                            <Button variant="outline" onClick={handleCorrect} disabled={reviewing || selectedImages.size !== 1}>Fix in annotator</Button>
+                            <Button onClick={handleApprove} disabled={reviewing || selectedImages.size === 0}>Approve ({selectedImages.size})</Button>
                         </div>
                     )}
                 </div>
@@ -325,13 +335,14 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
                             return (
                                 <button key={img.image_id || `img-${imgIdx}`} type="button" aria-pressed={isSelected} onClick={() => toggleSelect(img.image_id)} className="min-w-0 text-left">
                                     <span className={"relative block aspect-[4/3] overflow-hidden rounded bg-muted " + (isSelected ? "outline outline-[3px] outline-offset-2 outline-primary" : "")}>
-                                        <WorkspaceImage src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(dataset.id, img.filename, token, 320)} alt="" className="h-full w-full object-cover" />
+                                        <ReviewImage src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(dataset.id, img.filename, token, 320)}
+                                            uncertain={img.low_confidence_detections || []} confident={img.high_confidence_detections || []} />
                                         {isSelected && <span className="absolute left-0 top-0 grid h-8 w-8 place-items-center bg-primary text-white"><Check size={18} /></span>}
                                     </span>
-                                    <span className="mt-2.5 block truncate text-sm font-medium">{img.filename}</span>
+                                    <span className="mt-2.5 block truncate text-sm font-medium">{img.name || img.filename}</span>
                                     <span className="block text-sm tabular-nums text-muted-foreground">
                                         <span className="text-amber-700">{img.low_confidence_detections?.length || 0} uncertain</span>, {img.high_confidence_detections?.length || 0} confident
-                                        {img.min_confidence > 0 && <span className="block">Lowest {(img.min_confidence * 100).toFixed(1)}%</span>}
+                                        {img.min_confidence > 0 && <span className="block">Lowest {(img.min_confidence * 100).toFixed(1)}%{img.source === "live" && ", from your live model"}</span>}
                                     </span>
                                 </button>
                             );

@@ -32,7 +32,7 @@ from app.api.v1.endpoints.auth import get_current_user, require_permission
 from app.core import plans
 from app.core.access import require_role
 from app.db.session import db_cursor, get_db_connection
-from app.services import class_manager, storage
+from app.services import class_manager, deployments, storage
 from app.services.class_manager import ClassOperationError
 
 # Add parent directory to path for imports
@@ -1872,6 +1872,9 @@ def serve_image(
         raise HTTPException(status_code=400, detail="Invalid image filename")
 
     image_path = Path(f"datasets/{dataset_id}/images/{safe_filename}")
+    if not image_path.exists():
+        # Captured from the live model and still waiting for review.
+        image_path = deployments.image_path(dataset_id, safe_filename)
 
     if not image_path.exists():
         raise HTTPException(status_code=404, detail=f"Image not found: {safe_filename}")

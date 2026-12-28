@@ -1,3 +1,4 @@
+import asyncio
 import ctypes
 import os
 import platform
@@ -27,6 +28,7 @@ from app.api.v1.endpoints import (
     auth,
     chat,
     collaboration,
+    deployments,
     evaluation,
     inference,
     monitoring,
@@ -43,9 +45,20 @@ from app.core.config import settings
 from app.core.logging import logger
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.session import initialize_database
+from app.services import deployments as deployment_service
 
 # Rate limiter — keyed by client IP
 limiter = Limiter(key_func=get_remote_address, default_limits=["200/minute"])
+
+
+async def housekeeping():
+    """Delete captured images and prediction logs once they are out of date."""
+    while True:
+        try:
+            await asyncio.to_thread(deployment_service.purge)
+        except Exception:
+            logger.exception("Housekeeping failed, trying again in an hour")
+        await asyncio.sleep(3600)
 
 
 @asynccontextmanager
@@ -54,8 +67,9 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("🚀 Starting NebulaML API...")
     initialize_database()
+    cleanup = asyncio.create_task(housekeeping())
     yield
-    # Shutdown (if needed, add cleanup code here)
+    cleanup.cancel()
     logger.info("👋 Shutting down NebulaML API...")
 
 
@@ -91,6 +105,7 @@ datasets_dir.mkdir(exist_ok=True)
 # Include routers
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(inference.router, prefix="/api/inference", tags=["Inference"])
+app.include_router(deployments.router, prefix="/api/live", tags=["Live model"])
 app.include_router(training.router, prefix="/api/training", tags=["Training"])
 app.include_router(model_routes.router, prefix="/api/models", tags=["models"])
 app.include_router(annotations.router, prefix="/api/annotations", tags=["Annotations"])

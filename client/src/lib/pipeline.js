@@ -171,7 +171,7 @@ export const STEPS = [
         icon: Code,
         requires: ["train"],
         minRole: "admin",
-        blurb: "Export the weights, or call the model through the API.",
+        blurb: "Choose the live model, call it through the API or export it.",
     },
     {
         id: "monitoring",

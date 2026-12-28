@@ -139,6 +139,8 @@ export default function ProjectTeam({ dataset }) {
                 return `Deleted the class "${log.details?.name}" and ${log.details?.result?.boxes_dropped ?? 0} of its boxes`;
             case 'classes_merged':
                 return `Merged ${(log.details?.sources || []).join(", ")} into "${log.details?.target}"`;
+            case 'model_live':
+                return `Made ${log.details?.model || "a model"} live`;
             case 'project_updated':
                 return `Updated the project ${(log.details?.fields || []).join(" and ")}`;
             default:

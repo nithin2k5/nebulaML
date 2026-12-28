@@ -291,14 +291,14 @@ class DatasetService:
                        img["path"], bool(img.get("boxes"))) for img in batch])
                 annotations = [
                     (f"{dataset_id}_{img['id']}", dataset_id, img["id"], img["filename"],
-                     img["width"], img["height"], json.dumps(img["boxes"]))
+                     img["width"], img["height"], json.dumps(img["boxes"]), img.get("status", "annotated"))
                     for img in batch if img.get("boxes")
                 ]
                 if annotations:
                     cursor.executemany("""
                         INSERT INTO annotations
-                            (id, dataset_id, image_id, image_name, width, height, boxes)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                            (id, dataset_id, image_id, image_name, width, height, boxes, status)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """, annotations)
         notifications.plan_nearly_used(alert)
 

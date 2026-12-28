@@ -811,6 +811,41 @@ def create_tables():
         """)
         logger.info("✓ Table 'uncertain_images' ready")
 
+        # The model behind each project's permanent prediction address.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS deployments (
+                dataset_id VARCHAR(255) PRIMARY KEY,
+                job_id VARCHAR(255) NULL,
+                previous_job_id VARCHAR(255) NULL,
+                deployed_at DATETIME NULL,
+                capture BOOLEAN NOT NULL DEFAULT FALSE,
+                capture_below FLOAT NOT NULL DEFAULT 0.5,
+                FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE,
+                FOREIGN KEY (job_id) REFERENCES training_jobs(id) ON DELETE SET NULL,
+                FOREIGN KEY (previous_job_id) REFERENCES training_jobs(id) ON DELETE SET NULL
+            )
+        """)
+        # Images the live model was unsure about. `scene` is a perceptual hash.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS captured_images (
+                id CHAR(36) PRIMARY KEY,
+                dataset_id VARCHAR(255) NOT NULL,
+                job_id VARCHAR(255) NOT NULL,
+                filename VARCHAR(255) NOT NULL,
+                original_name VARCHAR(255) NOT NULL,
+                width INT NOT NULL,
+                height INT NOT NULL,
+                detections JSON NOT NULL,
+                scene BIGINT UNSIGNED NOT NULL,
+                waiting BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at DATETIME NOT NULL,
+                FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE,
+                INDEX idx_captured_waiting (dataset_id, waiting),
+                INDEX idx_captured_created_at (created_at)
+            )
+        """)
+        logger.info("✓ Tables 'deployments' and 'captured_images' ready")
+
         # Auto-retrain configuration table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS auto_retrain_configs (

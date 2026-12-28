@@ -101,6 +101,11 @@ export const API_ENDPOINTS = {
         PREDICT_BATCH: `${API_BASE_URL}/api/inference/predict-batch`,
         LIST: `${API_BASE_URL}/api/inference/models`,
     },
+    LIVE: {
+        MODEL: (datasetId) => `${API_BASE_URL}/api/live/${datasetId}`,
+        CAPTURE: (datasetId) => `${API_BASE_URL}/api/live/${datasetId}/capture`,
+        PREDICT: (datasetId) => `${API_BASE_URL}/api/live/${datasetId}/predict`,
+    },
     AUTH: {
         ME: `${API_BASE_URL}/api/auth/me`,
         UPDATE_PROFILE: `${API_BASE_URL}/api/auth/me`,

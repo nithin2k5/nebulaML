@@ -143,6 +143,7 @@ function AnnotationToolContent() {
   const [copiedBoxes, setCopiedBoxes] = useState(null);
   const initialFilterParam = searchParams.get('filter') || searchParams.get('tab') || 'all';
   const initialFilter = initialFilterParam === 'unannotated' ? 'unlabeled' : initialFilterParam;
+  const initialImage = searchParams.get('image');
   const [filterStatus, setFilterStatus] = useState(initialFilter); // 'all', 'unlabeled', 'predicted', 'annotated', 'reviewed'
   const [annotationType, setAnnotationType] = useState('detection'); // 'detection' or 'classification'
 
@@ -533,14 +534,15 @@ function AnnotationToolContent() {
       // The detail endpoint already joins annotation status for every image.
       const rows = data.images || [];
       setImages(rows);
-      const first = rows.findIndex(img => img.status === initialFilter);
+      const asked = rows.findIndex(img => img.id === initialImage);
+      const first = asked >= 0 ? asked : rows.findIndex(img => img.status === initialFilter);
       if (first >= 0) setCurrentImageIndex(first);
     } catch (error) {
       console.error("Error fetching dataset:", error);
       setDatasetFailed(true);
       toast.error("Could not load the project.");
     }
-  }, [datasetId, token, initialFilter]);
+  }, [datasetId, token, initialFilter, initialImage]);
 
   useEffect(() => {
     if (datasetId) {

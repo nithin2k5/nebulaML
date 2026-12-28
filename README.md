@@ -183,8 +183,8 @@ pipeline left to right. Each is also reachable directly via `?tab=<name>`.
    mAP is measured across the whole curve, so it does not move with the
    confidence setting; precision, recall and the error mix do
 9. **Test** — run the trained model against new images or a webcam
-10. **Deploy** — export the model (`pt`, `onnx`, `engine`, `coreml`) or call it
-    through the API with an API key
+10. **Deploy** — make a model live behind the project's permanent address, call
+    it with an API key, or export it (`pt`, `onnx`, `engine`, `coreml`)
 11. **Active Learning** — review low-confidence predictions; optionally retrain
     automatically once enough new annotations accumulate
 12. **Monitoring** — inference volume, confidence distribution and drift
@@ -254,6 +254,7 @@ per IP.
 | `/api/annotations` | Datasets, images, annotations, classes, splits, export, image serving |
 | `/api/training` | Jobs, queue, versions, preflight, metrics, auto-retrain config |
 | `/api/inference` | Single and batch prediction, text reading, model listing |
+| `/api/live` | A project's live model, its permanent prediction address and image capture |
 | `/api/models` | List, info, download, export, delete |
 | `/api/smart` | Segment-assisted and zero-shot annotation |
 | `/api/active-learning` | Uncertainty collection, review, approve/reject |
@@ -269,7 +270,8 @@ per IP.
 
 A few of the most used:
 
-- `POST /api/inference/predict` — run inference on a single image
+- `POST /api/live/{project_id}/predict` — run the project's live model on an image
+- `POST /api/inference/predict` — run a specific run or stock model on an image
 - `POST /api/inference/read` — read a heat number from one or more frames and
   validate it against the expected list
 - `GET  /api/training/jobs` — list training jobs
@@ -278,6 +280,23 @@ A few of the most used:
 - `GET  /api/models/export/{model_name}?format=onnx` — export a trained model
 - `POST /api/publish` — publish a frozen version behind a public link
 - `GET  /api/public/datasets/{slug}` — the public dataset card (no auth)
+
+## 📡 Live model
+
+Each project has one prediction address, `POST /api/live/{project_id}/predict`.
+Send `file`, and optionally `confidence` and `iou`, with an `X-API-Key` header.
+A project admin chooses the model behind it under Deploy and can go back to the
+previous one there. The caller needs at least the viewer role in the project.
+The address accepts 120 requests a minute from one IP address. Every prediction
+is logged for Monitoring, which keeps the newest 10,000 for these projects.
+
+**Saving uncertain images** is off until an admin turns it on. The server then
+keeps a copy of an image when a detection scores below the chosen threshold and
+at least 15%. Tell the people whose images you process. Saved images wait under
+Active learning, do not count towards the plan, and join the project only when
+somebody approves or corrects them. At most 200 wait at a time, repeats of the
+same scene with the same detections are skipped, and images are deleted after 30
+days.
 
 ## 💳 Plans and limits
 

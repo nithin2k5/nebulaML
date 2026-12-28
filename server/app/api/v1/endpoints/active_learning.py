@@ -8,15 +8,16 @@ flags uncertain images for human review, and supports re-training loops.
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Dict, List, Tuple
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.access import require_role
 from app.db.session import db_cursor, get_db_connection
+from app.services import deployments
 from app.services.database import AnnotationService, DatasetService
 
 router = APIRouter()
@@ -45,7 +46,9 @@ class CollectRequest(BaseModel):
 
 class ApproveRequest(BaseModel):
     dataset_id: str
-    predictions: List[Dict[str, Any]]
+    image_ids: List[str] = Field(max_length=500)
+    # Save the boxes as predictions to correct, rather than as finished labels.
+    to_correct: bool = False
 
 
 class RejectRequest(BaseModel):
@@ -148,6 +151,15 @@ def _remove_uncertain_images(dataset_id: str, image_ids: set) -> None:
 # Endpoints
 # ---------------------------------------------------------------------------
 
+def _require_project(dataset_id: str, current_user: dict, minimum: str) -> dict:
+    """404 for an unknown project, 403 below *minimum* role. Returns the project."""
+    dataset = DatasetService.get_metadata(dataset_id)
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    require_role(dataset_id, current_user["id"], dataset["user_id"], minimum)
+    return dataset
+
+
 def _apply_diversity(
     dataset_id: str, candidates: List[Dict], max_images: int
 ) -> Tuple[List[Dict], str]:
@@ -214,6 +226,7 @@ def _collect_task(
 ):
     try:
         from PIL import Image as PILImage
+        from PIL import ImageOps
 
         from app.api.v1.endpoints.inference import _get_job_model_type
         from app.services.trainer_factory import create_inference
@@ -261,7 +274,9 @@ def _collect_task(
 
             try:
                 with PILImage.open(img_path) as pil_img:
-                    detections = inference.predict(pil_img, conf_threshold=0.01)
+                    upright = ImageOps.exif_transpose(pil_img)
+                    detections = deployments.with_fractions(
+                        inference.predict(upright, conf_threshold=deployments.REVIEW_FLOOR), *upright.size)
 
                 low_conf = [d for d in detections if d.get("confidence", 1.0) < confidence_threshold]
                 high_conf = [d for d in detections if d.get("confidence", 1.0) >= confidence_threshold]
@@ -356,25 +371,40 @@ async def collect_uncertain(
     })
 
 @router.get("/collect-status/{dataset_id}")
-async def get_collect_status(dataset_id: str, current_user: dict = Depends(get_current_user)):
+def get_collect_status(dataset_id: str, current_user: dict = Depends(get_current_user)):
+    _require_project(dataset_id, current_user, "viewer")
     if dataset_id not in active_learning_jobs:
         # Default to completed if no job exists to prevent infinite polling
         return {"status": "completed", "uncertain_count": 0}
     return active_learning_jobs[dataset_id]
 
 
+def _queue(dataset_id: str) -> List[Dict]:
+    """Everything waiting for review: live captures first, then the last scan."""
+    live = deployments.get(dataset_id)
+    below = live["capture_below"] if live else 0.5
+    captured = [{
+        "image_id": item["id"],
+        "filename": item["filename"],
+        "name": item["original_name"],
+        "source": "live",
+        "low_confidence_detections": [d for d in item["detections"] if d["confidence"] < below],
+        "high_confidence_detections": [d for d in item["detections"] if d["confidence"] >= below],
+        "total_detections": len(item["detections"]),
+        "min_confidence": min(d["confidence"] for d in item["detections"]),
+        "needs_review": True,
+    } for item in deployments.waiting(dataset_id)]
+    return captured + [{**row, "source": "scan"} for row in _load_uncertain_images(dataset_id)]
+
+
 @router.get("/uncertain/{dataset_id}")
-async def get_uncertain_images(
+def get_uncertain_images(
     dataset_id: str,
     current_user: dict = Depends(get_current_user),
 ):
     """List images with uncertain/low-confidence predictions that need human review."""
-    from app.services.database import DatasetService as DS
-    dataset = DS.get_metadata(dataset_id)
-    if not dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found")
-    require_role(dataset_id, current_user["id"], dataset["user_id"], "viewer")
-    images = _load_uncertain_images(dataset_id)
+    _require_project(dataset_id, current_user, "viewer")
+    images = _queue(dataset_id)
     return {
         "dataset_id": dataset_id,
         "total_uncertain": len(images),
@@ -382,88 +412,108 @@ async def get_uncertain_images(
     }
 
 
+def _label_scanned(dataset: dict, item: Dict, to_correct: bool) -> bool:
+    """Save a scanned image's predictions, unless a person already labeled it."""
+    with db_cursor(dictionary=True) as cursor:
+        cursor.execute("""
+            SELECT i.path, i.split, a.status FROM dataset_images i
+            LEFT JOIN annotations a ON a.id = CONCAT(i.dataset_id, '_', i.id)
+            WHERE i.dataset_id = %s AND i.id = %s
+        """, (dataset["id"], item["image_id"]))
+        image = cursor.fetchone()
+    if not image or image["status"] in ("annotated", "reviewed"):
+        return False
+    from PIL import Image as PILImage
+    from PIL import ImageOps
+
+    detections = item["low_confidence_detections"] + item["high_confidence_detections"]
+    with PILImage.open(image["path"]) as original:
+        width, height = ImageOps.exif_transpose(original).size
+    return AnnotationService.save_annotation(
+        annotation_id=f"{dataset['id']}_{item['image_id']}", dataset_id=dataset["id"],
+        image_id=item["image_id"], image_name=item["filename"], width=width, height=height,
+        boxes=deployments.labels(detections, dataset["classes"]), split=image["split"],
+        status="predicted" if to_correct else "annotated",
+    )
+
+
 @router.post("/approve")
-async def approve_predictions(
+def approve_predictions(
     request: ApproveRequest,
     current_user: dict = Depends(get_current_user),
 ):
     """
-    Approve uncertain predictions and save them as annotations.
-    This adds the reviewed predictions to the training dataset.
+    Save the predictions on these images as labels and take them off the queue.
+
+    A captured image joins the project here. An image with no usable box is
+    left in the queue unless it is going to the annotator to be corrected, and
+    labels a person made are never replaced.
     """
-    dataset = DatasetService.get_metadata(request.dataset_id)
-    if not dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found")
-    require_role(request.dataset_id, current_user["id"], dataset["user_id"], "annotator")
+    dataset = _require_project(request.dataset_id, current_user, "annotator")
+    wanted = list(dict.fromkeys(request.image_ids))
+    scanned = {row["image_id"]: row for row in _load_uncertain_images(request.dataset_id)}
+    status = "predicted" if request.to_correct else "annotated"
+    approved, unlabeled, kept, done = 0, 0, 0, set()
 
-    approved_count = 0
-    approved_ids = set()
+    for item in deployments.waiting(request.dataset_id, wanted):
+        boxes = deployments.labels(item["detections"], dataset["classes"])
+        if not boxes and not request.to_correct:
+            unlabeled += 1
+        elif deployments.add_to_project(request.dataset_id, item, boxes, status):
+            approved += 1
 
-    for pred in request.predictions:
-        image_id = pred.get("image_id")
-        boxes = pred.get("boxes", [])
-
-        if not image_id or not boxes:
+    for image_id in wanted:
+        item = scanned.get(image_id)
+        if not item:
             continue
+        detections = item["low_confidence_detections"] + item["high_confidence_detections"]
+        if not deployments.labels(detections, dataset["classes"]):
+            if request.to_correct:
+                done.add(image_id)
+            else:
+                unlabeled += 1
+        elif _label_scanned(dataset, item, request.to_correct):
+            approved += 1
+            done.add(image_id)
+        else:
+            kept += 1
+            done.add(image_id)
+    _remove_uncertain_images(request.dataset_id, done)
 
-        try:
-            annotation_id = f"{request.dataset_id}_{image_id}"
-            saved = AnnotationService.save_annotation(
-                annotation_id=annotation_id,
-                dataset_id=request.dataset_id,
-                image_id=image_id,
-                image_name=pred.get("filename", ""),
-                width=pred.get("width", 640),
-                height=pred.get("height", 640),
-                boxes=boxes,
-                split="train",
-                status="annotated",
-            )
-            if not saved:
-                continue
-            approved_ids.add(image_id)
-            approved_count += 1
-        except Exception as e:
-            logger.warning(f"Failed to approve prediction for image {image_id}: {e}")
-
-    _remove_uncertain_images(request.dataset_id, approved_ids)
-
-    remaining = _load_uncertain_images(request.dataset_id)
     return {
         "success": True,
-        "approved_count": approved_count,
-        "remaining_uncertain": len(remaining),
+        "approved_count": approved,
+        "unlabeled_count": unlabeled,
+        "already_labeled_count": kept,
+        "remaining_uncertain": len(_queue(request.dataset_id)),
     }
 
 
 @router.post("/reject")
-async def reject_predictions(
+def reject_predictions(
     request: RejectRequest,
     current_user: dict = Depends(get_current_user),
 ):
     """
-    Reject (discard) uncertain images without adding them to training data.
-    Removes the selected image_ids from the uncertain_images queue.
+    Take these images off the queue. A captured image is deleted; an image that
+    is already in the project stays there.
     """
-    from app.services.database import DatasetService as DS
-    dataset = DS.get_metadata(request.dataset_id)
-    if not dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found")
-    require_role(request.dataset_id, current_user["id"], dataset["user_id"], "annotator")
+    _require_project(request.dataset_id, current_user, "annotator")
+    deployments.discard(request.dataset_id, request.image_ids)
     _remove_uncertain_images(request.dataset_id, set(request.image_ids))
-    remaining = _load_uncertain_images(request.dataset_id)
     return {
         "success": True,
         "rejected_count": len(request.image_ids),
-        "remaining_uncertain": len(remaining),
+        "remaining_uncertain": len(_queue(request.dataset_id)),
     }
 
 
 @router.delete("/clear/{dataset_id}")
-async def clear_uncertain(
+def clear_uncertain(
     dataset_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Clear all uncertain predictions for a dataset."""
+    """Clear the images a scan found. Images captured from the live model stay."""
+    _require_project(dataset_id, current_user, "annotator")
     _save_uncertain_batch(dataset_id, [])
     return {"success": True, "message": "Cleared uncertain predictions"}

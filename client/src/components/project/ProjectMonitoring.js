@@ -46,7 +46,7 @@ export default function ProjectMonitoring({ dataset }) {
                 How your model behaves on real images, and whether those images still look like the ones it learned from.
             </PageHeader>
             {!hasData ? (
-                <EmptyState title="Nothing to show yet">Predictions you run from Deploy are logged here, with their confidence and classes.</EmptyState>
+                <EmptyState title="Nothing to show yet">Predictions from your live model, and ones you run under Deploy, are logged here with their confidence and classes.</EmptyState>
             ) : <>
                 <Stats items={[
                     ["Images checked", (stats.total_inferences || 0).toLocaleString()],

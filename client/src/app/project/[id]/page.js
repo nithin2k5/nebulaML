@@ -266,7 +266,7 @@ export default function ProjectPage() {
                         </TabsContent>
 
                         <TabsContent value="deploy" className="mt-0 h-full">
-                            <ProjectDeploy dataset={dataset} jobs={completedJobs} />
+                            <ProjectDeploy dataset={dataset} jobs={completedJobs} onNavigate={handleTabChange} />
                         </TabsContent>
 
                         <TabsContent value="active-learning" className="mt-0 h-full">

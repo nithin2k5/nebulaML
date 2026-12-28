@@ -1045,6 +1045,8 @@ async def delete_training_job(job_id: str, current_user: dict = Depends(get_curr
     job = _get_owned_job(job_id, current_user, minimum="admin")
     if job.get("status") in ("running", "pending"):
         raise HTTPException(status_code=400, detail="Cancel the job first; training is still in progress")
+    from app.api.v1.endpoints.deployments import require_not_live
+    require_not_live(job_id)
     training_jobs.pop(job_id, None)
     # Removing it from memory alone meant the row reloaded on the next
     # restart, so a deleted job came back.
