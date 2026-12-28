@@ -281,7 +281,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate, onSplit })
             </Section>
 
             <Section title="Augmentations" summary={<>
-                <p>Each change you turn on is applied to about half the images as they are frozen. The number of images stays the same.</p>
+                <p>Each change you turn on is applied to about half the training images as they are frozen. Validation and test images are never changed, so scores reflect real photos. The number of images stays the same.</p>
                 <p className="mt-3">Photos are turned upright using their camera data and kept at full size. They are resized during training.</p>
             </>}>
                 <div className="border-t">

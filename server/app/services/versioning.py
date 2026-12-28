@@ -296,7 +296,11 @@ class VersioningEngine:
         ocr_samples: Dict[str, List[Dict[str, str]]] = {"train": [], "val": [], "test": []}
 
         # 3. Apply Transformations & Save
-        pipeline = self._build_augmentation_pipeline(preprocessing, augmentations, task)
+        # Only training images are augmented. Validation and test images are what
+        # a run is scored on, so they stay as photographed: a flipped or blurred
+        # one measures the augmentation, and differs from one version to the next.
+        augmented = self._build_augmentation_pipeline(preprocessing, augmentations, task)
+        unaltered = self._build_augmentation_pipeline(preprocessing, {}, task)
         images = dataset['images']
 
         snapshot_rows = []
@@ -379,6 +383,7 @@ class VersioningEngine:
                     box_texts.append((box.get('text') or '').strip())
 
             # Apply Transformation
+            pipeline = augmented if split == 'train' else unaltered
             try:
                 if task == "segment":
                     # Vertices go in as pixels against the image actually on
