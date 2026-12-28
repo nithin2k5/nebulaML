@@ -1,9 +1,7 @@
 """Unit tests for the embedding primitives behind semantic search.
 
-None of these load CLIP. The model is a runtime download, so a test that
-needed it would fail on any machine without network — and the parts worth
-guarding (vector packing, similarity ranking, clustering, diversity sampling)
-are plain numpy anyway.
+None of these download CLIP, so they also run without a network. One builds a
+tiny model of the same kind; the rest is plain numpy.
 """
 
 import numpy as np
@@ -260,3 +258,30 @@ def test_nearest_member_picks_the_closest_row_to_a_centroid():
 def test_nearest_member_on_an_empty_cluster():
     matrix = np.vstack([_unit(1, 0)]).astype("float32")
     assert embeddings.nearest_member(matrix, [], _unit(1, 0)) is None
+
+
+def test_images_and_text_are_encoded_by_a_real_clip_model(monkeypatch, tmp_path):
+    """What the encoder returns has changed between transformers versions."""
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    from PIL import Image
+
+    small = {"hidden_size": 16, "intermediate_size": 16, "num_hidden_layers": 1, "num_attention_heads": 2}
+    model = transformers.CLIPModel(transformers.CLIPConfig(
+        text_config={**small, "vocab_size": 20, "max_position_embeddings": 8, "eos_token_id": 2},
+        vision_config={**small, "image_size": 16, "patch_size": 8}, projection_dim=6)).eval()
+
+    def processor(text=None, images=None, **options):
+        if images:
+            return {"pixel_values": torch.rand(len(images), 3, 16, 16)}
+        return {"input_ids": torch.tensor([[1, 5, 2]] * len(text)), "attention_mask": torch.ones(len(text), 3)}
+
+    monkeypatch.setattr(embeddings, "_load_model", lambda name: (model, processor))
+    paths = [tmp_path / "a.png", tmp_path / "b.png"]
+    for path in paths:
+        Image.new("RGB", (20, 20)).save(path)
+    kept, images = embeddings.embed_images(paths)
+    text = embeddings.embed_text(["a bus"])
+    assert kept == paths
+    assert images.shape == (2, 6) and text.shape == (1, 6)
+    np.testing.assert_allclose(np.linalg.norm(images, axis=1), 1, rtol=1e-5)

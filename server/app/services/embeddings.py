@@ -138,6 +138,11 @@ def _normalise(matrix: "np.ndarray") -> "np.ndarray":
     return (matrix / norms).astype(VECTOR_DTYPE)
 
 
+def _projected(features):
+    """The vectors themselves: transformers 5 returns them inside an output object."""
+    return getattr(features, "pooler_output", features)
+
+
 def embed_images(
     paths: Sequence[Path],
     model_name: str = DEFAULT_MODEL,
@@ -177,7 +182,7 @@ def embed_images(
         try:
             with torch.no_grad():
                 inputs = processor(images=images, return_tensors="pt")
-                features = model.get_image_features(**inputs)
+                features = _projected(model.get_image_features(**inputs))
             chunks.append(features.cpu().numpy().astype(VECTOR_DTYPE))
             ok_paths.extend(batch_ok)
         except Exception as e:
@@ -213,7 +218,7 @@ def embed_text(
                 padding=True,
                 truncation=True,
             )
-            features = model.get_text_features(**inputs)
+            features = _projected(model.get_text_features(**inputs))
         return _normalise(features.cpu().numpy().astype(VECTOR_DTYPE))
     except Exception as e:
         logger.error(f"Text embedding failed: {e}")
