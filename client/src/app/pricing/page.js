@@ -53,7 +53,7 @@ export default function PricingPage() {
           {plans.map((plan, index) => (
             <section key={plan.id} aria-labelledby={plan.id} className={cn("relative flex min-w-0 flex-col py-9 lg:pb-12",
               index > 0 && "border-t lg:border-t-0 lg:before:absolute lg:before:inset-y-0 lg:before:-left-[clamp(24px,3vw,48px)] lg:before:border-l")}>
-              <h2 id={plan.id} className="text-[clamp(24px,2vw,30px)] font-semibold tracking-[-.04em]">{plan.name}</h2>
+              <h2 id={plan.id} className="scroll-mt-28 text-[clamp(24px,2vw,30px)] font-semibold tracking-[-.04em]">{plan.name}</h2>
               <p className="mt-5 flex items-baseline gap-3">
                 <span className="text-[clamp(64px,7.4vw,112px)] font-semibold leading-[.9] tracking-[-.06em] tabular-nums">${plan.price}</span>
                 <span className="text-muted-foreground">a month</span>

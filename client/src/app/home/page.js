@@ -1,7 +1,9 @@
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { SiGithub } from "react-icons/si";
 import Header, { StartLink } from "./Header";
+import { allowances, plans } from "@/lib/plans";
 import Footer from "./Footer";
 import FalconLab from "./hero/FalconLab";
 import FalconMark from "./closing/FalconMark";
@@ -84,6 +86,30 @@ export default function HomePage() {
               <a href={API_REFERENCE} target="_blank" rel="noreferrer" className={s.link}>Read the API reference <ArrowRight size={17} aria-hidden="true" /></a>
             </div>
             <Near className={slots.console}><Console /></Near>
+          </div>
+        </section>
+
+        <section id="plans" className={s.models}>
+          <div className={s.wrap}>
+            <div className={s.split}>
+              <h2 className={s.h2}>Free until you need more room.</h2>
+              <p className={s.lead}>Every plan has the same features. Larger plans hold more images, train more often and let more people in.</p>
+            </div>
+            <ul className="border-t border-foreground">
+              {plans.map(plan => (
+                <li key={plan.id} className="border-b border-[#b4c1da]">
+                  <Link href={"/pricing#" + plan.id} className="group grid grid-cols-[1fr_auto] items-baseline gap-x-6 gap-y-3 py-7 hover:text-primary lg:grid-cols-[minmax(0,3fr)_minmax(0,7fr)_180px_18px] lg:gap-x-10 lg:py-9">
+                    <span className="text-[clamp(32px,4vw,60px)] font-semibold leading-none tracking-[-.05em]">{plan.name}</span>
+                    <span className="order-last col-span-2 grid gap-x-8 gap-y-1 text-muted-foreground sm:grid-cols-2 lg:order-none lg:col-span-1">
+                      {allowances(plan).map(([amount, label]) => <span key={label}><span className="font-medium text-foreground">{amount}</span> {label}</span>)}
+                    </span>
+                    <span className="whitespace-nowrap text-right"><span className="text-[clamp(32px,4vw,60px)] font-semibold leading-none tracking-[-.05em]">${plan.price}</span> <span className="text-muted-foreground">a month</span></span>
+                    <ArrowRight size={18} aria-hidden="true" className="hidden self-center transition-transform group-hover:translate-x-1 lg:block" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <Link href="/pricing" className={s.link + " mt-6"}>Compare plans <ArrowRight size={17} aria-hidden="true" /></Link>
           </div>
         </section>
 
