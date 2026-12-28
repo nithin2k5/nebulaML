@@ -1652,11 +1652,6 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
         current_step = 0
 
         for img in target_images:
-            if img.get("status") == "reviewed":
-                current_step += 1
-                auto_label_jobs[job_id]["progress"] = int((current_step / total_steps) * 100)
-                continue
-
             image_path = Path(img["path"])
             if not image_path.exists():
                 current_step += 1
@@ -1771,14 +1766,16 @@ async def auto_label_images(
 
     target_images = []
 
-    if image_ids == "all":
-        target_images = list(dataset.get("images", []))
-    else:
-        ids = image_ids.split(",")
-        target_images = [img for img in dataset.get("images", []) if img["id"] in ids]
+    # What a person drew or reviewed is never a target. "unlabeled" also leaves
+    # the suggestions of an earlier run alone; anything else replaces them.
+    replaceable = {"unlabeled"} if image_ids == "unlabeled" else {"unlabeled", "predicted"}
+    target_images = [img for img in dataset.get("images", []) if (img.get("status") or "unlabeled") in replaceable]
+    if image_ids not in ("all", "unlabeled"):
+        ids = set(image_ids.split(","))
+        target_images = [img for img in target_images if img["id"] in ids]
 
     if not target_images:
-        raise HTTPException(status_code=400, detail="No valid images selected for auto-labeling")
+        raise HTTPException(status_code=400, detail="There are no images left to label: labels you drew or reviewed are kept.")
 
     task_job_id = str(uuid.uuid4())
     _prune_finished_jobs(auto_label_jobs)

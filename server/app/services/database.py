@@ -394,10 +394,11 @@ class AnnotationService:
                 if not previous:
                     return False
                 if status == "predicted":
-                    # A reviewer may finish while auto-label inference is in flight.
+                    # A model's suggestion never replaces a person's labels, also
+                    # when they were drawn while the model was still running.
                     cursor.execute("SELECT status FROM annotations WHERE id = %s FOR UPDATE", (annotation_id,))
                     existing = cursor.fetchone()
-                    if existing and existing[0] == "reviewed":
+                    if existing and existing[0] in ("annotated", "reviewed"):
                         return False
                 labeled = bool(boxes) and status != "unlabeled"
                 delta = int(labeled) - int(bool(previous[0]))

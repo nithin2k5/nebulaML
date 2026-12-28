@@ -100,7 +100,7 @@ const content = {
       ["Find by text", "Type a name and a model finds matching objects."],
       ["Keypoint", "Click to place a point. Points are saved, but no model here trains on them."],
     ]} />
-    <p>You can also label many images at once with a model you already have. Check what it proposes: a model learns from wrong labels as readily as from right ones.</p>
+    <p>You can also label many images at once with a model you already have. It only fills images you have not labeled yourself. Check what it proposes: a model learns from wrong labels as readily as from right ones.</p>
     <Heading>Keyboard shortcuts</Heading>
     <Rows items={[
       ["1 to 9", "Choose a class"], ["S", "Save"], ["← and →", "Previous and next image"],

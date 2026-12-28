@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Choice } from "@/components/ui/page";
 import { Slider } from "@/components/ui/slider";
 import {
     Select,
@@ -24,14 +25,18 @@ import {
 import { toast } from "sonner";
 import { API_ENDPOINTS } from "@/lib/config";
 
-export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete }) {
+export default function AutoLabelModal({ isOpen, onClose, datasetId, images, onComplete }) {
     const { token } = useAuth();
     const [loading, setLoading] = useState(false);
     const [progress, setProgress] = useState(0);
     const [models, setModels] = useState([]);
     const [selectedModel, setSelectedModel] = useState("yolov8n.pt");
     const [confidence, setConfidence] = useState(0.25);
-    const [target, setTarget] = useState("all"); // 'all' or 'unlabeled' (though currently backend supports 'all' or 'ids')
+    const [target, setTarget] = useState("unlabeled"); // or "all", which also replaces earlier suggestions
+    const count = status => images.filter(image => (image.status || "unlabeled") === status).length;
+    const unlabeled = count("unlabeled");
+    const suggested = count("predicted");
+    const chosen = suggested && target === "all" ? unlabeled + suggested : unlabeled;
 
     const fetchModels = useCallback(async () => {
         try {
@@ -58,7 +63,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
         try {
             const formData = new FormData();
             formData.append("dataset_id", datasetId);
-            formData.append("image_ids", "all"); // For now, we only support labeling all images in the frontend UI
+            formData.append("image_ids", target);
             formData.append("model_name", selectedModel);
             formData.append("confidence", confidence);
 
@@ -68,9 +73,8 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                 body: formData,
             });
 
-            if (!res.ok) throw new Error("Auto-labeling failed");
-
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Try again.");
             if (data.job_id) {
                 const interval = setInterval(async () => {
                     try {
@@ -120,9 +124,17 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
             <DialogContent className="sm:max-w-[520px]">
                 <DialogHeader>
                     <DialogTitle>Auto-label</DialogTitle>
-                    <DialogDescription>A model draws the first boxes on every image. You review and approve them.</DialogDescription>
+                    <DialogDescription>A model suggests the first boxes. You review and approve them. Labels you drew or reviewed are never changed.</DialogDescription>
                 </DialogHeader>
                 <div className="space-y-6 py-2">
+                    {suggested > 0 ? (
+                        <div role="group" aria-label="Images to label" className="border-t">
+                            <Choice selected={target === "unlabeled"} onClick={() => setTarget("unlabeled")} disabled={loading} title={`Images without labels (${unlabeled})`} />
+                            <Choice selected={target === "all"} onClick={() => setTarget("all")} disabled={loading} title={`Also images with unchecked suggestions (${suggested})`}>
+                                Replaces what an earlier model suggested there.
+                            </Choice>
+                        </div>
+                    ) : <p className="text-[15px]">{unlabeled ? `${unlabeled} image${unlabeled === 1 ? " has" : "s have"} no labels yet.` : "Every image already has labels."}</p>}
                     <div>
                         <Label id="auto-model" className="mb-2 block">Model</Label>
                         <Select value={selectedModel} onValueChange={setSelectedModel}>
@@ -145,7 +157,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                 </div>
                 <DialogFooter>
                     <Button variant="outline" onClick={onClose} disabled={loading}>Cancel</Button>
-                    <Button onClick={handleAutoLabel} disabled={loading}>{loading ? "Labeling…" : "Start auto-labeling"}</Button>
+                    <Button onClick={handleAutoLabel} disabled={loading || !chosen}>{loading ? "Labeling…" : "Start auto-labeling"}</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>

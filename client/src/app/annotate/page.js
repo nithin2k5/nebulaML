@@ -492,7 +492,7 @@ function AnnotationToolContent() {
   }, []);
 
   const [datasetFailed, setDatasetFailed] = useState(false);
-  const fetchDataset = useCallback(async () => {
+  const fetchDataset = useCallback(async ({ stay = false } = {}) => {
     if (!datasetId || !token) return;
     try {
       setDatasetFailed(false);
@@ -506,6 +506,7 @@ function AnnotationToolContent() {
       // The detail endpoint already joins annotation status for every image.
       const rows = data.images || [];
       setImages(rows);
+      if (stay) return;
       const asked = rows.findIndex(img => img.id === initialImage);
       const first = asked >= 0 ? asked : rows.findIndex(img => img.status === initialFilter);
       if (first >= 0) setCurrentImageIndex(first);
@@ -2545,7 +2546,7 @@ function AnnotationToolContent() {
 
             <div className="border-t px-4 py-2">
               {[
-                ["Auto-label all images", async () => { if (await readyToLeave()) setShowAutoLabel(true); }],
+                ["Auto-label images", async () => { if (await readyToLeave()) setShowAutoLabel(true); }],
                 ["Copy these labels to every image", () => setShowPropagateModal(true), boxes.length === 0],
                 ["Generate a version to train on", async () => {
                   if (!datasetId) return;
@@ -2569,8 +2570,10 @@ function AnnotationToolContent() {
         isOpen={showAutoLabel}
         onClose={() => setShowAutoLabel(false)}
         datasetId={datasetId}
-        onComplete={() => {
+        images={images}
+        onComplete={async () => {
           fetchStats();
+          await fetchDataset({ stay: true });
           loadImage(currentImageIndex); // Reload current image if it was auto-labeled
         }}
       />
