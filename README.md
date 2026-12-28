@@ -321,7 +321,8 @@ make lint         # ruff + eslint
 make check        # format, lint, test
 ```
 
-CI runs the backend lint gate and unit tests on Python 3.11, and lints and
+CI runs the backend lint gate, the unit tests and the integration tests (against
+MySQL 8.4) on Python 3.11, and lints and
 builds the client on Node 20.
 
 ## 🤝 Contributing
@@ -374,7 +375,8 @@ exports and embedding builds still keeps process-local state, so keep one API
 process for those workflows. Training workers scale independently.
 
 For integration tests, point `NEBULA_TEST_MYSQL_SOCKET` at an isolated MySQL
-test socket with local root access. Set `NEBULA_TEST_MYSQL_PASSWORD` if the
+test socket with local root access, or set `NEBULA_TEST_MYSQL_HOST` and
+`NEBULA_TEST_MYSQL_PORT`. Set `NEBULA_TEST_MYSQL_PASSWORD` if the
 test account requires a password. Run `pytest -m integration` at the repository
 root. Each database fixture creates and removes its own schema.
 

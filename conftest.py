@@ -40,10 +40,14 @@ def isolated_mysql(monkeypatch, tmp_path):
 
     monkeypatch.chdir(tmp_path)
     socket = os.getenv("NEBULA_TEST_MYSQL_SOCKET")
-    if not socket:
-        pytest.skip("Set NEBULA_TEST_MYSQL_SOCKET to an isolated local MySQL test socket")
+    host = os.getenv("NEBULA_TEST_MYSQL_HOST")
+    if not socket and not host:
+        pytest.skip("Set NEBULA_TEST_MYSQL_SOCKET or NEBULA_TEST_MYSQL_HOST to an isolated MySQL")
     db = "nebula_test_" + uuid.uuid4().hex
-    options = {"unix_socket": socket, "user": "root"}
+    where = {"unix_socket": socket} if socket else {
+        "host": host, "port": int(os.getenv("NEBULA_TEST_MYSQL_PORT", "3306"))
+    }
+    options = {**where, "user": "root"}
     if password := os.getenv("NEBULA_TEST_MYSQL_PASSWORD"):
         options["password"] = password
     with mysql.connector.connect(**options, autocommit=True) as conn, conn.cursor() as cursor:
