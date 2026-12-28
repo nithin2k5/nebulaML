@@ -94,6 +94,7 @@ class UserResponse(BaseModel):
     role: str
     permissions: list[str]
     created_at: str
+    email_alerts: bool
 
 
 class TokenResponse(BaseModel):
@@ -564,8 +565,21 @@ async def get_me(current_user: dict = Depends(get_current_user)):
         "email": current_user["email"],
         "role": current_user["role"],
         "permissions": get_role_permissions(current_user["role"]),
-        "created_at": str(current_user["created_at"])
+        "created_at": str(current_user["created_at"]),
+        "email_alerts": bool(current_user["email_alerts"]),
     }
+
+
+class EmailAlertsRequest(BaseModel):
+    enabled: bool
+
+
+@router.put("/me/email-alerts")
+def set_email_alerts(request: EmailAlertsRequest, current_user: dict = Depends(get_current_user)):
+    """Turn training and plan emails on or off. Sign-in codes are always sent."""
+    with db_cursor(commit=True) as cursor:
+        cursor.execute("UPDATE users SET email_alerts = %s WHERE id = %s", (request.enabled, current_user["id"]))
+    return {"email_alerts": request.enabled}
 
 
 class UpdateProfileRequest(BaseModel):

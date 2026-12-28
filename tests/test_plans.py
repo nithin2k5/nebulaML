@@ -237,6 +237,7 @@ def test_an_admin_assigns_a_plan(isolated_mysql):
 def test_existing_accounts_are_migrated_to_free(isolated_mysql):
     from app.db import session
 
-    isolated_mysql.execute("ALTER TABLE users DROP COLUMN plan")
+    isolated_mysql.execute("ALTER TABLE users DROP COLUMN plan, DROP COLUMN email_alerts")
     assert session.create_tables()
     assert scalar(isolated_mysql, "SELECT plan FROM users WHERE id=1") == "free"
+    assert scalar(isolated_mysql, "SELECT email_alerts FROM users WHERE id=1") == 1

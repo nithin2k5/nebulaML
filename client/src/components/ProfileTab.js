@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import EmailAlerts from "@/components/EmailAlerts";
 import PlanUsage from "@/components/PlanUsage";
 import { PageHeader, Stats } from "@/components/ui/page";
 import { Check, X } from "lucide-react";
@@ -321,6 +322,7 @@ export default function ProfileTab() {
                             <InfoRow label="Role">
                                 <p className="sm:leading-9">{ROLES[role] || role} <span className="text-[15px] text-muted-foreground">· Managed by administrators</span></p>
                             </InfoRow>
+                            <InfoRow label="Email alerts"><EmailAlerts /></InfoRow>
                             {memberSince && <InfoRow label="Member since"><p className="sm:leading-9">{memberSince}</p></InfoRow>}
                         </div>
                 </section>

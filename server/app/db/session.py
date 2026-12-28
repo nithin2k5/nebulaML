@@ -221,13 +221,20 @@ def migrate_users_otp_columns(connection) -> None:
         raise
 
 
-def migrate_users_plan(connection) -> None:
-    """Accounts created before plans existed start on the free one."""
+USER_COLUMNS = (
+    ("plan", "VARCHAR(16) NOT NULL DEFAULT 'free'"),
+    ("email_alerts", "BOOLEAN NOT NULL DEFAULT TRUE"),
+)
+
+
+def migrate_users_columns(connection) -> None:
+    """Give accounts created before plans and email alerts their defaults."""
     with connection.cursor() as cursor:
-        cursor.execute("SHOW COLUMNS FROM users LIKE 'plan'")
-        if not cursor.fetchone():
-            cursor.execute("ALTER TABLE users ADD COLUMN plan VARCHAR(16) NOT NULL DEFAULT 'free'")
-            logger.info("Migrated: added users.plan")
+        for column, ddl in USER_COLUMNS:
+            cursor.execute(f"SHOW COLUMNS FROM users LIKE '{column}'")
+            if not cursor.fetchone():
+                cursor.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl}")
+                logger.info(f"Migrated: added users.{column}")
     connection.commit()
 
 
@@ -421,6 +428,7 @@ def create_tables():
                 password_hash VARCHAR(255) NOT NULL,
                 role ENUM('admin', 'user', 'viewer') DEFAULT 'user',
                 plan VARCHAR(16) NOT NULL DEFAULT 'free',
+                email_alerts BOOLEAN NOT NULL DEFAULT TRUE,
                 is_verified BOOLEAN DEFAULT FALSE,
                 verification_code VARCHAR(6),
                 verification_code_expires TIMESTAMP NULL,
@@ -452,7 +460,7 @@ def create_tables():
         """)
         logger.info("✓ Table 'pending_registrations' ready")
         migrate_users_otp_columns(connection)
-        migrate_users_plan(connection)
+        migrate_users_columns(connection)
 
         # Training runs started per account and month (UTC). Separate from
         # training_jobs, whose rows go away when a job is deleted.
@@ -462,6 +470,18 @@ def create_tables():
                 period CHAR(7) NOT NULL,
                 training_runs INT NOT NULL DEFAULT 0,
                 PRIMARY KEY (user_id, period),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        """)
+
+        # "Nearly used" emails already sent, so each goes out once a month.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS plan_alerts (
+                user_id INT NOT NULL,
+                resource VARCHAR(32) NOT NULL,
+                period CHAR(7) NOT NULL,
+                plan VARCHAR(16) NOT NULL,
+                PRIMARY KEY (user_id, resource, period, plan),
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         """)

@@ -3,6 +3,7 @@ import os
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from typing import Sequence, Tuple
 
 from dotenv import load_dotenv
 from pydantic import EmailStr
@@ -193,4 +194,58 @@ def send_project_invite_email(to_email: EmailStr, inviter_name: str, project_nam
     except Exception as e:
         logger.error(f"Failed to send invite email: {str(e)}")
         logger.info(f"Mock Fallback Link: {invite_link}")
+        return False
+
+
+def send_alert_email(
+    to_email: str, subject: str, heading: str, text: str,
+    facts: Sequence[Tuple[str, str]], link_label: str, link: str, settings_link: str,
+) -> bool:
+    """Send an alert the account can turn off, as plain text and HTML."""
+    subject = " ".join(subject.split())  # a project name may hold a line break
+    plain = "\n\n".join([
+        heading, text, "\n".join(f"{name}: {value}" for name, value in facts),
+        f"{link_label}: {link}", f"Turn these emails off in your profile: {settings_link}",
+    ])
+    if not SMTP_HOST:
+        logger.info("Email is not configured. Would have sent to %s: %s\n%s", to_email, subject, plain)
+        return True
+
+    esc = html.escape
+    rows = "".join(
+        f'<tr><td style="padding:12px 16px 12px 0;border-top:1px solid #d5dff3;color:#51607c;">{esc(name)}</td>'
+        f'<td align="right" style="padding:12px 0;border-top:1px solid #d5dff3;font-weight:600;">{esc(value)}</td></tr>'
+        for name, value in facts
+    )
+    body = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{esc(subject)}</title></head>
+<body style="margin:0;padding:0;background:#f4f7fe;font-family:{THEME_FONT};color:#0a1743;font-size:16px;line-height:1.55;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #d5dff3;border-radius:4px;"><tr><td style="padding:32px;">
+<p style="margin:0 0 28px;font-size:18px;font-weight:600;color:#2254ed;">NebulaML</p>
+<h1 style="margin:0 0 12px;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-0.03em;">{esc(heading)}</h1>
+<p style="margin:0 0 24px;color:#51607c;">{esc(text)}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:28px;border-bottom:1px solid #d5dff3;font-size:15px;">{rows}</table>
+<a href="{esc(link, quote=True)}" style="display:inline-block;padding:13px 20px;background:#2254ed;border-radius:4px;color:#ffffff;font-weight:600;text-decoration:none;">{esc(link_label)}</a>
+<p style="margin:32px 0 0;font-size:13px;color:#51607c;">You can <a href="{esc(settings_link, quote=True)}" style="color:#2254ed;">turn these emails off in your profile</a>.</p>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>"""
+    message = MIMEMultipart("alternative")
+    message["From"] = SMTP_FROM_EMAIL
+    message["To"] = to_email
+    message["Subject"] = subject
+    message.attach(MIMEText(plain, "plain"))
+    message.attach(MIMEText(body, "html"))
+    try:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as server:
+            server.starttls()
+            if SMTP_USERNAME and SMTP_PASSWORD:
+                server.login(SMTP_USERNAME, SMTP_PASSWORD)
+            server.send_message(message)
+        return True
+    except Exception as exc:
+        logger.error("Could not send the alert '%s': %s", subject, exc)
         return False

@@ -241,7 +241,7 @@ def test_session_and_profile_include_permissions(role, monkeypatch):
     from app.api.v1.endpoints import auth
 
     account = {"id": 17, "username": "member", "role": role, "email": "member@example.org",
-               "created_at": "2026-01-01"}
+               "created_at": "2026-01-01", "email_alerts": 1}
     monkeypatch.setattr(RefreshTokenService, "issue", lambda *_: "test-id")
     expected = rbac.get_role_permissions(role)
     assert auth._issue_token_pair(account)["user"]["permissions"] == expected

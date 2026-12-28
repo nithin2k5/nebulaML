@@ -11,6 +11,7 @@ from mysql.connector import Error
 
 from app.core import plans
 from app.db.session import db_cursor, get_db_connection
+from app.services import notifications
 
 logger = logging.getLogger(__name__)
 
@@ -46,13 +47,14 @@ class DatasetService:
 
         try:
             cursor = connection.cursor()
-            plans.check_projects(cursor, user_id)
+            alert = plans.claim_alert(cursor, plans.check_projects(cursor, user_id))
             cursor.execute("""
                 INSERT INTO datasets (id, user_id, name, description, classes, total_images, annotated_images)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
             """, (dataset_id, user_id, name, description, json.dumps(classes), 0, 0))
             connection.commit()
             cursor.close()
+            notifications.plan_nearly_used(alert)
             return True
         except Error as e:
             logger.error(f"Error creating dataset: {e}")
@@ -273,7 +275,7 @@ class DatasetService:
         if not images:
             return
         with db_cursor(commit=True) as cursor:
-            plans.check_images(cursor, dataset_id, len(images))
+            alert = plans.claim_alert(cursor, plans.check_images(cursor, dataset_id, len(images)))
             labeled = sum(bool(img.get("boxes")) for img in images)
             cursor.execute("""
                 UPDATE datasets SET total_images = total_images + %s,
@@ -298,6 +300,7 @@ class DatasetService:
                             (id, dataset_id, image_id, image_name, width, height, boxes)
                         VALUES (%s, %s, %s, %s, %s, %s, %s)
                     """, annotations)
+        notifications.plan_nearly_used(alert)
 
     @staticmethod
     def get_dataset_images(dataset_id: str) -> List[Dict]:

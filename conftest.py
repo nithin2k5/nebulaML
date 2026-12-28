@@ -27,6 +27,16 @@ if str(SERVER_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVER_ROOT))
 
 
+@pytest.fixture(autouse=True)
+def alerts(monkeypatch):
+    """Collect email alerts instead of sending them from a background thread."""
+    from app.services import notifications
+
+    queued = []
+    monkeypatch.setattr(notifications, "_submit", lambda send, *args: queued.append((send, *args)))
+    return queued
+
+
 @pytest.fixture
 def isolated_mysql(monkeypatch, tmp_path):
     """Provision an isolated schema for local socket integration tests."""

@@ -9,6 +9,7 @@ from app.api.v1.endpoints import training
 from app.core.access import require_role
 from app.core.config import settings
 from app.core.license_policy import require_model_allowed
+from app.services import notifications
 from app.services import training_queue as queue
 from app.services.database import DatasetService
 
@@ -69,7 +70,8 @@ async def run_one(slot, device=None):
             await training.run_training(job_id, yaml, config)
     except Exception as exc:
         logger.exception("Could not execute training job %s", job_id)
-        queue.save(job_id, {"status": "failed", "error": str(exc)})
+        if queue.save(job_id, {"status": "failed", "error": str(exc)}):
+            notifications.training_ended(job_id)
     finally:
         stop.set()
         if monitor:

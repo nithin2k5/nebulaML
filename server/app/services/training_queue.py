@@ -3,6 +3,7 @@
 import json
 
 from app.db.session import db_cursor
+from app.services import notifications
 
 MAX_SLOTS = 2
 MAX_OUTSTANDING = 64
@@ -47,6 +48,14 @@ def claim(slot, device=None):
     """
     if slot not in range(1, MAX_SLOTS + 1):
         raise ValueError("Invalid worker slot")
+    expired = []
+    job = _claim(slot, device, expired)
+    for job_id in expired:
+        notifications.training_ended(job_id)
+    return job
+
+
+def _claim(slot, device, expired):
     with db_cursor(commit=True) as cursor:
         _serialize(cursor)
         cursor.execute("""
@@ -59,6 +68,7 @@ def claim(slot, device=None):
                 WHERE id=%s
             """, (job_id,))
             cursor.execute("DELETE FROM training_queue WHERE job_id=%s", (job_id,))
+            expired.append(job_id)
         cursor.execute("SELECT 1 FROM training_queue WHERE slot=%s FOR UPDATE", (slot,))
         if cursor.fetchone():
             return None

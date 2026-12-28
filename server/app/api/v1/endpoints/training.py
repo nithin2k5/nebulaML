@@ -17,7 +17,7 @@ from app.api.v1.endpoints.auth import get_current_user
 from app.core import plans
 from app.core.config import settings
 from app.core.license_policy import project_policy, require_model_allowed
-from app.services import training_queue
+from app.services import notifications, training_queue
 from app.services import webhooks as webhook_service
 
 # Import trainer
@@ -81,9 +81,10 @@ def _ensure_jobs_loaded():
             for jid, jdata in persisted.items():
                 if jdata.get("status") in ("running", "pending"):
                     jdata["status"] = "failed"
-                    jdata["error"] = "orphaned_on_restart"
+                    jdata["error"] = notifications.RESTARTED
                     try:
-                        TrainingJobService.upsert_job(jid, jdata)
+                        if TrainingJobService.upsert_job(jid, jdata):
+                            notifications.training_ended(jid)
                     except Exception:
                         pass
             training_jobs.update(persisted)
@@ -718,6 +719,11 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
         # downstream reads this after the run.
         _cleanup_job_workspace(job_id)
 
+        # A worker that lost its lease stops as "cancelled", but the run is stored
+        # as failed and whoever expired the lease has already sent the email.
+        if final_status != "cancelled":
+            notifications.training_ended(job_id)
+
         # Notify subscribers. A run takes minutes to hours and nothing was
         # watching it except a browser tab, so this is the first point at
         # which finishing is observable from outside the app.
@@ -874,6 +880,7 @@ async def run_auto_retrain(job_id: str, dataset_id: str, config: TrainingConfig,
             job.update({"status": "failed", "error": str(e), "failed_at": datetime.now().isoformat()})
             _persist_job(job_id)
             plans.release_training_run(job.get("user_id"))
+            notifications.training_ended(job_id)
         webhook_service.emit(
             dataset_id,
             "training.failed",

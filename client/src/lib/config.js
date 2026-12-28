@@ -105,6 +105,7 @@ export const API_ENDPOINTS = {
         ME: `${API_BASE_URL}/api/auth/me`,
         UPDATE_PROFILE: `${API_BASE_URL}/api/auth/me`,
         STATS: `${API_BASE_URL}/api/auth/me/stats`,
+        EMAIL_ALERTS: `${API_BASE_URL}/api/auth/me/email-alerts`,
         API_KEYS: `${API_BASE_URL}/api/auth/api-keys`,
         API_KEYS_REVOKE: (id) => `${API_BASE_URL}/api/auth/api-keys/${id}`,
     },

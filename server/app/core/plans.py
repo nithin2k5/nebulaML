@@ -21,12 +21,13 @@ taken before the lock was granted.
 
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from fastapi import HTTPException
 
 from app.core.config import settings
 from app.db.session import db_cursor
+from app.services import notifications
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,23 @@ PLANS = {
         Plan("team", "Team", 79, projects=None, images=200_000, training_runs=500, teammates=25),
     )
 }
+
+
+# Email the owner once this much of a limit is used.
+ALERT_PERCENT = 80
+
+
+class Usage(NamedTuple):
+    """What an owner will have used of one limit once the addition is made."""
+
+    owner_id: int
+    plan: Plan
+    resource: str  # the name of the limit on Plan
+    used: int
+
+    @property
+    def limit(self) -> int:
+        return getattr(self.plan, self.resource)
 
 
 class PlanLimitError(HTTPException):
@@ -95,11 +113,27 @@ def _lock_owner(cursor, owner_id: Optional[int]) -> Optional[Plan]:
     return None if is_unlimited(role) else get_plan(plan_id)
 
 
-def check_projects(cursor, owner_id: Optional[int]) -> None:
+def claim_alert(cursor, usage: Optional[Usage]) -> Optional[Usage]:
+    """Return *usage* if its owner should be emailed about it, else None.
+
+    At most once a month for each limit and plan. The claim is part of the
+    addition's transaction, so pass the result to
+    `notifications.plan_nearly_used` only after the commit.
+    """
+    if usage is None or usage.used * 100 < usage.limit * ALERT_PERCENT:
+        return None
+    cursor.execute(
+        "INSERT IGNORE INTO plan_alerts (user_id, resource, period, plan) VALUES (%s, %s, %s, %s)",
+        (usage.owner_id, usage.resource, current_period(), usage.plan.id),
+    )
+    return usage if cursor.rowcount == 1 else None
+
+
+def check_projects(cursor, owner_id: Optional[int]) -> Optional[Usage]:
     """Refuse a new project over the owner's limit."""
     plan = _lock_owner(cursor, owner_id)
     if plan is None or plan.projects is None:
-        return
+        return None
     cursor.execute("SELECT COUNT(*) FROM datasets WHERE user_id = %s LOCK IN SHARE MODE", (owner_id,))
     used = _value(cursor)
     if used >= plan.projects:
@@ -107,17 +141,18 @@ def check_projects(cursor, owner_id: Optional[int]) -> None:
             f"The {plan.name} plan allows {plan.projects} projects and you have {used}. "
             "Delete a project or move to a larger plan."
         )
+    return Usage(owner_id, plan, "projects", used + 1)
 
 
-def check_images(cursor, dataset_id: str, adding: int) -> None:
+def check_images(cursor, dataset_id: str, adding: int) -> Optional[Usage]:
     """Refuse *adding* images if they would pass the project owner's limit."""
     if not settings.enforce_plan_limits:
-        return
+        return None
     cursor.execute("SELECT user_id FROM datasets WHERE id = %s", (dataset_id,))
     owner_id = _value(cursor) or None
     plan = _lock_owner(cursor, owner_id)
     if plan is None or plan.images is None:
-        return
+        return None
     cursor.execute(
         "SELECT SUM(total_images) FROM datasets WHERE user_id = %s LOCK IN SHARE MODE", (owner_id,)
     )
@@ -129,6 +164,7 @@ def check_images(cursor, dataset_id: str, adding: int) -> None:
             + (f"and has room for {left:,} more, not {adding:,}. " if left else "and is full. ")
             + "Remove images or move to a larger plan."
         )
+    return Usage(owner_id, plan, "images", used + adding)
 
 
 def require_image_room(dataset_id: str, adding: int = 1) -> None:
@@ -164,7 +200,7 @@ def reserve_training_run(owner_id: Optional[int]) -> None:
     """
     if owner_id is None:
         return
-    period = current_period()
+    period, alert = current_period(), None
     with db_cursor(commit=True) as cursor:
         plan = _lock_owner(cursor, owner_id)
         if plan is not None and plan.training_runs is not None:
@@ -172,17 +208,20 @@ def reserve_training_run(owner_id: Optional[int]) -> None:
                 "SELECT training_runs FROM plan_usage WHERE user_id = %s AND period = %s FOR UPDATE",
                 (owner_id, period),
             )
-            if _value(cursor) >= plan.training_runs:
+            used = _value(cursor)
+            if used >= plan.training_runs:
                 raise PlanLimitError(
                     f"The project owner's {plan.name} plan includes {plan.training_runs} training runs "
                     "a month, and they are used. The count resets on the 1st (UTC), or move to a "
                     "larger plan."
                 )
+            alert = claim_alert(cursor, Usage(owner_id, plan, "training_runs", used + 1))
         cursor.execute(
             "INSERT INTO plan_usage (user_id, period, training_runs) VALUES (%s, %s, 1) "
             "ON DUPLICATE KEY UPDATE training_runs = training_runs + 1",
             (owner_id, period),
         )
+    notifications.plan_nearly_used(alert)
 
 
 def release_training_run(owner_id: Optional[int]) -> None:

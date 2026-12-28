@@ -291,8 +291,18 @@ no limits.
   `tests/test_plans.py` fails if they differ.
 - **Changing an account's plan:** there is no online payment. An administrator
   sets the plan under Settings, or with `PUT /api/plans/assign`.
+- **Email alerts:** the owner is emailed once 80% of a limit is used, at most
+  once a month for each limit. See below.
 - **Your own server:** set `ENFORCE_PLAN_LIMITS=false` in `server/.env` to
   remove every limit.
+
+## ✉️ Email alerts
+
+NebulaML emails whoever started a training run when it finishes or fails, and
+a project owner when 80% of a plan limit is used. Alerts use the same `SMTP_*`
+settings as sign-in codes, and link to `FRONTEND_URL`. Without `SMTP_HOST` they
+are only written to the server log. Each account can turn them off in its
+profile.
 
 ## 🤖 Assistant configuration
 
