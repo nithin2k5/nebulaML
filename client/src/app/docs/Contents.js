@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { groups } from "./sections";
 
@@ -28,12 +28,12 @@ export default function Contents() {
   const [current, setCurrent] = useState(topics[0][0]);
   const menu = useRef(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => { // stops listening before the page and the ref are removed
     function track() {
       const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
       // The end of the page can be too short to scroll the last topics up to the line.
       const line = end ? innerHeight : 180;
-      setCurrent((topics.findLast(([id]) => document.getElementById(id).getBoundingClientRect().top < line) || topics[0])[0]);
+      setCurrent((topics.findLast(([id]) => document.getElementById(id)?.getBoundingClientRect().top < line) || topics[0])[0]);
     }
     function outside(event) {
       if (!menu.current.contains(event.target)) menu.current.open = false;

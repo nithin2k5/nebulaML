@@ -37,7 +37,7 @@ export function StartLink({ className = s.primary }) {
 function ProductMenu({ current, home }) {
   const [open, setOpen] = useState(false);
   const root = useRef(null);
-  useEffect(() => {
+  useLayoutEffect(() => { // stops listening before the ref is cleared
     if (!open) return;
     const outside = event => { if (!root.current.contains(event.target)) setOpen(false); };
     document.addEventListener("pointerdown", outside);
