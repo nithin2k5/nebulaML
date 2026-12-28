@@ -229,7 +229,7 @@ const content = {
   </>,
 
   webhooks: <>
-    <p>A webhook tells your own server when something happens in a project. Add one under <b>Webhooks</b>. The address must use https and be reachable from the internet.</p>
+    <p>A webhook tells your own server when something happens in a project. Add one under <b>Webhooks</b>. The address must use https and be reachable from the internet. Redirects are not followed, so give the final address.</p>
     <Rows code items={[
       ["training.completed", "A run finished."],
       ["training.failed", "A run stopped with an error."],

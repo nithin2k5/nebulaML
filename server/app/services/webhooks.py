@@ -106,9 +106,8 @@ def validate_url(url: str) -> str:
     private address. The host is resolved here and every address it answers
     with is checked, because a public name can resolve to a private address.
 
-    This cannot close the window completely — DNS can return a different
-    answer at delivery time than it did at validation time — but it rejects
-    the straightforward cases rather than none of them.
+    Delivery checks again, since DNS can answer differently by then. That
+    leaves only the moment between the check and the connection.
     """
     cleaned = (url or "").strip()
     if not cleaned:
@@ -308,20 +307,27 @@ def deliver(webhook: Dict, event: str, payload: Dict, delivery_id: str) -> bool:
 
     for attempt in range(MAX_ATTEMPTS):
         try:
+            # Checked again because the name may point elsewhere by now, and
+            # never redirected, because only this address was checked.
+            validate_url(webhook["url"])
             response = requests.post(
-                webhook["url"], data=body, headers=headers, timeout=REQUEST_TIMEOUT
+                webhook["url"], data=body, headers=headers, timeout=REQUEST_TIMEOUT,
+                allow_redirects=False,
             )
             status = response.status_code
             if 200 <= status < 300:
                 _record_attempt(webhook["id"], True, status, None)
                 return True
             error = f"HTTP {status}"
+            if 300 <= status < 400:
+                error += ": the address redirects. Use the one it leads to."
+                break
             # A 4xx other than 429 is the receiver rejecting the payload
             # itself; replaying it unchanged will be rejected the same way.
             if 400 <= status < 500 and status != 429:
                 break
-        except requests.RequestException as e:
-            error = str(e)
+        except (requests.RequestException, WebhookValidationError) as e:
+            status, error = None, str(e)
 
         if attempt < len(RETRY_BACKOFF):
             time.sleep(RETRY_BACKOFF[attempt])

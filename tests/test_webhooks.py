@@ -180,21 +180,27 @@ def _no_sleep(monkeypatch):
     monkeypatch.setattr(webhooks.time, "sleep", lambda _s: None)
 
 
+@pytest.fixture
+def _public():
+    with _resolving_to("93.184.216.34"):
+        yield
+
+
 class _Response:
     def __init__(self, status_code):
         self.status_code = status_code
 
 
-def test_a_2xx_is_a_successful_delivery():
+def test_a_2xx_is_a_successful_delivery(_public):
     with patch.object(webhooks.requests, "post", return_value=_Response(200)) as post:
         assert webhooks.deliver(HOOK, "training.completed", {"a": 1}, "d1") is True
     assert post.call_count == 1
 
 
-def test_the_signed_body_matches_the_signature_header():
+def test_the_signed_body_matches_the_signature_header(_public):
     captured = {}
 
-    def fake_post(url, data=None, headers=None, timeout=None):
+    def fake_post(url, data=None, headers=None, timeout=None, allow_redirects=True):
         captured["data"] = data
         captured["headers"] = headers
         return _Response(204)
@@ -213,13 +219,13 @@ def test_the_signed_body_matches_the_signature_header():
     assert captured["headers"][webhooks.EVENT_HEADER] == "drift.detected"
 
 
-def test_a_5xx_is_retried_to_the_attempt_limit():
+def test_a_5xx_is_retried_to_the_attempt_limit(_public):
     with patch.object(webhooks.requests, "post", return_value=_Response(500)) as post:
         assert webhooks.deliver(HOOK, "training.completed", {}, "d3") is False
     assert post.call_count == webhooks.MAX_ATTEMPTS
 
 
-def test_a_4xx_is_not_retried():
+def test_a_4xx_is_not_retried(_public):
     # The receiver rejected the payload itself; replaying it unchanged gets
     # the same answer and just burns timeouts.
     with patch.object(webhooks.requests, "post", return_value=_Response(400)) as post:
@@ -227,13 +233,13 @@ def test_a_4xx_is_not_retried():
     assert post.call_count == 1
 
 
-def test_a_429_is_retried_even_though_it_is_a_4xx():
+def test_a_429_is_retried_even_though_it_is_a_4xx(_public):
     with patch.object(webhooks.requests, "post", return_value=_Response(429)) as post:
         assert webhooks.deliver(HOOK, "training.completed", {}, "d5") is False
     assert post.call_count == webhooks.MAX_ATTEMPTS
 
 
-def test_a_connection_error_is_retried_and_does_not_escape():
+def test_a_connection_error_is_retried_and_does_not_escape(_public):
     # deliver() runs on a pool thread, where an exception would be swallowed.
     with patch.object(
         webhooks.requests, "post", side_effect=requests.ConnectionError("refused")
@@ -242,7 +248,49 @@ def test_a_connection_error_is_retried_and_does_not_escape():
     assert post.call_count == webhooks.MAX_ATTEMPTS
 
 
-def test_recovery_after_failures_still_succeeds():
+def test_a_redirect_is_reported_and_never_followed(_public, monkeypatch):
+    """Only the saved address was checked, so a redirect could lead anywhere."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    visited, outcomes = [], []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def do_POST(self):
+            visited.append(self.path)
+            self.send_response(302)
+            self.send_header("Location", "/internal")
+            self.end_headers()
+
+        def do_GET(self):
+            visited.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Receiver)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(webhooks, "validate_url", lambda url: url)
+    monkeypatch.setattr(webhooks, "_record_attempt", lambda *outcome: outcomes.append(outcome))
+    try:
+        hook = {**HOOK, "url": f"http://127.0.0.1:{server.server_port}/hook"}
+        assert webhooks.deliver(hook, "training.completed", {}, "d8") is False
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert visited == ["/hook"]
+    assert outcomes[0][2] == 302 and "redirects" in outcomes[0][3]
+
+
+def test_an_address_that_became_private_is_not_contacted():
+    with _resolving_to("169.254.169.254"), patch.object(webhooks.requests, "post") as post:
+        assert webhooks.deliver(HOOK, "training.completed", {}, "d9") is False
+    post.assert_not_called()
+
+
+def test_recovery_after_failures_still_succeeds(_public):
     responses = [_Response(503), _Response(200)]
     with patch.object(webhooks.requests, "post", side_effect=responses):
         assert webhooks.deliver(HOOK, "training.completed", {}, "d7") is True
