@@ -10,12 +10,9 @@ from pathlib import Path
 
 import pytest
 
-# The supported floor is 3.9 (config.py evaluates `-> list[str]` at import, a
-# PEP 585 generic). CI pins 3.11, so syntax newer than the floor — a PEP 604
-# `X | None` annotation, say — passes there and then hard-fails at import for
-# anyone whose venv was built from an older interpreter. Fail loudly here
-# instead of collecting six cryptic TypeErrors.
-MIN_PYTHON = (3, 9)
+# Pillow 13 needs 3.11, the version CI runs. Fail loudly here instead of
+# collecting cryptic errors in a venv built from an older interpreter.
+MIN_PYTHON = (3, 11)
 if sys.version_info < MIN_PYTHON:
     raise RuntimeError(
         f"Seefold needs Python {'.'.join(map(str, MIN_PYTHON))}+, "

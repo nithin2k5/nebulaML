@@ -88,7 +88,7 @@ detectors (RT-DETR, D-FINE, DETR and more) and torchvision backends behind one w
 - Recharts, framer-motion, lucide-react
 
 ### Server (Backend)
-- Python 3.9+
+- Python 3.11+
 - FastAPI
 - MySQL 8 (via mysql-connector, pooled)
 - Ultralytics YOLO (detection and segmentation), Hugging Face transformers
@@ -100,7 +100,7 @@ detectors (RT-DETR, D-FINE, DETR and more) and torchvision backends behind one w
 
 ### Prerequisites
 - Node.js 18+ and npm
-- Python 3.9+
+- Python 3.11+
 - pip
 
 ### Quick Start

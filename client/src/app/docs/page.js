@@ -250,7 +250,7 @@ const content = {
   </>,
 
   install: <>
-    <p>Seefold is open source under the MIT license. You need Python 3.9 or newer, Node.js 18 or newer, and a running MySQL 8 server. An NVIDIA GPU makes training much faster but is not required.</p>
+    <p>Seefold is open source under the MIT license. You need Python 3.11 or newer, Node.js 18 or newer, and a running MySQL 8 server. An NVIDIA GPU makes training much faster but is not required.</p>
     <Code label="install commands" samples={install} />
     <Steps>
       <li>Set <C>DB_USER</C> and <C>DB_PASSWORD</C> to your MySQL account. The database and its tables are created for you.</li>

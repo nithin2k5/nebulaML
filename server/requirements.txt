@@ -16,7 +16,8 @@ email-validator>=2.0.0,<3.0.0
 ultralytics>=8.2.0,<9.0.0
 opencv-python>=4.8.0,<5.0.0
 numpy>=1.24.0,<3.0.0
-pillow>=10.0.0,<13.0.0
+# 13 fixes 43 published flaws in the code that opens uploaded images.
+pillow>=13.0.0,<14.0.0
 torch>=2.0.0,<3.0.0
 torchvision>=0.15.0,<1.0.0
 transformers>=4.56.0,<5.0.0
@@ -38,7 +39,7 @@ slowapi>=0.1.9,<1.0.0
 # Pinned to a minor release: CI enforces the full rule set, and a new ruff
 # minor can add rules to the selected families and fail an unrelated push.
 ruff>=0.16.0,<0.17.0
-black>=24.2.0,<26.0.0
+black>=26.3.1,<27.0.0
 pytest>=8.0.0,<10.0.0
 pytest-asyncio>=0.23.0,<2.0.0
 # starlette.testclient imports httpx at module scope, so the two suites that
