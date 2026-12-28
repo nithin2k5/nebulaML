@@ -63,5 +63,9 @@ module.exports = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // Form beside photo. Upright tablets keep the stacked layout, or the photo would crop to nothing.
+    ({ addVariant }) => addVariant("split", "@media (min-width: 900px) and (min-aspect-ratio: 1/1)"),
+  ],
 };

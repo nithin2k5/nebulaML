@@ -56,7 +56,7 @@ export default function PublicDatasetPage() {
         };
     }, [slug, retry]);
 
-    if (state === "loading") return <main className="grid min-h-dvh place-items-center"><p role="status" className="text-muted-foreground">Loading dataset…</p></main>;
+    if (state === "loading") return <main className="grid min-h-[100dvh] place-items-center"><p role="status" className="text-muted-foreground">Loading dataset…</p></main>;
 
     if (state !== "ready") {
         return (
@@ -74,7 +74,7 @@ export default function PublicDatasetPage() {
     const downloads = card.downloads_enabled && card.formats.length > 0;
 
     return (
-        <div className="min-h-dvh">
+        <div className="min-h-[100dvh]">
             <header className="border-b">
                 <div className="mx-auto flex h-[68px] max-w-[1360px] items-center justify-between px-5 sm:px-8">
                     <Brand className="text-[21px]" />

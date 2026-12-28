@@ -2,14 +2,45 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import Falcon from "./Falcon";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Loader2, Mail } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import Brand from "./Brand";
+import TrackScene from "./TrackScene";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { cn } from "@/lib/utils";
+
+const ROLES = [
+  ["user", "User", "Create projects"],
+  ["viewer", "Viewer", "Read only"],
+];
+
+// One real input laid over six drawn cells, so paste, autofill and screen readers work as usual.
+function CodeInput({ value, onChange, busy, invalid }) {
+  return (
+    <div className="group relative">
+      <input autoFocus id="otp" inputMode="numeric" autoComplete="one-time-code" required value={value} readOnly={busy}
+        aria-invalid={invalid || undefined} aria-describedby={invalid ? "auth-error" : undefined}
+        onChange={e => onChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        onSelect={e => {
+          const { selectionStart, selectionEnd, value: text } = e.target;
+          if (selectionStart === selectionEnd && selectionEnd !== text.length) e.target.setSelectionRange(text.length, text.length);
+        }}
+        className="absolute inset-0 z-10 h-full w-full cursor-text text-base opacity-0" />
+      <div aria-hidden="true" className="grid grid-cols-6 gap-2">
+        {Array.from({ length: 6 }, (_, index) => (
+          <span key={index} className={cn("grid h-16 place-items-center rounded border border-input text-[28px] font-semibold tabular-nums",
+            invalid && "border-destructive", busy && "text-muted-foreground",
+            index === Math.min(value.length, 5) && "group-focus-within:border-primary group-focus-within:ring-1 group-focus-within:ring-primary")}>
+            {value[index] || (index === value.length && <span className="hidden h-7 w-0.5 bg-primary group-focus-within:block motion-safe:animate-pulse" />)}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function AuthForm({ signup = false, destination }) {
   const { login, register, verifyOtp, resendOtp } = useAuth();
@@ -23,105 +54,122 @@ export default function AuthForm({ signup = false, destination }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  async function submit(event, resend = false) {
-    event.preventDefault();
+  async function run(action, request, onSuccess) {
     if (pending) return;
-    setPending(resend ? "resend" : "submit");
+    setPending(action);
     setError("");
     setNotice("");
-    const result = await (resend ? resendOtp(email) : verify ? verifyOtp(email, code)
-      : signup ? register(username, email, role) : login(email));
-    if (!result.success) {
-      setError(result.error || "Unable to continue. Please try again.");
-    } else if (resend) {
-      setCode("");
-      setNotice("We sent a new code. Use the most recent email.");
-    } else if (verify || result.isFastPass) {
-      router.replace(destination);
-      return;
+    const result = await request();
+    if (result.success) {
+      // Stay busy while the workspace loads.
+      if (onSuccess(result) === "leaving") return;
     } else {
-      setVerify(true);
+      setError(result.error === "Invalid or expired code" ? "That code is wrong or has expired. Use the most recent email, or send a new code."
+        : result.error || "Unable to continue. Please try again.");
+      // A rejected code has to be typed again; after a dropped connection it can be resent as is.
+      if (action === "verify" && /code/i.test(result.error || "")) setCode("");
     }
     setPending("");
   }
 
+  const enter = () => { router.replace(destination); return "leaving"; };
+  const sendCode = () => run("send", () => (signup ? register(username, email, role) : login(email)),
+    result => { if (result.isFastPass) return enter(); setVerify(true); });
+  const checkCode = value => run("verify", () => verifyOtp(email, value), enter);
+  const resend = () => run("resend", () => resendOtp(email),
+    () => { setCode(""); setNotice("We sent a new code. Use the most recent email."); });
+
+  const typeCode = value => {
+    setCode(value);
+    setError("");
+    if (value.length === 6 && value !== code) checkCode(value);
+  };
+
   const switchPage = (signup ? "/login" : "/register") +
     (destination === "/dashboard" ? "" : "?next=" + encodeURIComponent(destination));
+  const field = "h-14 px-4 text-[17px] [@media(max-height:820px)]:h-12";
+  const textLink = "font-medium text-primary underline-offset-4 hover:underline";
 
   return (
-    <main className="grid min-h-[100dvh] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <div className="flex flex-col px-5 sm:px-10 lg:px-16">
-        <div className="flex h-[68px] items-center"><Brand className="text-[21px]" /></div>
-        <div className="mx-auto my-auto w-full max-w-[420px] py-10 lg:mx-0">
-          {verify && <Mail className="mb-5 text-primary" size={32} />}
-          <h1 className="text-[clamp(40px,4.4vw,64px)] font-semibold leading-[.98] tracking-[-.052em]">
-            {verify ? "Check your email" : signup ? "Create your account" : "Welcome back"}
-          </h1>
-          <p className="mt-5 text-[17px] leading-relaxed text-muted-foreground">
-            {verify ? <>Enter the six-digit code sent to <strong className="break-all">{email}</strong>. It expires in 10 minutes.</>
-              : signup ? "Set up your NebulaML workspace. We’ll email you a code to verify your address."
-              : "Enter your email to sign in to NebulaML with a one-time code."}
+    <main className="flex min-h-[100dvh] flex-col split:grid split:grid-cols-[clamp(400px,39vw,680px)_minmax(0,1fr)]">
+      <div className="contents split:flex split:min-h-[100dvh] split:flex-col split:px-[clamp(32px,4.4vw,76px)]">
+        <header className="flex h-[68px] shrink-0 items-center justify-between gap-4 px-[clamp(20px,5vw,40px)] split:h-[84px] split:px-0">
+          <Brand className="text-[21px]" />
+          <p className="flex items-center gap-2 whitespace-nowrap text-[15px] text-muted-foreground">
+            <span className="hidden min-[1200px]:inline">{signup ? "Have an account?" : "New here?"}</span>
+            <Link className={"flex min-h-11 items-center " + textLink} href={switchPage}>{signup ? "Sign in" : "Create account"}</Link>
           </p>
-          <form className="mt-9 space-y-5" onSubmit={submit}>
+        </header>
+        <TrackScene className="h-[clamp(140px,28svh,360px)] shrink-0 sm:h-[min(56vw,44svh)] split:hidden [@media(max-height:500px)]:hidden" />
+        <div className="mx-auto w-full max-w-[560px] px-[clamp(20px,5vw,40px)] pb-14 pt-9 split:mx-0 split:my-auto split:max-w-none split:px-0 split:pb-12 split:pt-2">
+          <h1 className="text-[clamp(44px,5vw,76px)] font-semibold leading-[.92] tracking-[-.06em]">
+            {verify ? "Enter your code" : signup ? "Create your account" : "Sign in"}
+          </h1>
+          <p className="mt-5 max-w-[32em] text-[17px] leading-relaxed text-muted-foreground split:mt-6 split:text-lg">
+            {verify ? <>Check <strong className="font-medium text-foreground [overflow-wrap:anywhere]">{email}</strong> for six digits. They work for 10 minutes.</>
+              : signup ? "There’s no password to set. We’ll email you a code to confirm your address."
+              : "No password needed. We’ll email you a six-digit code."}
+          </p>
+          <form className="mt-8 space-y-5" onSubmit={event => { event.preventDefault(); verify ? checkCode(code) : sendCode(); }}>
             {verify ? (
-              <div className="space-y-2">
-                <Label htmlFor="otp">Verification code</Label>
-                <Input autoFocus id="otp" inputMode="numeric" autoComplete="one-time-code" required
-                  pattern="[0-9]{6}" placeholder="000000" value={code}
-                  onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  className="h-14 text-center text-xl tracking-[.45em]" />
-                <div className="flex flex-wrap justify-between gap-2">
-                  <Button variant="link" type="button" className="px-0" disabled={!!pending}
-                    onClick={() => { setVerify(false); setCode(""); setNotice(""); setError(""); }}>Edit details</Button>
-                  <Button variant="link" type="button" className="px-0" disabled={!!pending}
-                    onClick={e => submit(e, true)}>{pending === "resend" ? "Sending…" : "Resend code"}</Button>
-                </div>
+              <div className="space-y-2.5">
+                <Label htmlFor="otp" className="text-[15px]">Six-digit code</Label>
+                <CodeInput value={code} onChange={typeCode} busy={pending === "verify"} invalid={!!error} />
               </div>
             ) : (
               <>
-                {signup && <div className="space-y-2">
-                  <Label htmlFor="username">Username</Label>
-                  <Input className="h-12" id="username" autoComplete="username" autoCapitalize="none"
-                    value={username} required pattern="[a-z0-9_]+" placeholder="alex_chen"
+                {signup && <div className="space-y-2.5">
+                  <Label htmlFor="username" className="text-[15px]">Username</Label>
+                  <Input className={field} id="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
+                    value={username} required pattern="[a-z0-9_]+" title="Lowercase letters, numbers and underscores"
                     aria-describedby="username-hint" onChange={e => setUsername(e.target.value)} />
-                  <p id="username-hint" className="text-xs text-muted-foreground">Use lowercase letters, numbers and underscores.</p>
+                  <p id="username-hint" className="text-sm text-muted-foreground">Lowercase letters, numbers and underscores.</p>
                 </div>}
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email address</Label>
-                  <Input className="h-12" id="email" type="email" autoComplete="email" required
+                <div className="space-y-2.5">
+                  <Label htmlFor="email" className="text-[15px]">Email address</Label>
+                  <Input className={field} id="email" type="email" autoComplete="email" required
                     placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} />
                 </div>
-                {signup && <div className="space-y-2">
-                  <Label htmlFor="role">Account type</Label>
-                  <select id="role" className="h-12 w-full rounded border border-input px-3 text-[15px]"
-                    value={role} onChange={e => setRole(e.target.value)}>
-                    <option value="user">User · Create and manage projects</option>
-                    <option value="viewer">Viewer · Read only</option>
-                  </select>
-                </div>}
+                {signup && <fieldset>
+                  <legend className="mb-2.5 text-[15px] font-medium leading-none">Account type</legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    {ROLES.map(([id, title, hint]) => (
+                      <label key={id} className={cn("cursor-pointer rounded border px-4 py-3 hover:border-primary [&:focus-within]:ring-2 [&:focus-within]:ring-primary/40",
+                        role === id ? "border-primary bg-ice text-deep" : "border-input")}>
+                        <input type="radio" name="role" value={id} checked={role === id} onChange={() => setRole(id)} className="sr-only" />
+                        <span className="block font-medium">{title}</span>
+                        <span className="mt-0.5 block text-sm leading-snug">{hint}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>}
               </>
             )}
-            {error && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-destructive">{error}</p>}
-            {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
-            <Button size="lg" type="submit" className="w-full" disabled={!!pending || (verify && code.length !== 6)}>
-              {pending === "submit" ? <><Loader2 className="animate-spin" />Please wait…</>
-                : <>{verify ? "Verify code" : "Continue with email"} <ArrowRight /></>}
+            {error && <p role="alert" id="auth-error" className="border-l-2 border-destructive pl-3 text-[15px] text-destructive">{error}</p>}
+            {notice && <p role="status" className="border-l-2 border-primary pl-3 text-[15px]">{notice}</p>}
+            <Button size="lg" type="submit" className="h-14 w-full text-[17px]" disabled={!!pending || (verify && code.length !== 6)}>
+              {pending === "send" ? "Sending your code…" : pending === "verify" ? "Checking your code…"
+                : verify ? (signup ? "Create account" : "Sign in") : "Email me a code"}
+              {pending === "send" || pending === "verify" ? <Loader2 className="animate-spin" /> : <ArrowRight />}
             </Button>
           </form>
-          <p className="mt-7 border-t pt-5 text-[15px] text-muted-foreground">
-            {signup ? "Already have an account?" : "New to NebulaML?"}{" "}
-            <Link className="font-medium text-primary underline-offset-4 hover:underline" href={switchPage}>
-              {signup ? "Sign in" : "Create an account"}
-            </Link>
-          </p>
+          {verify && (
+            <div className="mt-6 text-[15px] text-muted-foreground">
+              <div className="flex flex-wrap gap-x-7">
+                <button type="button" className={"min-h-11 disabled:opacity-50 " + textLink} disabled={!!pending} onClick={resend}>
+                  {pending === "resend" ? "Sending…" : "Send a new code"}
+                </button>
+                <button type="button" className={"min-h-11 disabled:opacity-50 " + textLink} disabled={!!pending}
+                  onClick={() => { setVerify(false); setCode(""); setNotice(""); setError(""); }}>
+                  {signup ? "Change details" : "Change email"}
+                </button>
+              </div>
+              {!signup && <p className="mt-2 leading-relaxed">No email? We only send codes to addresses that have an account. Check the spelling, or <Link className={textLink} href={switchPage}>create an account</Link>.</p>}
+            </div>
+          )}
         </div>
       </div>
-      <aside className="relative hidden flex-col justify-between overflow-clip border-l lg:flex">
-        <p className="px-[4vw] pt-[max(96px,14vh)] text-[clamp(52px,5.4vw,104px)] font-semibold leading-[.93] tracking-[-.058em]">Teach machines <span className="text-primary">what to see.</span></p>
-        <div className="-mr-[9vw] ml-[1vw] pb-[5vh]">
-          <Falcon interactive sizes="(min-width: 1024px) 62vw, 1px" />
-        </div>
-      </aside>
+      <TrackScene className="sticky top-0 hidden h-[100dvh] split:block" />
     </main>
   );
 }

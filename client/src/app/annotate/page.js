@@ -2055,7 +2055,7 @@ function AnnotationToolContent() {
   }
 
   if (!dataset) {
-    return <p role="status" className="grid min-h-dvh place-items-center text-muted-foreground">Loading dataset…</p>;
+    return <p role="status" className="grid min-h-[100dvh] place-items-center text-muted-foreground">Loading dataset…</p>;
   }
 
   if (!dataset.classes || dataset.classes.length === 0) {
@@ -2663,7 +2663,7 @@ function AnnotationToolContent() {
 
 export default function AnnotatePage() {
   return (
-    <Suspense fallback={<p role="status" className="grid min-h-dvh place-items-center text-muted-foreground">Loading annotator…</p>}>
+    <Suspense fallback={<p role="status" className="grid min-h-[100dvh] place-items-center text-muted-foreground">Loading annotator…</p>}>
       <ProtectedRoute requiredPermission="view_dataset"><AnnotationToolContent /></ProtectedRoute>
     </Suspense>
   );
