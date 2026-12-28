@@ -168,6 +168,26 @@ def test_the_model_learns_and_reads_back(trained):
     assert detections[0]["text"] == "H01" and detections[0]["class_name"] == "text"
 
 
+def test_a_checkpoints_own_start_token_is_kept():
+    """TrOCR keeps it only on the generation config; guessing another one makes it read nonsense."""
+    from types import SimpleNamespace as Settings
+
+    from app.services.ocr_trainer import configure_special_tokens
+
+    tokenizer = Settings(cls_token_id=0, bos_token_id=0, pad_token_id=1, eos_token_id=2)
+    for config in (Settings(decoder_start_token_id=None, pad_token_id=None, eos_token_id=None), Settings()):
+        model = Settings(config=config, generation_config=Settings(decoder_start_token_id=2, pad_token_id=1, eos_token_id=2))
+        configure_special_tokens(model, tokenizer)
+        assert model.config.decoder_start_token_id == model.generation_config.decoder_start_token_id == 2
+        assert (model.config.pad_token_id, model.config.eos_token_id) == (1, 2)
+
+
+def test_the_vocabulary_readers_are_installed():
+    """TrOCR Small cannot load its tokenizer without them."""
+    import google.protobuf  # noqa: F401
+    import sentencepiece  # noqa: F401
+
+
 def test_a_version_without_crops_is_refused(tmp_path):
     from app.services.ocr_trainer import OCRTrainer
 

@@ -21,6 +21,9 @@ pillow>=13.0.0,<14.0.0
 torch>=2.0.0,<3.0.0
 torchvision>=0.15.0,<1.0.0
 transformers>=4.56.0,<5.0.0
+# TrOCR Small reads its vocabulary with these; transformers does not install them.
+sentencepiece>=0.2.0,<1.0.0
+protobuf>=4.25.0,<8.0.0
 einops>=0.8.0,<1.0.0
 timm>=1.0.0,<2.0.0
 python-dotenv>=1.0.0,<2.0.0

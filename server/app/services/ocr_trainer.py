@@ -83,11 +83,16 @@ def configure_special_tokens(model, tokenizer) -> None:
     TrOCR checkpoints already carry these; a checkpoint assembled from a
     separate encoder and decoder does not, and generate() fails without them.
     """
-    start = model.config.decoder_start_token_id
-    if start is None:
-        start = tokenizer.cls_token_id if tokenizer.cls_token_id is not None else tokenizer.bos_token_id
-    pad = model.config.pad_token_id if model.config.pad_token_id is not None else tokenizer.pad_token_id
-    eos = model.config.eos_token_id if model.config.eos_token_id is not None else tokenizer.eos_token_id
+    def known(name, *fallbacks):
+        # transformers 5 keeps these only on the generation config.
+        for source in (model.config, getattr(model, "generation_config", None)):
+            if getattr(source, name, None) is not None:
+                return getattr(source, name)
+        return next((token for token in fallbacks if token is not None), None)
+
+    start = known("decoder_start_token_id", tokenizer.cls_token_id, tokenizer.bos_token_id)
+    pad = known("pad_token_id", tokenizer.pad_token_id)
+    eos = known("eos_token_id", tokenizer.eos_token_id)
     for cfg in (model.config, getattr(model, "generation_config", None)):
         if cfg is None:
             continue
