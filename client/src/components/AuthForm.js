@@ -49,20 +49,20 @@ export default function AuthForm({ signup = false, destination }) {
     (destination === "/dashboard" ? "" : "?next=" + encodeURIComponent(destination));
 
   return (
-    <main className="grid min-h-[100dvh] bg-card lg:grid-cols-2">
-      <div className="flex flex-col px-6 py-7 sm:px-12 lg:px-[5vw] lg:py-10">
-        <Brand className="self-start text-2xl" />
-        <div className="mx-auto my-auto w-full max-w-[400px] py-12">
+    <main className="grid min-h-[100dvh] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <div className="flex flex-col px-5 sm:px-10 lg:px-16">
+        <div className="flex h-[68px] items-center"><Brand className="text-[21px]" /></div>
+        <div className="mx-auto my-auto w-full max-w-[420px] py-10 lg:mx-0">
           {verify && <Mail className="mb-5 text-primary" size={32} />}
-          <h1 className="text-3xl font-bold tracking-[-.045em] sm:text-4xl">
+          <h1 className="text-[clamp(40px,4.4vw,64px)] font-semibold leading-[.98] tracking-[-.052em]">
             {verify ? "Check your email" : signup ? "Create your account" : "Welcome back"}
           </h1>
-          <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+          <p className="mt-5 text-[17px] leading-relaxed text-muted-foreground">
             {verify ? <>Enter the six-digit code sent to <strong className="break-all">{email}</strong>. It expires in 10 minutes.</>
               : signup ? "Set up your NebulaML workspace. We’ll email you a code to verify your address."
               : "Enter your email to sign in to NebulaML with a one-time code."}
           </p>
-          <form className="mt-8 space-y-5" onSubmit={submit}>
+          <form className="mt-9 space-y-5" onSubmit={submit}>
             {verify ? (
               <div className="space-y-2">
                 <Label htmlFor="otp">Verification code</Label>
@@ -93,7 +93,7 @@ export default function AuthForm({ signup = false, destination }) {
                 </div>
                 {signup && <div className="space-y-2">
                   <Label htmlFor="role">Account type</Label>
-                  <select id="role" className="h-12 w-full rounded-md border border-input px-3 text-sm"
+                  <select id="role" className="h-12 w-full rounded border border-input px-3 text-[15px]"
                     value={role} onChange={e => setRole(e.target.value)}>
                     <option value="user">User · Create and manage projects</option>
                     <option value="viewer">Viewer · Read only</option>
@@ -101,27 +101,25 @@ export default function AuthForm({ signup = false, destination }) {
                 </div>}
               </>
             )}
-            {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-destructive">{error}</p>}
+            {error && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-destructive">{error}</p>}
             {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
             <Button size="lg" type="submit" className="w-full" disabled={!!pending || (verify && code.length !== 6)}>
               {pending === "submit" ? <><Loader2 className="animate-spin" />Please wait…</>
                 : <>{verify ? "Verify code" : "Continue with email"} <ArrowRight /></>}
             </Button>
           </form>
-          <p className="mt-7 text-center text-sm text-muted-foreground">
+          <p className="mt-7 border-t pt-5 text-[15px] text-muted-foreground">
             {signup ? "Already have an account?" : "New to NebulaML?"}{" "}
-            <Link className="font-semibold text-primary hover:underline" href={switchPage}>
+            <Link className="font-medium text-primary underline-offset-4 hover:underline" href={switchPage}>
               {signup ? "Sign in" : "Create an account"}
             </Link>
           </p>
         </div>
       </div>
-      <aside className="blueprint relative m-4 ml-0 hidden flex-col justify-center gap-[4vh] overflow-hidden rounded-2xl border lg:flex">
-        <div className="px-[4vw]">
-          <p className="text-[4.5vw] font-semibold leading-[1.04] tracking-[-.06em]">Your data.<br /><span className="text-primary">Your vision.</span></p>
-        </div>
-        <div className="mx-[2vw] mix-blend-multiply">
-          <Falcon sizes="(min-width: 1024px) 45vw, 1px" />
+      <aside className="relative hidden flex-col justify-between overflow-clip border-l lg:flex">
+        <p className="px-[4vw] pt-[max(96px,14vh)] text-[clamp(52px,5.4vw,104px)] font-semibold leading-[.93] tracking-[-.058em]">Teach machines <span className="text-primary">what to see.</span></p>
+        <div className="-mr-[9vw] ml-[1vw] pb-[5vh]">
+          <Falcon interactive sizes="(min-width: 1024px) 62vw, 1px" />
         </div>
       </aside>
     </main>

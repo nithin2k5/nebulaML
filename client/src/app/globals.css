@@ -5,7 +5,7 @@
 @layer base {
   :root {
     color-scheme: light;
-    --background: 220 56% 98%;
+    --background: 0 0% 100%;
     --foreground: 222 42% 11%;
     --card: 0 0% 100%;
     --card-foreground: var(--foreground);
@@ -15,26 +15,41 @@
     --primary-foreground: 0 0% 100%;
     --secondary: 220 47% 95%;
     --secondary-foreground: 220 32% 24%;
-    --muted: 220 42% 96%;
+    --muted: 222 83% 97.6%;
     --muted-foreground: 217 18% 39%;
-    --accent: 222 100% 96%;
+    --accent: 223 100% 96%;
     --accent-foreground: 225 80% 43%;
     --destructive: 354 76% 42%;
     --destructive-foreground: 0 0% 100%;
     --border: 219 31% 89%;
     --input: 218 28% 79%;
     --ring: var(--primary);
-    --radius: .75rem;
+    --radius: .25rem;
+    --lift: 0 24px 60px -28px rgb(16 47 143 / .3), 0 2px 6px rgb(16 47 143 / .05);
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23525e78' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   }
 
   * { @apply border-border; }
   body { @apply bg-background text-foreground font-sans antialiased; }
   ::selection { background: #c8d8ff; color: #101727; }
   html { scroll-behavior: smooth; }
-  h1, h2, h3 { letter-spacing: -.032em; text-wrap: balance; }
+  h1, h2, h3 { letter-spacing: -.035em; text-wrap: balance; }
+  a, button { transition: color 160ms, background-color 160ms, border-color 160ms; }
   button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   input, select, textarea { min-width: 0; max-width: 100%; accent-color: hsl(var(--primary)); }
   select, option { @apply bg-card text-foreground; }
+  select {
+    appearance: none;
+    background: var(--chevron) right .6rem center / 1rem no-repeat;
+    padding-right: 2.1rem !important;
+  }
+  /* The same flat slider the homepage demo uses. */
+  input[type="range"] { appearance: none; height: 36px; background: none; cursor: pointer; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: #b4c1da; }
+  input[type="range"]::-moz-range-track { height: 3px; background: #b4c1da; }
+  input[type="range"]::-webkit-slider-thumb { appearance: none; width: 12px; height: 22px; margin-top: -9.5px; background: hsl(var(--primary)); border: 0; border-radius: 2px; }
+  input[type="range"]::-moz-range-thumb { width: 12px; height: 22px; background: hsl(var(--primary)); border: 0; border-radius: 2px; }
+  input[type="range"]:disabled { opacity: .45; cursor: not-allowed; }
   button:disabled { cursor: not-allowed; }
   :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
   :where(pre, code) { overflow-wrap: anywhere; }
@@ -43,17 +58,21 @@
 }
 
 @layer components {
-  .workspace-panel {
-    @apply min-w-0 rounded-lg border bg-card p-5;
-    box-shadow: 0 2px 5px #1f396606;
-  }
-  .page-heading { @apply text-2xl font-bold tracking-tight md:text-3xl; }
-  .page-summary { @apply mt-2 text-sm leading-relaxed text-muted-foreground; }
-  .blueprint {
+  .page-heading { @apply text-[clamp(28px,3vw,44px)] font-semibold leading-[1.04] tracking-[-.045em]; }
+  .page-summary { @apply mt-3 max-w-[38em] text-base leading-relaxed text-muted-foreground; }
+  .section-heading { @apply text-xl font-semibold leading-tight tracking-[-.03em]; }
+  /* Corner brackets, as drawn around the falcon in the homepage's detection view. */
+  .brackets {
+    --edge: linear-gradient(hsl(var(--primary)) 0 0);
     background:
-      linear-gradient(90deg, #335dcb10 1px, transparent 1px) center / 40px 40px,
-      linear-gradient(#335dcb10 1px, transparent 1px) center / 40px 40px, #f4f8ff;
+      var(--edge) left top, var(--edge) right top, var(--edge) left bottom, var(--edge) right bottom,
+      var(--edge) left top, var(--edge) right top, var(--edge) left bottom, var(--edge) right bottom;
+    background-repeat: no-repeat;
+    background-size: 26px 2px, 26px 2px, 26px 2px, 26px 2px, 2px 26px, 2px 26px, 2px 26px, 2px 26px;
   }
+  .data-table { @apply w-full text-left text-sm tabular-nums; }
+  .data-table th { @apply whitespace-nowrap border-b border-input py-3 pr-6 text-[13px] font-medium text-muted-foreground; }
+  .data-table td { @apply border-b py-3 pr-6; }
 }
 
 .custom-scrollbar { scrollbar-width: thin; scrollbar-color: #c6d0e1 transparent; }
@@ -69,4 +88,13 @@
 @media (hover: none) {
   .group .group-hover\:opacity-100 { opacity: 1; }
   input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px; }
+}
+
+/* Toasts: the stock text colors fall below 4.5:1 on their own backgrounds. */
+html [data-sonner-toaster][data-sonner-theme] {
+  --border-radius: 4px;
+  --success-text: #05603a;
+  --info-text: #1537b5;
+  --warning-text: #854a0e;
+  --error-text: #b42318;
 }

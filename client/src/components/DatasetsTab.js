@@ -8,10 +8,10 @@ import { useAuth } from "@/context/AuthContext";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Progress } from "@/components/ui/progress";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -50,7 +50,7 @@ export default function DatasetsTab({ initialCreate = false }) {
       setDatasets(datasets);
     } catch (error) {
       setFailed(true);
-      toast.error("Failed to fetch datasets");
+      toast.error("Couldn’t load your projects.");
     } finally {
       setLoading(false);
     }
@@ -146,11 +146,10 @@ export default function DatasetsTab({ initialCreate = false }) {
   }, [datasets, query, sort]);
 
   return (
-    <section className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="page-heading">Projects</h1>
-        {canCreate && <Dialog open={showCreate} onOpenChange={setShowCreate}>
-          <DialogTrigger asChild><Button><Plus size={16} /> New project</Button></DialogTrigger>
+    <section>
+      <PageHeader as="h1" title="Projects" actions={
+        canCreate && <Dialog open={showCreate} onOpenChange={setShowCreate}>
+          <DialogTrigger asChild><Button className="gap-4">New project <Plus /></Button></DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Create a project</DialogTitle>
@@ -174,35 +173,34 @@ export default function DatasetsTab({ initialCreate = false }) {
               </DialogFooter>
             </form>
           </DialogContent>
-        </Dialog>}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
+        </Dialog>
+      } />
+      <div className="mb-8 flex flex-wrap items-center gap-2.5">
         <Input className="flex-1 min-w-48" type="search" aria-label="Search projects" placeholder="Search by name, description or class"
           value={query} onChange={e => setQuery(e.target.value)} />
         <select aria-label="Sort projects" value={sort} onChange={e => setSort(e.target.value)}
-          className="h-10 rounded-lg border bg-card px-3 text-sm">
+          className="h-11 rounded border border-input px-3 text-[15px]">
           <option value="updated">Recently updated</option>
           <option value="name">Name A–Z</option>
           <option value="size">Most images</option>
         </select>
         {[LayoutGrid, List].map((Icon, index) => (
-          <Button key={index} size="icon" variant={compact === !!index ? "secondary" : "ghost"}
+          <Button key={index} size="icon" className="h-11 w-11" variant={compact === !!index ? "secondary" : "ghost"}
             aria-label={index ? "List view" : "Grid view"} aria-pressed={compact === !!index} onClick={() => setCompact(!!index)}>
             <Icon size={18} />
           </Button>
         ))}
       </div>
       {loading ? <p role="status">Loading projects…</p> : failed ? (
-        <Button variant="outline" onClick={fetchDatasets}>Retry loading projects</Button>
+        <EmptyState as="h2" title="Projects are unavailable" action={<Button size="lg" onClick={fetchDatasets}>Try again</Button>}>Check your connection and try again.</EmptyState>
       ) : !visible.length ? (
-        <div className="workspace-panel py-14 text-center space-y-4">
-          <ProjectFolder className="mx-auto w-24" />
-          <p>{datasets.length ? "No matching projects" : canCreate ? "Create your first project to start labeling images." : "No projects have been shared with you."}</p>
-          {datasets.length ? <Button variant="outline" onClick={() => setQuery("")}>Clear search</Button>
-            : canCreate && <Button onClick={() => setShowCreate(true)}>Create project</Button>}
-        </div>
+        <EmptyState as="h2" title={datasets.length ? "No matching projects" : canCreate ? "No projects yet" : "Nothing shared yet"}
+          action={datasets.length ? <Button variant="outline" onClick={() => setQuery("")}>Clear search</Button>
+            : canCreate && <Button onClick={() => setShowCreate(true)}>Create project</Button>}>
+          {datasets.length ? "Try a different name, description or class." : canCreate ? "Create your first project to start labeling images." : "No projects have been shared with you."}
+        </EmptyState>
       ) : (
-        <div className={cn("grid gap-4", !compact && "md:grid-cols-2 xl:grid-cols-3")}>
+        <div className={cn("grid", compact ? "border-t" : "gap-x-8 gap-y-12 sm:grid-cols-2 xl:grid-cols-3")}>
           {visible.map(dataset => (
             <ProjectCard key={dataset.id} dataset={dataset} compact={compact} token={token}
               onExport={handleExport} onDelete={handleDelete} />
@@ -220,31 +218,36 @@ function ProjectCard({ dataset, compact, token, onExport, onDelete }) {
   const labeled = stats.annotated_images;
   const percent = total ? Math.min(100, Math.round(labeled * 100 / total)) : 0;
   return (
-    <article className="relative min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm transition hover:border-primary/60 hover:shadow-md">
-      <Link href={"/project/" + id} className={cn("block focus-visible:ring-inset", compact && "flex items-center")}>
-        <div className={cn("grid grid-rows-1 overflow-hidden place-items-center blueprint",
-          compact ? "ml-3 h-16 w-16 shrink-0 overflow-hidden rounded-lg" : "h-36")}>
+    <article className={cn("group relative min-w-0", compact && "border-b")}>
+      <Link href={"/project/" + id} className={cn("block", compact && "flex items-center gap-5 py-4")}>
+        <div className={cn("grid grid-rows-1 place-items-center overflow-hidden rounded bg-muted",
+          compact ? "h-16 w-24 shrink-0" : "aspect-[3/2]")}>
           {preview && !broken ? (
-            <WorkspaceImage loading="lazy" alt="" className="h-full w-full object-cover min-h-0"
+            <WorkspaceImage loading="lazy" alt="" className="h-full min-h-0 w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
               src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(id, preview, token, 320)} onError={() => setBroken(true)} />
-          ) : <ProjectFolder className={compact ? "w-10" : "w-20"} />}
+          ) : <ProjectFolder className={compact ? "w-10" : "w-24"} />}
         </div>
-        <div className={cn("min-w-0 flex-1 space-y-2 p-4", compact && "pr-14")}>
-          <h2 className="truncate font-semibold">{name}</h2>
-          {!compact && <p className="truncate text-sm text-muted-foreground">{dataset.description || "No description"}</p>}
-          <p className="text-xs text-muted-foreground">{total} images · {classes.length} classes · {stats.reviewed_images} reviewed</p>
-          <div className="flex justify-between text-xs"><span>{labeled} labeled</span><span>{percent}%</span></div>
-          <Progress aria-label="Images labeled" value={percent} />
-          {!compact && <div className="flex gap-1 overflow-hidden">
-            {classes.slice(0, 3).map((label, index) => <Badge key={index} variant="secondary" className="truncate">{label}</Badge>)}
-            {classes.length > 3 && <Badge variant="outline">+{classes.length - 3}</Badge>}
-          </div>}
+        <div className={cn("min-w-0 flex-1", compact ? "grid items-center gap-x-10 gap-y-2 pr-14 md:grid-cols-[1fr_220px]" : "pt-4")}>
+          <div className="min-w-0">
+            <h2 className={cn("truncate font-semibold tracking-[-.03em] group-hover:text-primary", compact ? "text-lg" : "text-[22px] leading-tight")}>{name}</h2>
+            {!compact && <p className="mt-1 truncate text-[15px] text-muted-foreground">{dataset.description || "No description"}</p>}
+            <p className={cn("truncate text-sm text-muted-foreground", compact ? "mt-0.5" : "mt-3")} title={classes.join(", ")}>
+              {classes.slice(0, 3).join(", ")}{classes.length > 3 && ` and ${classes.length - 3} more`}
+            </p>
+          </div>
+          <div className={cn(!compact && "mt-4")}>
+            <Progress aria-label="Images labeled" value={percent} />
+            <p className="mt-2 flex justify-between gap-3 text-sm tabular-nums text-muted-foreground">
+              <span>{total ? `${labeled.toLocaleString()} of ${total.toLocaleString()} labeled` : "No images yet"}</span>
+              {!!total && <span>{stats.reviewed_images.toLocaleString()} reviewed</span>}
+            </p>
+          </div>
         </div>
       </Link>
       {["admin", "owner"].includes(role) && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="secondary" size="icon" className="absolute top-2 right-2" aria-label={"Actions for " + name}>
+            <Button variant="outline" size="icon" className={cn("absolute right-3", compact ? "right-0 top-1/2 -translate-y-1/2" : "top-3")} aria-label={"Actions for " + name}>
               <MoreHorizontal size={18} />
             </Button>
           </DropdownMenuTrigger>

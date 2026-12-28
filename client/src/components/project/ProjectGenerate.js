@@ -2,12 +2,13 @@
 
 import WorkspaceImage from "@/components/WorkspaceImage";
 import { useState, useEffect, useCallback } from "react";
+import QualityCheck from "@/components/project/QualityCheck";
+import { Input } from "@/components/ui/input";
+import { Choice, PageHeader, Section } from "@/components/ui/page";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Badge } from "@/components/ui/badge";
-import { Layers, RefreshCw, Eye, Download, ShieldCheck, AlertTriangle, XCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { ArrowRight, Download } from "lucide-react";
 import { toast } from 'sonner';
 import { API_BASE_URL, API_ENDPOINTS } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
@@ -131,13 +132,13 @@ export default function ProjectGenerate({ dataset, stats, onGenerate, onSplit })
 
     const handleGenerate = async () => {
         if (!stats || stats.total_images === 0) {
-            toast.error("QA Error: Dataset is empty. Please upload some images first.");
+            toast.error("This project has no images yet. Upload some first.");
             return;
         }
 
         if (stats.annotated_images < stats.total_images) {
             const missing = stats.total_images - stats.annotated_images;
-            toast.error(`QA Error: ${missing} images are still missing annotations. Please completely annotate the dataset before generating a version.`);
+            toast.error(`${missing} ${missing === 1 ? "image still needs" : "images still need"} labels. Finish labeling before you generate a version.`);
             return;
         }
 
@@ -173,7 +174,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate, onSplit })
             });
 
             if (response.ok) {
-                toast.success("Version generated successfully! Head to Train tab.");
+                toast.success("Version generated. You can train on it now.");
                 if (onGenerate) onGenerate();
             } else {
                 // The server explains a refused segment version ("no polygon
@@ -210,372 +211,118 @@ export default function ProjectGenerate({ dataset, stats, onGenerate, onSplit })
     };
 
     const exportFormats = [
-        { value: "yolo", label: "YOLO", desc: "Ultralytics format" },
-        { value: "coco", label: "COCO JSON", desc: "MS COCO format" },
-        { value: "voc", label: "Pascal VOC", desc: "XML annotations" },
-        { value: "csv", label: "CSV", desc: "Spreadsheet format" },
-        { value: "createml", label: "CreateML", desc: "Apple CoreML" },
+        { value: "yolo", label: "YOLO", desc: "One text file per image, for Ultralytics models" },
+        { value: "coco", label: "COCO JSON", desc: "One JSON file for the whole dataset" },
+        { value: "voc", label: "Pascal VOC", desc: "One XML file per image" },
+        { value: "csv", label: "CSV", desc: "A table you can open in a spreadsheet" },
+        { value: "createml", label: "CreateML", desc: "JSON for Apple’s CreateML" },
     ];
 
+    const splits = [["train", "Train", "#2254ed"], ["val", "Validation", "#8fb0ff"], ["test", "Test", "#0a1743"]];
+    const splitTotal = splitRatios.train + splitRatios.val + splitRatios.test;
+    const blocked = generating || isSplitting || qualityLoading || !stats?.total_images || (qualityCheck?.blockers?.length > 0);
+
     return (
-        <div className="h-full flex flex-col gap-6">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div>
-                    <h2 className="text-xl font-semibold">Generate Version</h2>
-                    <p className="text-muted-foreground text-sm">Apply augmentations, preview, and freeze your dataset for training.</p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={() => setPreviewRequest({ options: augmentations })} disabled={previewLoading || !stats?.total_images}>
-                        {previewLoading ? <RefreshCw className="mr-2 animate-spin w-4 h-4" /> : <Eye className="mr-2 w-4 h-4" />}
-                        Preview
-                    </Button>
-                    <Button onClick={handleGenerate} disabled={generating || isSplitting || qualityLoading || !stats?.total_images || (qualityCheck?.blockers?.length > 0)}>
-                        {generating ? <RefreshCw className="mr-2 animate-spin w-4 h-4" /> : <Layers className="mr-2 w-4 h-4" />}
-                        {generating ? "Generating..." : "Generate Version"}
-                    </Button>
-                </div>
-            </div>
+        <div className="pb-10">
+            <PageHeader title="Generate a version" actions={<>
+                <Button variant="outline" onClick={() => setPreviewRequest({ options: augmentations })} disabled={previewLoading || !stats?.total_images}>
+                    {previewLoading ? "Loading preview…" : "Preview"}
+                </Button>
+                <Button onClick={handleGenerate} disabled={blocked}>{generating ? "Generating…" : "Generate version"} <ArrowRight /></Button>
+            </>}>Freeze your images and labels as they are now, so a training run can always be traced back to its data.</PageHeader>
 
-            {!stats?.total_images && <p role="status" className="rounded-md bg-accent p-4 text-sm text-accent-foreground">Upload and label images before previewing or generating a version.</p>}
-            {/* Dataset Quality Gate */}
-            {qualityLoading && (
-                <div className="p-3 rounded-lg border border-border bg-muted/30 flex items-center gap-2 text-sm text-muted-foreground">
-                    <RefreshCw className="w-4 h-4 animate-spin" /> Checking dataset quality...
-                </div>
-            )}
+            {!stats?.total_images && <p role="status" className="mb-8 border-y border-input py-5 text-[17px]">Upload and label images before previewing or generating a version.</p>}
+            {qualityLoading && <p role="status" className="mb-8 border-y border-input py-5 text-muted-foreground">Checking dataset quality…</p>}
             {hasImages && Number.isFinite(qualityCheck?.quality_score) && !qualityLoading && (
-                <div className="space-y-2">
-                    <div className={`p-3 rounded-lg border flex items-center justify-between ${
-                        qualityCheck.quality_score >= 70 ? 'border-emerald-500/30 bg-emerald-500/5' :
-                        qualityCheck.quality_score >= 40 ? 'border-amber-500/30 bg-amber-500/5' :
-                        'border-red-500/30 bg-red-500/5'
-                    }`}>
-                        <div className="flex items-center gap-2">
-                            <ShieldCheck className={`w-4 h-4 ${
-                                qualityCheck.quality_score >= 70 ? 'text-emerald-700' :
-                                qualityCheck.quality_score >= 40 ? 'text-amber-700' : 'text-red-700'
-                            }`} />
-                            <span className="text-sm font-medium">Dataset Quality Score</span>
-                        </div>
-                        <Badge variant={qualityCheck.quality_score >= 70 ? "default" : "destructive"}>
-                            {qualityCheck.quality_score}/100
-                        </Badge>
-                    </div>
-                    {qualityCheck.blockers?.map((b, i) => (
-                        <div key={i} className="p-3 rounded-lg border border-red-500/40 bg-red-500/10 flex items-start gap-2">
-                            <XCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
-                            <div className="text-sm">
-                                <span className="font-medium text-red-700">Blocker: </span>{b.message}
-                                <p className="text-muted-foreground text-xs mt-1">{b.suggestion}</p>
-                            </div>
-                        </div>
-                    ))}
-                    {qualityCheck.warnings?.map((w, i) => (
-                        <div key={i} className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 flex items-start gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                            <div className="text-sm">
-                                <span className="font-medium text-amber-700">Warning: </span>{w.message}
-                                <p className="text-muted-foreground text-xs mt-1">{w.suggestion}</p>
-                            </div>
-                        </div>
-                    ))}
-                    {qualityCheck.can_train && qualityCheck.blockers?.length === 0 && qualityCheck.warnings?.length === 0 && (
-                        <div className="p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 flex items-center gap-2 text-sm">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                            <span className="text-emerald-700 font-medium">Dataset ready — all quality checks passed.</span>
-                        </div>
-                    )}
+                <div className="mb-10"><QualityCheck result={qualityCheck} passed="Every quality check passed" /></div>
+            )}
+
+            <Section title="Split" summary="Decide how many images teach the model, tune it and test it. Classes are spread evenly across the three.">
+                <div className="flex h-3 w-full gap-0.5" aria-hidden="true">
+                    {splits.map(([key, , color]) => <div key={key} style={{ width: `${splitRatios[key]}%`, background: color }} />)}
                 </div>
-            )}
-
-            {/* Dataset Split */}
-            <Card>
-                <CardHeader>
-                    <CardTitle>Dataset Split</CardTitle>
-                    <CardDescription>Re-balance your dataset into Train, Val, and Test sets using stratified sampling to preserve class distribution.</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-6">
-                    <div className="grid grid-cols-3 gap-4 mb-2">
-                        <div className="space-y-2">
-                            <Label htmlFor="split-train">Train (%)</Label>
-                            <input 
-                                type="number" 
-                                min="0" max="100" 
-                                id="split-train" value={splitRatios.train}
-                                onChange={(e) => setSplitRatios(s => ({ ...s, train: parseInt(e.target.value) || 0 }))}
-                                className="flex h-9 w-full rounded-lg border border-input bg-transparent px-3 py-1 text-sm shadow-none transition-colors"
-                            />
+                <div className="mt-5 grid gap-5 sm:grid-cols-3">
+                    {splits.map(([key, label, color]) => (
+                        <div key={key}>
+                            <Label htmlFor={"split-" + key} className="flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5" style={{ background: color }} />{label} (%)</Label>
+                            <Input id={"split-" + key} type="number" min="0" max="100" className="mt-2" value={splitRatios[key]}
+                                onChange={(e) => setSplitRatios(current => ({ ...current, [key]: parseInt(e.target.value) || 0 }))} />
+                            <p className="mt-2 text-sm tabular-nums text-muted-foreground">Now {(stats?.split_counts?.[key] || 0).toLocaleString()} images</p>
                         </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="split-val">Valid (%)</Label>
-                            <input 
-                                type="number" 
-                                min="0" max="100" 
-                                id="split-val" value={splitRatios.val}
-                                onChange={(e) => setSplitRatios(s => ({ ...s, val: parseInt(e.target.value) || 0 }))}
-                                className="flex h-9 w-full rounded-lg border border-input bg-transparent px-3 py-1 text-sm shadow-none transition-colors"
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="split-test">Test (%)</Label>
-                            <input 
-                                type="number" 
-                                min="0" max="100" 
-                                id="split-test" value={splitRatios.test}
-                                onChange={(e) => setSplitRatios(s => ({ ...s, test: parseInt(e.target.value) || 0 }))}
-                                className="flex h-9 w-full rounded-lg border border-input bg-transparent px-3 py-1 text-sm shadow-none transition-colors"
-                            />
-                        </div>
-                    </div>
+                    ))}
+                </div>
+                <div className="mt-6 flex flex-wrap items-center gap-4">
+                    <Button variant="outline" onClick={handleSplit} disabled={isSplitting || !hasImages || generating}>{isSplitting ? "Splitting…" : "Apply split"}</Button>
+                    {splitTotal !== 100 && <p role="status" className="text-sm text-destructive">These add up to {splitTotal}%. They need to total 100%.</p>}
+                </div>
+            </Section>
 
-                    <div className="flex h-4 w-full rounded-lg overflow-hidden bg-muted">
-                        <div className="bg-primary transition-all" style={{ width: `${splitRatios.train}%` }} title={`Train: ${splitRatios.train}%`} />
-                        <div className="bg-teal-600 transition-all" style={{ width: `${splitRatios.val}%` }} title={`Val: ${splitRatios.val}%`} />
-                        <div className="bg-amber-500 transition-all" style={{ width: `${splitRatios.test}%` }} title={`Test: ${splitRatios.test}%`} />
-                    </div>
-                    
-                    <div className="flex flex-wrap gap-2 items-center justify-between text-sm">
-                        <div className="flex flex-wrap gap-3">
-                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-lg bg-primary"/>Train ({stats?.split_counts?.train || 0})</div>
-                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-lg bg-teal-600"/>Val ({stats?.split_counts?.val || 0})</div>
-                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-lg bg-amber-500"/>Test ({stats?.split_counts?.test || 0})</div>
-                        </div>
-                        <div className="font-mono text-muted-foreground">Sum: {splitRatios.train + splitRatios.val + splitRatios.test}%</div>
-                    </div>
-
-                    <Button onClick={handleSplit} disabled={isSplitting || !hasImages || generating} className="w-full">
-                        {isSplitting ? <RefreshCw className="mr-2 animate-spin w-4 h-4" /> : <Layers className="mr-2 w-4 h-4" />}
-                        Re-balance Splits
-                    </Button>
-                </CardContent>
-            </Card>
-
-
-
-            <div className="grid md:grid-cols-2 gap-6">
-                {/* Pre-processing */}
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Preprocessing</CardTitle>
-                        <CardDescription>Applied to all images</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        <div className="flex items-center justify-between">
-                            <Label>Au</Label>
-                            <Badge variant="secondary">Applied</Badge>
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <Label>Resize</Label>
-                            <Badge variant="outline">640x640 (Stretch)</Badge>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                {/* Task */}
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Task</CardTitle>
-                        <CardDescription>What the labels in this version describe</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                        {[
-                            {
-                                id: "detect",
-                                label: "Object detection",
-                                desc: "A box per object. Every annotation becomes one.",
-                            },
-                            {
-                                id: "segment",
-                                label: "Instance segmentation",
-                                desc: "A mask per object, from your polygons. Boxes come through as rectangles.",
-                            },
-                            {
-                                id: "ocr",
-                                label: "Text recognition (OCR)",
-                                desc: "Box labels plus a crop of every box with text, for reading what is written (e.g. heat numbers).",
-                            },
-                        ].map(option => (
-                            <button
-                                key={option.id}
-                                type="button"
-                                onClick={() => setTask(option.id)}
-                                aria-pressed={task === option.id}
-                                className={`w-full text-left p-3 border transition-colors ${
-                                    task === option.id
-                                        ? "border-primary bg-primary/10"
-                                        : "border-border hover:border-primary/50"
-                                }`}
-                            >
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="font-medium text-sm">{option.label}</span>
-                                    {task === option.id && (
-                                        <Badge variant="secondary" className="shrink-0">Selected</Badge>
-                                    )}
-                                </div>
-                                <p className="text-xs text-muted-foreground mt-1">{option.desc}</p>
-                            </button>
-                        ))}
-                        {task === "ocr" && (
-                            <p className="text-xs text-amber-700">
-                                Needs boxes with their text typed in the annotator. Flips are
-                                never applied, since a mirrored number is a different number.
-                                Train a detector and a recognizer on the same version.
-                            </p>
-                        )}
-                        {task === "segment" && (
-                            <p className="text-xs text-amber-700">
-                                Needs polygon annotations — a dataset with only boxes is refused,
-                                because its masks would all be rectangles.
-                            </p>
-                        )}
-                    </CardContent>
-                </Card>
-
-                {/* Augmentations */}
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Augmentations</CardTitle>
-                        <CardDescription>Creates new training examples</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-5">
-                        <div className="flex items-center justify-between">
-                            <div className="space-y-0.5">
-                                <Label>Horizontal Flip</Label>
-                                <p className="text-xs text-muted-foreground">Randomly flip images horizontally</p>
-                            </div>
-                            <Switch
-                                checked={augmentations.flipHorizontal}
-                                onCheckedChange={c => setAugmentations({ ...augmentations, flipHorizontal: c })}
-                            />
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <div className="space-y-0.5">
-                                <Label>Vertical Flip</Label>
-                                <p className="text-xs text-muted-foreground">Randomly flip images vertically</p>
-                            </div>
-                            <Switch
-                                checked={augmentations.flipVertical}
-                                onCheckedChange={c => setAugmentations({ ...augmentations, flipVertical: c })}
-                            />
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <div className="space-y-0.5">
-                                <Label>Rotation</Label>
-                                <p className="text-xs text-muted-foreground">Random rotation ±15°</p>
-                            </div>
-                            <Switch
-                                checked={augmentations.rotate}
-                                onCheckedChange={c => setAugmentations({ ...augmentations, rotate: c })}
-                            />
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <div className="space-y-0.5">
-                                <Label>Blur</Label>
-                                <p className="text-xs text-muted-foreground">Apply gaussian blur</p>
-                            </div>
-                            <Switch
-                                checked={augmentations.blur}
-                                onCheckedChange={c => setAugmentations({ ...augmentations, blur: c })}
-                            />
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <div className="space-y-0.5">
-                                <Label>Grayscale</Label>
-                                <p className="text-xs text-muted-foreground">Convert to black and white</p>
-                            </div>
-                            <Switch
-                                checked={augmentations.grayscale}
-                                onCheckedChange={c => setAugmentations({ ...augmentations, grayscale: c })}
-                            />
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
-
-            {/* Augmentation Preview */}
-            {(previewData || previewLoading) && (
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="flex justify-between items-center">
-                            Augmentation Preview
-                            {previewLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
-                        </CardTitle>
-                        <CardDescription>
-                            {previewData ? `Random sample: ${previewData.original?.filename}` : "Generating preview..."}
-                        </CardDescription>
-                    </CardHeader>
-                    {previewData && (
-                        <CardContent>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <p className="text-sm font-medium mb-2 text-center">Original</p>
-                                    <div className="rounded-lg overflow-hidden border border-border bg-muted">
-                                        <WorkspaceImage
-                                            src={`data:image/jpeg;base64,${previewData.original.base64}`}
-                                            alt="Original"
-                                            className="w-full h-auto"
-                                        />
-                                    </div>
-                                    <p className="text-xs text-muted-foreground text-center mt-1">
-                                        {previewData.original.width}×{previewData.original.height}
-                                    </p>
-                                </div>
-                                <div>
-                                    <p className="text-sm font-medium mb-2 text-center">Augmented</p>
-                                    <div className="rounded-lg overflow-hidden border border-primary/50 bg-muted">
-                                        <WorkspaceImage
-                                            src={`data:image/jpeg;base64,${previewData.augmented.base64}`}
-                                            alt="Augmented"
-                                            className="w-full h-auto"
-                                        />
-                                    </div>
-                                    <p className="text-xs text-muted-foreground text-center mt-1">
-                                        {previewData.augmented.width}×{previewData.augmented.height}
-                                    </p>
-                                </div>
-                            </div>
-                        </CardContent>
-                    )}
-                </Card>
-            )}
-
-            {/* Export Format Selection */}
-            <Card>
-                <CardHeader>
-                    <CardTitle>Export Format</CardTitle>
-                    <CardDescription>Download annotations in different formats</CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <div className="flex flex-wrap gap-2 mb-4">
-                        {exportFormats.map(fmt => (
-                            <button
-                                key={fmt.value}
-                                onClick={() => setExportFormat(fmt.value)}
-                                className={`px-3 py-2 rounded-lg border text-sm transition-all ${exportFormat === fmt.value
-                                        ? "border-primary bg-primary/10 text-primary"
-                                        : "border-border hover:border-primary/50"
-                                    }`}
-                            >
-                                <span className="font-medium">{fmt.label}</span>
-                                <span className="text-xs text-muted-foreground ml-1">({fmt.desc})</span>
-                            </button>
-                        ))}
-                    </div>
-                    <Button variant="outline" onClick={handleDownloadFormat}>
-                        <Download className="mr-2 w-4 h-4" />
-                        Download as {exportFormats.find(f => f.value === exportFormat)?.label}
-                    </Button>
-                </CardContent>
-            </Card>
-
-            <Card className="bg-muted/30 border-dashed">
-                <CardContent className="p-6 text-center">
-                    <h3 className="font-semibold mb-2">Estimated Version Size</h3>
-                    <p className="text-muted-foreground">
-                        {stats?.train_images || 0} → ~{Math.round((stats?.train_images || 0) * (1 + Object.values(augmentations).filter(Boolean).length * 0.5))} augmented images
+            <Section title="Task" summary="What the labels in this version describe. It can’t change after the version is frozen.">
+                <div className="border-t">
+                    {[
+                        ["detect", "Object detection", "A box per object. Every annotation becomes one."],
+                        ["segment", "Instance segmentation", "A mask per object, from your polygons. Boxes come through as rectangles."],
+                        ["ocr", "Text recognition (OCR)", "Box labels plus a crop of every box with text, for reading what is written, such as heat numbers."],
+                    ].map(([id, label, desc]) => <Choice key={id} selected={task === id} title={label} onClick={() => setTask(id)}>{desc}</Choice>)}
+                </div>
+                {task === "ocr" && (
+                    <p className="mt-4 text-[15px] leading-relaxed text-amber-700">
+                        Needs boxes with their text typed in the annotator. Flips are
+                        never applied, since a mirrored number is a different number.
+                        Train a detector and a recognizer on the same version.
                     </p>
-                </CardContent>
-            </Card>
+                )}
+                {task === "segment" && (
+                    <p className="mt-4 text-[15px] leading-relaxed text-amber-700">
+                        Needs polygon annotations. A dataset with only boxes is refused,
+                        because its masks would all be rectangles.
+                    </p>
+                )}
+            </Section>
+
+            <Section title="Augmentations" summary={<>
+                <p>Each change you turn on is applied to about half the images as they are frozen. The number of images stays the same.</p>
+                <p className="mt-3">Photos are turned upright using their camera data and kept at full size. They are resized during training.</p>
+            </>}>
+                <div className="border-t">
+                    {[
+                        ["flipHorizontal", "Horizontal flip", "Mirrors images left to right"],
+                        ["flipVertical", "Vertical flip", "Mirrors images top to bottom"],
+                        ["rotate", "Rotation", "Turns images by up to 15° either way"],
+                        ["blur", "Blur", "Softens images slightly"],
+                        ["grayscale", "Grayscale", "Removes color"],
+                    ].map(([key, label, desc]) => (
+                        <div key={key} className="flex items-center justify-between gap-6 border-b py-4">
+                            <Label htmlFor={"augment-" + key} className="flex-1 cursor-pointer text-base font-medium leading-snug">
+                                {label}<span className="mt-0.5 block text-[15px] font-normal text-muted-foreground">{desc}</span>
+                            </Label>
+                            <Switch id={"augment-" + key} checked={augmentations[key]} onCheckedChange={c => setAugmentations({ ...augmentations, [key]: c })} />
+                        </div>
+                    ))}
+                </div>
+                {(previewData || previewLoading) && (
+                    <div className="mt-8" aria-live="polite">
+                        <p className="mb-4 text-[15px] text-muted-foreground">{previewData ? `Sample: ${previewData.original?.filename}` : "Making a preview…"}</p>
+                        {previewData && <div className="grid gap-5 sm:grid-cols-2">
+                            {[["Original", previewData.original], ["Augmented", previewData.augmented]].map(([label, image]) => (
+                                <figure key={label}>
+                                    <WorkspaceImage src={`data:image/jpeg;base64,${image.base64}`} alt={label} className="h-auto w-full rounded" />
+                                    <figcaption className="mt-2 flex justify-between text-sm"><span className="font-medium">{label}</span><span className="tabular-nums text-muted-foreground">{image.width} × {image.height}</span></figcaption>
+                                </figure>
+                            ))}
+                        </div>}
+                    </div>
+                )}
+            </Section>
+
+            <Section title="Download labels" summary="Take the annotations with you in the format your tools expect.">
+                <div className="border-t">
+                    {exportFormats.map(fmt => <Choice key={fmt.value} selected={exportFormat === fmt.value} title={fmt.label} onClick={() => setExportFormat(fmt.value)}>{fmt.desc}</Choice>)}
+                </div>
+                <Button className="mt-6" variant="outline" onClick={handleDownloadFormat}>
+                    <Download /> Download as {exportFormats.find(f => f.value === exportFormat)?.label}
+                </Button>
+            </Section>
         </div>
     );
 }

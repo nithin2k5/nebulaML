@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { Card, CardContent } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
+import { buttonVariants } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page";
 import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
-import { Upload, Film, Image as ImageIcon } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -64,7 +64,7 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
             setFailures(rejected.map(file => file.name + (file.size > 50 * 1024 * 1024 ? " exceeds 50 MB" : " has an unsupported format")));
             if (validImages.length > 0) await uploadImages(validImages);
             if (validImages.length < images.length) {
-                toast.warning(`${images.length - validImages.length} files skipped`);
+                toast.warning(`${images.length - validImages.length} file${images.length - validImages.length === 1 ? "" : "s"} skipped`);
             }
         }
 
@@ -184,7 +184,7 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
             const data = await response.json();
 
             if (response.ok && data.success) {
-                toast.success(`Imported ${data.images_imported} images and ${data.annotations_imported} annotations successfully!`, {
+                toast.success(`Imported ${data.images_imported} image${data.images_imported === 1 ? "" : "s"} and ${data.annotations_imported} annotation${data.annotations_imported === 1 ? "" : "s"}`, {
                     action: onNavigate ? {
                         label: "View Data",
                         onClick: () => onNavigate("annotate"),
@@ -203,145 +203,85 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
         }
     };
 
-    return (
-        <div className="h-full flex flex-col gap-6">
-            <div className="flex justify-between items-center">
-                <div>
-                    <h2 className="text-xl font-semibold">Upload data</h2>
-                    <p className="text-muted-foreground text-sm">Add images or videos to your dataset for annotation.</p>
-                </div>
-            </div>
+    const dropzone = (isImport, title, hint, browse, input) => (
+        <div
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={(e) => handleDrop(e, isImport)}
+            className={"brackets flex min-h-[340px] flex-col items-start justify-end p-6 transition-colors sm:p-10 " + (isDragging ? "bg-accent" : "")}
+        >
+            <h3 className="text-[clamp(32px,4.6vw,64px)] font-semibold leading-[.96] tracking-[-.055em]">
+                {uploading ? uploadProgress || "Processing…" : isDragging ? "Drop them here" : title}
+            </h3>
+            <p className="mt-4 max-w-[36em] text-[17px] leading-relaxed text-muted-foreground">{hint}</p>
+            <label className={buttonVariants({ size: "lg" }) + " mt-7 cursor-pointer gap-6 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2" + (uploading ? " pointer-events-none opacity-50" : "")}>
+                {browse} <ArrowUp />
+                {input}
+            </label>
+        </div>
+    );
 
-            {uploading && <div role="status" className="space-y-2 text-sm">
+    return (
+        <div>
+            <PageHeader title="Upload data">Add photos, take frames from a video or bring in a dataset that already has labels.</PageHeader>
+            {uploading && <div role="status" className="mb-8 border-y border-input py-4 text-[15px] font-medium">
                 {uploadProgress}
-                {percent !== null && <Progress aria-label="Files processed" value={percent} />}
+                {percent !== null && <Progress aria-label="Files processed" className="mt-3" value={percent} />}
             </div>}
-            {failures.length > 0 && <details open className="rounded-xl border border-amber-500/40 p-3 text-sm">
-                <summary className="cursor-pointer text-amber-700">Upload issues ({failures.length})</summary>
-                <ul className="max-h-32 overflow-auto break-all">{failures.map((message, index) => <li key={index}>{message}</li>)}</ul>
+            {failures.length > 0 && <details open className="mb-8 border-y border-destructive/40 py-4 text-[15px]">
+                <summary className="cursor-pointer font-medium text-destructive">Upload issues ({failures.length})</summary>
+                <ul className="mt-3 max-h-48 space-y-1.5 overflow-auto">{failures.map((message, index) => <li key={index}>{message}</li>)}</ul>
             </details>}
-            <Tabs defaultValue="upload" className="w-full h-full flex flex-col">
-                <TabsList className="mb-4 self-start">
-                    <TabsTrigger value="upload">Images & video</TabsTrigger>
+            <Tabs defaultValue="upload">
+                <TabsList>
+                    <TabsTrigger value="upload">Images and video</TabsTrigger>
                     <TabsTrigger value="import">Import ZIP</TabsTrigger>
                 </TabsList>
-
-                <TabsContent value="upload" className="flex-1 flex flex-col gap-4 m-0 h-full">
-                    <div
-                        onDragOver={handleDragOver}
-                        onDragLeave={handleDragLeave}
-                        onDrop={(e) => handleDrop(e, false)}
-                        className={`flex-1 min-h-[300px] bg-card border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-5 sm:p-12 transition-all ${isDragging
-                            ? "border-primary bg-primary/5 scale-[0.99]"
-                            : "border-border hover:border-primary/50 hover:bg-muted/30"
-                            }`}
-                    >
-                        <div className="w-16 h-16 bg-accent rounded-xl flex items-center justify-center mb-6">
-                            <Upload className={`text-3xl ${isDragging ? "text-primary" : "text-muted-foreground"}`} />
+                <TabsContent value="upload">
+                    {dropzone(false, "Drop your files", "JPG, PNG, GIF, BMP or WebP images up to 50 MB each. MP4, MOV, AVI, MKV and WebM videos become frames.", "Choose files",
+                        <input
+                            type="file"
+                            multiple
+                            className="sr-only"
+                            accept={[...imageTypes, ...videoExtensions].join(",")}
+                            onChange={(e) => { handleFiles(Array.from(e.target.files)); e.target.value = ""; }}
+                            disabled={uploading}
+                        />)}
+                    <div className="mt-12 grid gap-x-14 gap-y-3 border-t border-input py-7 lg:grid-cols-2">
+                        <div>
+                            <h3 className="section-heading">Frames from video</h3>
+                            <p className="mt-2 max-w-[34em] text-[15px] leading-relaxed text-muted-foreground">Frames close together look almost the same. A larger gap gives you more varied images to label.</p>
                         </div>
-                        <h3 className="text-lg font-medium mb-2">
-                            {uploading ? uploadProgress || "Processing..." : "Drag and drop files here"}
-                        </h3>
-                        <p className="text-muted-foreground mb-4 max-w-sm text-center">
-                            Choose JPG or PNG images, or an MP4 or MOV video. Videos are converted to frames.
-                        </p>
-                        <div className="flex gap-4">
-                            <label className="relative cursor-pointer flex items-center rounded-md bg-primary text-white px-4 py-3 text-sm font-semibold hover:bg-blue-700 focus-within:ring-2 focus-within:ring-primary">
-                                <ImageIcon className="w-4 h-4 mr-2" />
-                                Browse files
-                                <input
-                                    type="file"
-                                    multiple
-                                    accept={[...imageTypes, ...videoExtensions].join(",")}
-                                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                    onChange={(e) => { handleFiles(Array.from(e.target.files)); e.target.value = ""; }}
-                                    disabled={uploading}
-                                />
-                            </label>
+                        <div>
+                            <p className="font-medium tabular-nums">Keep one of every {frameInterval} {frameInterval === 1 ? "frame" : "frames"}</p>
+                            <Slider aria-label="Frame interval" min={1} max={120} step={1} value={[frameInterval]} onValueChange={([v]) => setFrameInterval(v)} />
+                            <p className="text-[15px] tabular-nums text-muted-foreground">
+                                At 30 fps, that keeps about {Number((30 / frameInterval).toFixed(2))} per second.
+                            </p>
                         </div>
                     </div>
-                    {/* Video Settings */}
-                    <Card className="border-border">
-                        <CardContent className="p-4">
-                            <div className="flex items-center gap-4">
-                                <Film className="w-5 h-5 text-primary shrink-0" />
-                                <div className="flex-1 space-y-1">
-                                    <Label className="text-sm font-medium">Sample video every {frameInterval} {frameInterval === 1 ? "frame" : "frames"}</Label>
-                                    <Slider
-                                        aria-label="Frame interval" min={1}
-                                        max={120}
-                                        step={1}
-                                        value={[frameInterval]}
-                                        onValueChange={([v]) => setFrameInterval(v)}
-                                        className="w-full"
-                                    />
-                                    <p className="text-xs text-muted-foreground">
-                                        At 30 fps, this extracts about {Number((30 / frameInterval).toFixed(2))} frames per second.
-                                        Increase the interval to extract fewer frames.
-                                    </p>
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
                 </TabsContent>
-
-                <TabsContent value="import" className="flex-1 flex flex-col gap-4 m-0 h-full">
-                    <Card className="border-border">
-                        <CardContent className="p-4">
-                            <div className="flex items-center gap-4">
-                                <div className="flex-1 space-y-2">
-                                    <Label className="text-sm font-medium">Dataset Format</Label>
-                                    <Select value={importFormat} onValueChange={setImportFormat}>
-                                        <SelectTrigger className="w-full max-w-[300px]">
-                                            <SelectValue placeholder="Select format" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="yolo">YOLO (TXT files)</SelectItem>
-                                            <SelectItem value="coco">COCO (JSON file)</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                    <p className="text-xs text-muted-foreground">
-                                        Ensure your project classes exactly match the dataset classes before importing. 
-                                        ZIP should contain images and annotations.
-                                    </p>
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    <div
-                        onDragOver={handleDragOver}
-                        onDragLeave={handleDragLeave}
-                        onDrop={(e) => handleDrop(e, true)}
-                        className={`flex-1 min-h-[300px] bg-card border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-5 sm:p-12 transition-all ${isDragging
-                            ? "border-primary bg-primary/5 scale-[0.99]"
-                            : "border-border hover:border-primary/50 hover:bg-muted/30"
-                            }`}
-                    >
-                        <div className="w-16 h-16 bg-accent rounded-xl flex items-center justify-center mb-6">
-                            <Upload className={`text-3xl ${isDragging ? "text-primary" : "text-muted-foreground"}`} />
-                        </div>
-                        <h3 className="text-lg font-medium mb-2">
-                            {uploading ? uploadProgress || "Importing dataset..." : "Drag and drop ZIP here"}
-                        </h3>
-                        <p className="text-muted-foreground mb-4 max-w-sm text-center">
-                            Upload a .zip file containing your {importFormat.toUpperCase()} dataset structure.
-                        </p>
-                        <div className="flex gap-4">
-                            <label className="relative cursor-pointer flex items-center rounded-md bg-primary text-white px-4 py-3 text-sm font-semibold hover:bg-blue-700 focus-within:ring-2 focus-within:ring-primary">
-                                Browse ZIP
-                                <input
-                                    type="file"
-                                    accept=".zip"
-                                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                    onChange={(e) => {
-                                        if (e.target.files.length > 0) handleImportZip(e.target.files[0]);
-                                        e.target.value = "";
-                                    }}
-                                    disabled={uploading}
-                                />
-                            </label>
-                        </div>
+                <TabsContent value="import">
+                    {dropzone(true, "Drop a ZIP file", `Images and their ${importFormat.toUpperCase()} labels in one archive. Class names have to match this project’s classes.`, "Choose ZIP",
+                        <input
+                            type="file"
+                            accept=".zip"
+                            className="sr-only"
+                            onChange={(e) => {
+                                if (e.target.files.length > 0) handleImportZip(e.target.files[0]);
+                                e.target.value = "";
+                            }}
+                            disabled={uploading}
+                        />)}
+                    <div className="mt-12 grid gap-x-14 gap-y-4 border-t border-input py-7 lg:grid-cols-2">
+                        <h3 className="section-heading" id="import-format">Label format</h3>
+                        <Select value={importFormat} onValueChange={setImportFormat}>
+                            <SelectTrigger aria-labelledby="import-format"><SelectValue placeholder="Select format" /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="yolo">YOLO (TXT files)</SelectItem>
+                                <SelectItem value="coco">COCO (JSON file)</SelectItem>
+                            </SelectContent>
+                        </Select>
                     </div>
                 </TabsContent>
             </Tabs>

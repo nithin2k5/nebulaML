@@ -2,13 +2,11 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { EmptyState, PageHeader } from "@/components/ui/page";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { toast } from 'sonner';
-import {
-  Database, Download, Trash2, RefreshCw,
-  Box, Clock, HardDrive, Activity
-} from "lucide-react";
+import { Download, Trash2, RefreshCw } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -93,107 +91,41 @@ export default function ModelsTab() {
   };
 
   return (
-    <div className="space-y-8 animate-fade-in text-foreground">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-3xl font-bold tracking-tight text-foreground">Model Registry</h2>
-          <p className="text-muted-foreground mt-1">Versioning and artifact management for your models.</p>
-        </div>
-        <Button
-          onClick={fetchModels}
-          disabled={isLoading}
-          variant="outline"
-          className="border-border bg-muted hover:bg-muted text-foreground"
-        >
-          <RefreshCw className={`mr-2 ${isLoading ? "animate-spin" : ""}`} />
-          Refresh
+    <div>
+      <PageHeader as="h1" title="Model registry" actions={
+        <Button onClick={fetchModels} disabled={isLoading} variant="outline">
+          <RefreshCw className={isLoading ? "animate-spin" : ""} /> Refresh
         </Button>
-      </div>
+      }>Trained weights from every project you can open.</PageHeader>
 
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[...Array(3)].map((_, i) => (
-            <div key={i} className="h-52 rounded-lg bg-muted animate-shimmer border border-border" />
-          ))}
+        <div role="status" aria-label="Loading models" className="space-y-3">
+          {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-20" />)}
         </div>
       ) : failed ? <p role="alert">Couldn’t load the registry. Use Refresh to try again.</p> : models.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {models.map((model, index) => (
-            <div
-              key={index}
-              className="group relative rounded-lg bg-card backdrop-blur-md border border-border hover:border-primary/30 hover:bg-muted transition-all duration-300 flex flex-col overflow-hidden shadow-none"
-            >
-              <div className="p-6 flex-1">
-                <div className="flex items-start justify-between mb-6">
-                  <div className="w-12 h-12 rounded-lg bg-accent flex items-center justify-center text-primary group-hover:bg-accent group-hover:scale-110 transition-all duration-300">
-                    <Box className="text-2xl" />
-                  </div>
-                  {!model.license_blocked && <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-500/20 hover:bg-emerald-500/20">
-                    Ready
-                  </Badge>}
-                </div>
-
-                <h3 className="font-bold text-lg mb-1 text-foreground truncate" title={model.name}>{model.name}</h3>
-                <p className="text-sm text-muted-foreground font-mono mb-6">{[model.base_model, model.license].filter(Boolean).join(" · ") || "PyTorch weights"}</p>
-
-                {model.license_blocked && <p className="mb-4 text-sm text-amber-800">{model.license_blocked}</p>}
-                <div className="space-y-3 text-sm text-muted-foreground">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <HardDrive className="text-muted-foreground" />
-                      <span>Size</span>
-                    </div>
-                    <span className="text-foreground font-medium">{formatFileSize(model.size)}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Clock className="text-muted-foreground" />
-                      <span>Created</span>
-                    </div>
-                    <span className="text-foreground">{new Date(model.created * 1000).toLocaleDateString()}</span>
-                  </div>
-                  {model.metrics && (
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Activity className="text-muted-foreground" />
-                        <span>mAP@50</span>
-                      </div>
-                      <span className="text-emerald-700 font-mono">{Number(model.metrics?.mAP50 || 0).toFixed(3)}</span>
-                    </div>
-                  )}
-                </div>
+        <ul className="border-t border-input">
+          {models.map(model => (
+            <li key={model.name} className="grid items-center gap-x-10 gap-y-4 border-b py-6 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
+              <div className="min-w-0">
+                <h2 className="truncate font-mono text-lg font-medium" title={model.name}>{model.name}</h2>
+                <p className="mt-1 text-[15px] text-muted-foreground">{[model.base_model, model.license].filter(Boolean).join(" · ") || "PyTorch weights"}</p>
+                {model.license_blocked && <p className="mt-2 text-sm text-amber-800">{model.license_blocked}</p>}
               </div>
-
-              <div className="p-4 bg-muted border-t border-border flex items-center gap-3">
-                <Button
-                  disabled={!!model.license_blocked}
-                  onClick={() => handleDownload(model.name)}
-                  className="flex-1 bg-primary text-white hover:bg-blue-700"
-                  size="sm"
-                >
-                  <Download className="mr-2" /> Download
-                </Button>
-                <Button
-                  onClick={() => handleDelete(model.name)}
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Delete model"
-                  className="text-muted-foreground hover:text-red-700 hover:bg-red-400/10 h-8 w-8"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
+              <dl className="grid grid-cols-3 gap-x-6 text-[15px] sm:gap-x-10 lg:w-[380px]">
+                {[["mAP@50", model.metrics ? Number(model.metrics.mAP50 || 0).toFixed(3) : "—"], ["Size", formatFileSize(model.size)],
+                  ["Created", new Date(model.created * 1000).toLocaleDateString()]].map(([label, value]) => (
+                  <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-0.5 font-medium tabular-nums">{value}</dd></div>
+                ))}
+              </dl>
+              <div className="flex items-center gap-1">
+                <Button disabled={!!model.license_blocked} onClick={() => handleDownload(model.name)} variant="outline" size="sm"><Download /> Download</Button>
+                <Button onClick={() => handleDelete(model.name)} variant="ghost" size="icon" aria-label={"Delete " + model.name} className="hover:bg-red-50 hover:text-destructive"><Trash2 /></Button>
               </div>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : (
-        <div className="py-20 text-center rounded-lg border border-dashed border-border bg-muted">
-          <div className="w-16 h-16 rounded-lg bg-accent flex items-center justify-center mx-auto mb-4 text-primary">
-            <Database className="text-3xl" />
-          </div>
-          <h3 className="text-xl font-bold mb-2">Registry Empty</h3>
-          <p className="text-muted-foreground">Train your first model to see artifacts here.</p>
-        </div>
+        <EmptyState as="h2" title="No models yet">Train a model in one of your projects and its weights will be listed here.</EmptyState>
       )}
     </div>
   );

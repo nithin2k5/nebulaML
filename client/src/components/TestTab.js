@@ -4,16 +4,13 @@ import WorkspaceImage from "@/components/WorkspaceImage";
 import { useState, useRef, useEffect, useCallback } from "react";
 import Webcam from "react-webcam";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import {
-  Upload, Image as ImageIcon, Zap, Copy, Box, Trash2,
-  Loader, Clock, Play, Camera, Video, StopCircle
-} from "lucide-react";
+import { ArrowRight, Copy, Loader, StopCircle, Video } from "lucide-react";
+import { PageHeader } from "@/components/ui/page";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
@@ -54,7 +51,7 @@ const drawDetections = (ctx, detections, width, height) => {
 
     // Label
     const label = `${det.class_name} ${Math.round(det.confidence * 100)}%`;
-    ctx.font = 'bold 14px Inter, system-ui, sans-serif';
+    ctx.font = '500 14px Geist, system-ui, sans-serif';
     const labelW = ctx.measureText(label).width + 12;
     const labelH = 24;
 
@@ -251,49 +248,34 @@ export default function TestTab() {
   }, [webcamRunning, mode, selectedJobId, confidence, token]);
 
   return (
-    <div className="space-y-8 animate-fade-in text-foreground">
-      <div className="flex flex-col items-start gap-4 xl:flex-row xl:items-center xl:justify-between">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Inference Playground</h2>
-          <p className="text-muted-foreground mt-1">
-            {mode === 'upload' ? 'Upload an image and run real-time object detection.' : 'Real-time object detection using your webcam.'}
-          </p>
-        </div>
-
-        {/* Mode Toggle */}
-        <div className="flex items-center gap-2 bg-card p-1 rounded-xl border border-border">
-          <Button
-            size="sm"
-            variant={mode === "upload" ? "secondary" : "ghost"}
-            disabled={running} aria-pressed={mode === "upload"} onClick={() => { if (mode !== "upload") stopWebcamInference(); setMode("upload"); }}
-            className="gap-2"
-          >
-            <ImageIcon className="w-4 h-4" /> Upload
-          </Button>
-          <Button
-            size="sm"
-            variant={mode === "webcam" ? "secondary" : "ghost"}
-            disabled={running} aria-pressed={mode === "webcam"} onClick={() => { setResults(null); setMode("webcam"); }}
-            className="gap-2"
-          >
-            <Camera className="w-4 h-4" /> Webcam
-          </Button>
-        </div>
+    <div>
+      <PageHeader as="h1" title="Test a model">
+        {mode === "upload" ? "Run a trained model on a photo and see what it finds." : "Point your camera at something and see what the model finds."}
+      </PageHeader>
+      <div role="group" aria-label="Image source" className="mb-8 flex gap-7 border-b">
+        {[["upload", "Upload"], ["webcam", "Webcam"]].map(([id, label]) => (
+          <button key={id} type="button" disabled={running} aria-pressed={mode === id}
+            onClick={() => {
+              if (mode === id) return;
+              if (id === "upload") stopWebcamInference(); else setResults(null);
+              setMode(id);
+            }}
+            className={cn("-mb-px min-h-11 border-b-2 text-[15px] font-medium", mode === id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+            {label}
+          </button>
+        ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid gap-x-12 gap-y-10 lg:grid-cols-[300px_minmax(0,1fr)]">
         {/* Configuration Panel */}
         <div className="space-y-6">
-          <Card className="bg-card border-border">
-            <CardHeader>
-              <CardTitle className="text-base">Configuration</CardTitle>
-            </CardHeader>
+          <Card className="border-t-0">
             <CardContent className="space-y-5">
               <div className="space-y-2">
-                <Label htmlFor="test-dataset" className="text-sm">Dataset</Label>
+                <Label htmlFor="test-dataset">Project</Label>
                 <Select disabled={running || webcamRunning} value={selectedDatasetId} onValueChange={(val) => { setSelectedDatasetId(val); setSelectedJobId(""); setResults(null); }}>
                   <SelectTrigger id="test-dataset">
-                    <SelectValue placeholder="Select a dataset" />
+                    <SelectValue placeholder="Select a project" />
                   </SelectTrigger>
                   <SelectContent>
                     {datasets.map(d => (
@@ -306,10 +288,10 @@ export default function TestTab() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="test-model" className="text-sm">Model version</Label>
+                <Label htmlFor="test-model">Model version</Label>
                 <Select value={selectedJobId} onValueChange={id => { setSelectedJobId(id); setResults(null); }} disabled={running || webcamRunning || !selectedDatasetId || availableModels.length === 0}>
                   <SelectTrigger id="test-model">
-                    <SelectValue placeholder={!selectedDatasetId ? "Select a dataset first" : availableModels.length === 0 ? "No models found" : "Select a model version"} />
+                    <SelectValue placeholder={!selectedDatasetId ? "Select a project first" : availableModels.length === 0 ? "No models found" : "Select a model version"} />
                   </SelectTrigger>
                   <SelectContent>
                     {availableModels.map(m => (
@@ -323,8 +305,8 @@ export default function TestTab() {
 
               <div className="space-y-2">
                 <div className="flex justify-between">
-                  <Label className="text-sm">Confidence</Label>
-                  <span className="text-xs font-mono text-primary">{confidence.toFixed(2)}</span>
+                  <Label>Confidence</Label>
+                  <span className="text-sm font-medium tabular-nums">{confidence.toFixed(2)}</span>
                 </div>
                 <Input
                   type="range" aria-label="Confidence" disabled={running || webcamRunning}
@@ -333,7 +315,7 @@ export default function TestTab() {
                   step="0.05"
                   value={confidence}
                   onChange={(e) => setConfidence(parseFloat(e.target.value))}
-                  className="accent-primary"
+                  className="border-0 px-0"
                 />
               </div>
 
@@ -341,28 +323,24 @@ export default function TestTab() {
                 <Button
                   onClick={runInference}
                   disabled={!image || running || !selectedJobId}
-                  className="w-full bg-primary hover:bg-blue-700 text-white"
+                  size="lg" className="w-full"
                 >
-                  {running ? <Loader className="animate-spin mr-2" /> : <Play className="mr-2" />}
-                  {running ? "Running..." : "Run Inference"}
+                  {running ? "Running…" : "Run model"} {running ? <Loader className="animate-spin" /> : <ArrowRight />}
                 </Button>
               ) : (
                 <Button
                   onClick={webcamRunning ? stopWebcamInference : startWebcamInference}
                   disabled={!selectedJobId}
                   variant={webcamRunning ? "destructive" : "default"}
-                  className={cn(
-                    "w-full",
-                    !webcamRunning && "bg-primary hover:bg-blue-700 text-white"
-                  )}
+                  size="lg" className="w-full"
                 >
                   {webcamRunning ? (
                     <>
-                      <StopCircle className="mr-2 h-4 w-4" /> Stop Webcam
+                      Stop webcam <StopCircle />
                     </>
                   ) : (
                     <>
-                      <Video className="mr-2 h-4 w-4" /> Start Webcam
+                      Start webcam <Video />
                     </>
                   )}
                 </Button>
@@ -372,18 +350,18 @@ export default function TestTab() {
 
           {/* Results Summary */}
           {(results || webcamRunning) && (
-            <Card className="bg-card border-border animate-slide-up">
+            <Card>
               <CardHeader>
                 <div className="flex items-center justify-between">
-                  <CardTitle className="text-base">
-                    {mode === "webcam" ? "Live Stats" : "Results"}
+                  <CardTitle>
+                    {mode === "webcam" ? "Live" : "Results"}
                   </CardTitle>
                   {mode === "upload" && (
                     <Button
                       variant="ghost"
                       size="icon"
                       aria-label="Copy results as JSON"
-                      className="h-7 w-7 text-muted-foreground hover:text-primary"
+                      className=""
                       onClick={() => {
                         navigator.clipboard.writeText(JSON.stringify(results, null, 2));
                         toast.success("Copied JSON to clipboard");
@@ -396,34 +374,34 @@ export default function TestTab() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground flex items-center gap-2"><Box /> Objects</span>
-                  <span className="font-bold text-foreground">{results?.num_detections || 0}</span>
+                  <span className="text-muted-foreground">Objects</span>
+                  <span className="font-semibold text-foreground">{results?.num_detections || 0}</span>
                 </div>
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground flex items-center gap-2"><Clock /> Latency</span>
-                  <span className="font-mono text-emerald-700">{inferenceTime ? `${inferenceTime}ms` : "-"}</span>
+                  <span className="text-muted-foreground">Round trip</span>
+                  <span className="font-medium tabular-nums">{inferenceTime ? `${inferenceTime} ms` : "-"}</span>
                 </div>
 
                 {/* Detection list for Upload Mode */}
                 {mode === "upload" && results?.detections?.length > 0 && (
-                  <div className="pt-3 border-t border-border space-y-2">
+                  <div className="border-t">
                     {results.detections.map((det, i) => (
-                      <div key={i} className="flex items-center justify-between text-sm p-2 rounded-lg bg-muted">
+                      <div key={i} className="flex items-center justify-between border-b py-2.5 text-[15px] last:border-0">
                         <div className="flex items-center gap-2">
-                          <div className="w-2.5 h-2.5 rounded-lg" style={{ backgroundColor: classColors[i % classColors.length] }} />
+                          <div className="w-2.5 h-2.5 rounded" style={{ backgroundColor: classColors[i % classColors.length] }} />
                           <span className="text-foreground">{det.class_name}</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <div className="w-16 h-1.5 rounded-lg bg-muted overflow-hidden">
+                          <div className="h-1 w-16 bg-ice">
                             <div
-                              className="h-full rounded-lg transition-all"
+                              className="h-full"
                               style={{
                                 width: `${det.confidence * 100}%`,
                                 backgroundColor: classColors[i % classColors.length]
                               }}
                             />
                           </div>
-                          <span className="text-xs font-mono text-muted-foreground w-10 text-right">{Math.round(det.confidence * 100)}%</span>
+                          <span className="w-10 text-right text-sm tabular-nums text-muted-foreground">{Math.round(det.confidence * 100)}%</span>
                         </div>
                       </div>
                     ))}
@@ -435,7 +413,7 @@ export default function TestTab() {
         </div>
 
         {/* Display Area */}
-        <div className="lg:col-span-2">
+        <div className="order-first min-w-0 lg:order-none">
           {mode === "upload" ? (
             // --- Upload Mode Display ---
             !imagePreview ? (
@@ -451,26 +429,15 @@ export default function TestTab() {
                   }
                 }}
                 onClick={() => fileInputRef.current?.click()}
-                className={cn(
-                  "h-72 md:h-[450px] p-5 text-center border-2 border-dashed rounded-lg flex flex-col items-center justify-center cursor-pointer transition-all",
-                  isDragging
-                    ? "border-primary bg-accent scale-[0.99]"
-                    : "border-border hover:border-primary bg-card hover:bg-accent"
-                )}
+                className={cn("brackets flex h-80 cursor-pointer flex-col items-start justify-end p-7 text-left md:h-[560px] md:p-12", isDragging ? "bg-accent" : "hover:text-primary")}
               >
-                <div className={cn(
-                  "w-20 h-20 rounded-lg flex items-center justify-center mb-6 transition-all",
-                  isDragging ? "bg-accent text-primary scale-110" : "bg-muted text-muted-foreground"
-                )}>
-                  <Upload className="text-3xl" />
-                </div>
-                <h3 className="text-lg font-semibold mb-2">{isDragging ? "Drop here" : "Upload an Image"}</h3>
-                <p className="text-sm text-muted-foreground mb-6">Drag & drop or click to browse. JPG, PNG, WEBP supported.</p>
+                <h2 className="text-[clamp(34px,4.4vw,64px)] font-semibold leading-[.96] tracking-[-.055em]">{isDragging ? "Drop it here" : "Drop a photo"}</h2>
+                <p className="mt-4 text-[17px] text-muted-foreground">Or choose one from your computer. JPG, PNG and WebP work.</p>
                 <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileSelect} className="hidden" />
               </div>
             ) : (
               <div className="space-y-4">
-                <div className="relative rounded-lg overflow-hidden border border-border bg-background flex items-center justify-center min-h-[400px]">
+                <div className="relative flex min-h-[320px] items-center justify-center overflow-hidden rounded bg-muted">
                   <canvas
                     ref={canvasRef}
                     className="max-w-full max-h-[500px]"
@@ -484,12 +451,7 @@ export default function TestTab() {
                   />
 
                   {running && (
-                    <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center">
-                      <div className="text-center">
-                        <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-lg animate-spin mx-auto mb-4" />
-                        <p className="text-sm text-white">Running inference...</p>
-                      </div>
-                    </div>
+                    <p role="status" className="absolute inset-0 grid place-items-center bg-navy/60 text-lg font-medium text-white">Running the model…</p>
                   )}
                 </div>
 
@@ -501,19 +463,16 @@ export default function TestTab() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="border-border"
                       disabled={running} onClick={() => { setImage(null); setImagePreview(null); setResults(null); setInferenceTime(null); }}
                     >
-                      <Trash2 className="mr-2" /> Clear
+                      Clear
                     </Button>
                     <Button
                       size="sm"
                       onClick={runInference}
                       disabled={running || !selectedJobId}
-                      className="bg-primary hover:bg-blue-700"
                     >
-                      {running ? <Loader className="animate-spin mr-2" /> : <Zap className="mr-2" />}
-                      Re-run
+                      {results ? "Run again" : "Run model"}
                     </Button>
                   </div>
                 </div>
@@ -522,7 +481,7 @@ export default function TestTab() {
           ) : (
             // --- Webcam Mode Display ---
             <div className="space-y-4">
-              <div className="relative rounded-lg overflow-hidden border border-border bg-background flex items-center justify-center aspect-video">
+              <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded bg-muted">
                 {webcamRunning && <Webcam
                   ref={webcamRef}
                   onUserMediaError={() => {
@@ -542,29 +501,28 @@ export default function TestTab() {
                 />
 
                 {!webcamRunning && (
-                  <div className="absolute inset-0 bg-card flex items-center justify-center">
+                  <div className="absolute inset-0 bg-muted flex items-center justify-center">
                     <div className="text-center p-6">
-                      <Camera className="w-16 h-16 text-muted-foreground mx-auto mb-4" />
-                      <h3 className="text-xl font-semibold mb-2">Webcam Paused</h3>
+                                            <h2 className="mb-5 text-3xl font-semibold tracking-[-.045em]">Webcam paused</h2>
                       <Button disabled={!selectedJobId} onClick={startWebcamInference}>
-                        <Play className="mr-2 h-4 w-4" /> Start Camera & Inference
+                        Start camera
                       </Button>
                     </div>
                   </div>
                 )}
               </div>
 
-              <div className="flex items-center justify-between p-4 bg-muted rounded-lg border border-border">
+              <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className={cn("w-3 h-3 rounded-lg animate-pulse", webcamRunning ? "bg-red-500" : "bg-gray-500")} />
+                  <div className={cn("h-2 w-2", webcamRunning ? "animate-pulse bg-destructive" : "bg-[#b4c1da]")} />
                   <span className="font-medium text-sm">
-                    {webcamRunning ? "Live Inference Active" : "Camera Idle"}
+                    {webcamRunning ? "Camera on" : "Camera off"}
                   </span>
                 </div>
                 {webcamRunning && (
-                  <Badge variant="outline" className="border-primary/30 text-primary bg-accent">
+                  <span className="text-sm text-muted-foreground">
                     {results ? "Receiving predictions" : "Starting…"}
-                  </Badge>
+                  </span>
                 )}
               </div>
             </div>

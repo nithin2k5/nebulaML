@@ -12,7 +12,7 @@ import { AssistantLauncher } from "@/context/AssistantLauncher";
 import StatusPage from "@/components/StatusPage";
 import { deriveStates, visibleSteps } from "@/lib/pipeline";
 import ProjectNavigation, { MobileProjectMenu } from "@/components/project/ProjectNavigation";
-import { CheckCircle, X, FolderSearch } from "lucide-react";
+import { ArrowRight, X, FolderSearch } from "lucide-react";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 
@@ -158,7 +158,7 @@ export default function ProjectPage() {
     if (loading) return <div className="w-full p-8"><PanelSkeleton /></div>;
     if (!dataset) return (
         <StatusPage icon={FolderSearch} title="Project unavailable" href="/dashboard?tab=datasets" label="Open projects"
-            action={<Button onClick={() => { setLoading(true); fetchDataset(params.id); fetchTrainingJobs(params.id); }}>Try again</Button>}>
+            action={<Button size="lg" onClick={() => { setLoading(true); fetchDataset(params.id); fetchTrainingJobs(params.id); }}>Try again</Button>}>
             Check your connection and the project link. If the problem persists, ask the owner to check your access.
         </StatusPage>
     );
@@ -187,10 +187,10 @@ export default function ProjectPage() {
         <>
         <ProjectNavigation dataset={dataset} activeTab={activeTab} />
         <main className="flex h-[100dvh] min-w-0 flex-1 flex-col overflow-hidden">
-            <header className="flex flex-wrap items-center gap-2 border-b bg-card px-3 py-3 sm:px-6">
+            <header className="flex min-h-[68px] flex-wrap items-center gap-2.5 border-b px-3 py-2 sm:px-8 lg:px-12">
                 <MobileProjectMenu dataset={dataset} activeTab={activeTab} />
-                <h1 className="min-w-[6rem] flex-1 truncate font-semibold" title={dataset.name}>{dataset.name}</h1>
-                <span className="hidden text-xs text-muted-foreground md:inline">
+                <h1 className="min-w-[6rem] flex-1 truncate text-[17px] font-semibold tracking-[-.03em]" title={dataset.name}>{dataset.name}</h1>
+                <span className="hidden text-sm tabular-nums text-muted-foreground md:inline">
                     {stats?.total_images || 0} images · {dataset.classes?.length || 0} classes
                 </span>
                 {isTraining && canTrain && (
@@ -213,32 +213,18 @@ export default function ProjectPage() {
             )}
             <Tabs value={activeTab} onValueChange={handleTabChange} className="flex-1 flex flex-col min-h-0">
                 {completionBanner && (
-                    <div className="flex-wrap gap-2 px-3 py-3 bg-emerald-500/10 border-b border-emerald-500/30 flex items-center justify-between text-sm">
-                        <div className="flex items-center gap-4">
-                            <div className="flex items-center gap-2 text-emerald-700 font-bold">
-                                <CheckCircle className="w-4 h-4 shrink-0" />
-                                <span>Training complete</span>
-                            </div>
-                            {completionBanner.mAP !== null && (
-                                <span className="text-emerald-700 hidden md:inline">mAP50 {(completionBanner.mAP * 100).toFixed(1)}%</span>
-                            )}
-                        </div>
+                    <div role="status" className="flex flex-wrap items-center justify-between gap-3 bg-primary px-4 py-2.5 text-white sm:px-8 lg:px-12">
+                        <p className="font-medium">Training complete{completionBanner.mAP !== null && <span className="font-normal"> · mAP50 {(completionBanner.mAP * 100).toFixed(1)}%</span>}</p>
                         <div className="flex items-center gap-2">
-                            <Button size="sm" variant="outline" className="border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/20" onClick={() => { setCompletionBanner(null); handleTabChange('test'); }}>
-                                Test it
-                            </Button>
-                            <Button size="sm" className="bg-emerald-700 text-white hover:bg-emerald-800" onClick={() => { setCompletionBanner(null); handleTabChange('deploy'); }}>
-                                Deploy
-                            </Button>
-                            <Button size="icon" aria-label="Dismiss notification" variant="ghost" className="w-8 h-8 rounded-lg border border-transparent hover:border-emerald-500/50 text-emerald-700" onClick={() => setCompletionBanner(null)}>
-                                <X className="w-4 h-4" />
-                            </Button>
+                            <Button size="sm" className="border border-white/50 hover:bg-white hover:text-deep" onClick={() => { setCompletionBanner(null); handleTabChange('test'); }}>Test it</Button>
+                            <Button size="sm" className="bg-white text-deep hover:bg-ice" onClick={() => { setCompletionBanner(null); handleTabChange('deploy'); }}>Deploy <ArrowRight /></Button>
+                            <Button size="icon" aria-label="Dismiss notification" className="hover:bg-deep" onClick={() => setCompletionBanner(null)}><X /></Button>
                         </div>
                     </div>
                 )}
 
-                <div key={activeTab} className="flex-1 overflow-auto p-3 sm:p-6">
-                    <div className="max-w-7xl mx-auto h-full">
+                <div key={activeTab} className="flex-1 overflow-auto px-4 pb-20 pt-8 sm:px-8 lg:px-12 lg:pt-11">
+                    <div className="mx-auto h-full max-w-[1360px]">
                         <TabsContent value="overview" className="mt-0 h-full">
                             <ProjectOverview dataset={dataset} stats={stats} trainingJobs={trainingJobs} stepStates={stepStates} onNavigate={handleTabChange} />
                         </TabsContent>
@@ -247,7 +233,7 @@ export default function ProjectPage() {
                             <ProjectUpload dataset={dataset} onUploadComplete={() => fetchDataset(dataset.id)} onNavigate={handleTabChange} />
                         </TabsContent>
 
-                        <TabsContent value="images" className="mt-0 h-full overflow-y-auto">
+                        <TabsContent value="images" className="mt-0 h-full">
                             <ProjectImages onNavigate={handleTabChange} dataset={dataset} onRefresh={() => fetchDataset(dataset.id)} />
                         </TabsContent>
 
@@ -291,7 +277,7 @@ export default function ProjectPage() {
                             <ProjectMonitoring dataset={dataset} />
                         </TabsContent>
 
-                        <TabsContent value="publish" className="mt-0 h-full overflow-y-auto">
+                        <TabsContent value="publish" className="mt-0 h-full">
                             <ProjectPublish dataset={dataset} onNavigate={handleTabChange} />
                         </TabsContent>
 

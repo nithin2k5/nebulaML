@@ -5,7 +5,7 @@ const Card = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}
     className={cn(
-      "relative border border-border bg-card rounded-lg shadow-sm",
+      "relative min-w-0 border-t border-input",
       className
     )}
     {...props}
@@ -18,7 +18,7 @@ Card.displayName = "Card"
 const CardHeader = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("flex flex-col space-y-1.5 p-4 sm:p-6 border-b border-border", className)}
+    className={cn("flex flex-col pb-5 pt-5", className)}
     {...props} />
 ))
 CardHeader.displayName = "CardHeader"
@@ -26,7 +26,7 @@ CardHeader.displayName = "CardHeader"
 const CardTitle = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("text-lg font-semibold tracking-tight text-foreground flex items-center gap-2", className)}
+    className={cn("section-heading flex items-center gap-2", className)}
     {...props} />
 ))
 CardTitle.displayName = "CardTitle"
@@ -34,20 +34,20 @@ CardTitle.displayName = "CardTitle"
 const CardDescription = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("text-sm text-muted-foreground mt-2", className)}
+    className={cn("mt-2 max-w-[62ch] text-[15px] leading-relaxed text-muted-foreground", className)}
     {...props} />
 ))
 CardDescription.displayName = "CardDescription"
 
 const CardContent = React.forwardRef(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn("p-4 sm:p-6", className)} {...props} />
+  <div ref={ref} className={cn("pb-8", className)} {...props} />
 ))
 CardContent.displayName = "CardContent"
 
 const CardFooter = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("flex items-center p-4 sm:p-6 border-t border-border bg-muted rounded-b-lg", className)}
+    className={cn("flex items-center border-t py-4", className)}
     {...props} />
 ))
 CardFooter.displayName = "CardFooter"

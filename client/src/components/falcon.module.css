@@ -1,6 +1,6 @@
 .art { position: relative; container-type: inline-size; width: 100%; }
 .art img { display: block; width: 100%; height: auto; mix-blend-mode: multiply; }
-.annotations { position: absolute; inset: 0; color: #164bff; }
+.annotations { position: absolute; inset: 0; color: hsl(var(--primary)); }
 .frame {
   position: absolute;
   pointer-events: none;
@@ -23,11 +23,10 @@
   position: absolute;
   left: -2px;
   bottom: 100%;
-  background: #164bff;
+  background: hsl(var(--primary));
   color: white;
   padding: .35em .7em;
-  font: 500 clamp(11px, 1.7cqw, 15px)/1.25 ui-monospace, monospace;
-  border-radius: 4px 4px 0 0;
+  font: 500 clamp(11px, 1.7cqw, 15px)/1.25 var(--font-geist-mono), monospace;
 }
 .annotations button {
   position: absolute;

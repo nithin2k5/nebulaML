@@ -1,13 +1,15 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import RunStatus from "@/components/RunStatus";
+import QualityCheck from "@/components/project/QualityCheck";
+import { Choice, Facts, PageHeader } from "@/components/ui/page";
+import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
-import { Play, Cpu, Clock, AlertCircle, Zap, Scale, Target, ShieldCheck, AlertTriangle, XCircle, CheckCircle2, Loader2, ListOrdered, Activity, StopCircle, ChevronRight } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
@@ -24,12 +26,12 @@ function modelFitsTask(model, versionTask) {
 }
 
 const PRESET_META = {
-    fast: { icon: Zap, color: "text-amber-700", label: "Fast", desc: "25 epochs · Quick iteration", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
-    balanced: { icon: Scale, color: "text-primary", label: "Balanced", desc: "100 epochs · General purpose", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
-    accurate: { icon: Target, color: "text-emerald-700", label: "Accurate", desc: "300 epochs · High resolution", epochs: 300, batch_size: 8, img_size: 1024, model_name: "yolov8m.pt", learning_rate: 0.001, patience: 80 },
-    rtdetr: { icon: ShieldCheck, color: "text-teal-700", label: "RT-DETR", desc: "Apache 2.0 • Transformer detector, great accuracy", epochs: 50, batch_size: 4, img_size: 640, model_name: "rtdetr-r50", learning_rate: 0.00005, patience: 20 },
-    dfine: { icon: ShieldCheck, color: "text-sky-700", label: "D-FINE", desc: "Apache 2.0 • Real-time transformer", epochs: 50, batch_size: 8, img_size: 640, model_name: "dfine-m", learning_rate: 0.00005, patience: 15 },
-    opensource: { icon: ShieldCheck, color: "text-primary", label: "Open Source", desc: "BSD License • Faster R-CNN, fully open", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
+    fast: { label: "Fast", desc: "25 epochs on small images, for a quick first look", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
+    balanced: { label: "Balanced", desc: "100 epochs. A good default for most projects", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
+    accurate: { label: "Accurate", desc: "300 epochs on large images. Takes the longest", epochs: 300, batch_size: 8, img_size: 1024, model_name: "yolov8m.pt", learning_rate: 0.001, patience: 80 },
+    rtdetr: { label: "RT-DETR", desc: "Transformer detector with an Apache 2.0 license", epochs: 50, batch_size: 4, img_size: 640, model_name: "rtdetr-r50", learning_rate: 0.00005, patience: 20 },
+    dfine: { label: "D-FINE", desc: "Real-time transformer with an Apache 2.0 license", epochs: 50, batch_size: 8, img_size: 640, model_name: "dfine-m", learning_rate: 0.00005, patience: 15 },
+    opensource: { label: "Open Source", desc: "Faster R-CNN with a BSD license", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
 };
 
 export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJobs, onTrainingStarted, onDeploy, onDatasetChange, versionRefreshKey = 0 }) {
@@ -279,7 +281,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                 if (data.success && data.job_id) startedJobIds.push(data.job_id);
             }
 
-            toast.success(`Training started for ${startedJobIds.length} version${startedJobIds.length === 1 ? "" : "s"}! You can navigate away - training will continue in the background.`);
+            toast.success(`Training started for ${startedJobIds.length} version${startedJobIds.length === 1 ? "" : "s"}. You can leave this page.`);
             fetchQueueStatus();
             fetchActiveJobs();
             if (onTrainingStarted) onTrainingStarted();
@@ -290,496 +292,246 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
         }
     };
 
+    const blocked = preflight && !preflight.can_train;
+    const number = (key, label, max) => (
+        <div>
+            <Label htmlFor={key}>{label}</Label>
+            <Input id={key} type="number" min={1} max={max} className="mt-2" value={config[key]}
+                onChange={e => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 1 && v <= max) { setConfig({ ...config, [key]: v }); setActivePreset(null); } }} />
+        </div>
+    );
+
     return (
-        <div className="h-full flex flex-col gap-6 overflow-y-auto pb-10 custom-scrollbar pr-2">
-            <div className="flex justify-between items-center">
-                <div>
-                    <h2 className="text-xl font-semibold">Train Model</h2>
-                    <p className="text-muted-foreground text-sm">Choose a dataset version, model and training settings.</p>
-                </div>
-            </div>
+        <div className="pb-10">
+            <PageHeader title="Train a model">Pick the data, pick a starting point, and start the run. It carries on when you leave this page.</PageHeader>
 
-            {/* Pre-flight Check Banner */}
-            {preflightLoading && (
-                <div className="p-3 rounded-xl border border-border bg-muted/30 flex items-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="w-4 h-4 animate-spin" /> Running pre-flight checks...
-                </div>
-            )}
-            {/* ── Active Runs ── */}
             {activeJobs.length > 0 && (
-                <div className="space-y-2">
-                    <div className="flex items-center gap-2 text-sm font-semibold">
-                        <Activity className="w-4 h-4 text-primary animate-pulse" />
-                        <span>Active Runs ({activeJobs.length})</span>
-                    </div>
+                <section className="mb-12" aria-label="Active runs">
                     {activeJobs.map(job => (
-                        <div key={job.job_id} className="rounded-xl border border-blue-500/30 bg-blue-500/5 p-4 space-y-2">
-                            <div className="flex items-center justify-between gap-3">
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-2">
-                                        <span className="font-medium text-sm">{job.config?.model_name || "Model"}</span>
-                                        <Badge className="bg-blue-500/10 text-primary border-blue-500/20 text-xs flex items-center gap-1">
-                                            {job.status === "running"
-                                                ? <><Loader2 className="w-3 h-3 animate-spin" /> Running</>
-                                                : <><Clock className="w-3 h-3" /> Pending</>}
-                                        </Badge>
-                                    </div>
-                                    <p className="text-xs text-muted-foreground font-mono mt-0.5">
-                                        Job {job.job_id.substring(0, 8)}
-                                        {job.status === "running" && ` · Epoch ${job.current_epoch || 0}/${job.config?.epochs || "?"}`}
+                        <div key={job.job_id} className="border-t border-input py-6">
+                            <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1"><h3 className="section-heading">{job.config?.model_name || "Model"}</h3><RunStatus status={job.status} /></div>
+                                    <p className="mt-1.5 text-[15px] tabular-nums text-muted-foreground">
+                                        {job.status === "running" ? `Epoch ${job.current_epoch || 0} of ${job.config?.epochs || "?"}` : "Waiting for a free slot"}
+                                        {" · "}<span className="font-mono text-sm">{job.job_id.substring(0, 8)}</span>
                                     </p>
+                                    {job.metrics && <p className="mt-1.5 flex flex-wrap gap-x-5 text-[15px] text-muted-foreground">
+                                        {[["mAP50", job.metrics.map50], ["Precision", job.metrics.precision], ["Recall", job.metrics.recall]]
+                                            .filter(([, v]) => v != null)
+                                            .map(([label, val]) => <span key={label}>{label} <span className="font-medium tabular-nums text-foreground">{(Number(val) * 100).toFixed(1)}%</span></span>)}
+                                    </p>}
                                 </div>
-                                <div className="flex items-center gap-2 shrink-0">
-                                    <span className="text-sm font-bold text-primary tabular-nums">
-                                        {Math.round(job.progress || 0)}%
-                                    </span>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        className="h-7 px-2 text-amber-700 hover:text-amber-700 hover:bg-amber-500/10"
-                                        aria-label={"Stop run " + job.job_id}
-                                        onClick={() => cancelJob(job.job_id)}
-                                    >
-                                        <StopCircle className="w-3.5 h-3.5" />
-                                    </Button>
+                                <div className="flex items-center gap-6">
+                                    <span className="text-[clamp(40px,5vw,64px)] font-semibold leading-[.85] tracking-[-.06em] tabular-nums">{Math.round(job.progress || 0)}%</span>
+                                    <Button size="sm" variant="outline" className="text-destructive" aria-label={"Stop run " + job.job_id} onClick={() => cancelJob(job.job_id)}>Stop</Button>
                                 </div>
                             </div>
-                            <div className="w-full bg-muted-foreground/20 rounded-xl h-1.5 overflow-hidden">
-                                <div
-                                    className="bg-blue-500 h-1.5 rounded-xl transition-all duration-500"
-                                    style={{ width: `${Math.max(2, job.progress || 0)}%` }}
-                                />
-                            </div>
-                            {job.metrics && Object.keys(job.metrics).length > 0 && (
-                                <div className="flex flex-wrap gap-3 pt-1">
-                                    {[["mAP50", job.metrics?.map50 ?? job.metrics?.["map50"]], ["Precision", job.metrics?.precision], ["Recall", job.metrics?.recall]]
-                                        .filter(([, v]) => v != null)
-                                        .map(([label, val]) => (
-                                            <span key={label} className="text-xs text-muted-foreground">
-                                                {label}: <span className="font-semibold text-foreground">{(Number(val) * 100).toFixed(1)}%</span>
-                                            </span>
-                                        ))}
-                                </div>
-                            )}
+                            <Progress className="mt-5" aria-label={"Progress of run " + job.job_id.substring(0, 8)} value={job.progress || 0} />
                         </div>
                     ))}
-                </div>
+                </section>
             )}
 
-            {Number.isFinite(preflight?.quality_score) && !preflightLoading && (
-                <div className="space-y-2">
-                    {/* Quality Score */}
-                    <div className={`p-3 rounded-xl border flex items-center justify-between ${
-                        preflight.quality_score >= 70 ? 'border-emerald-500/30 bg-emerald-500/5' :
-                        preflight.quality_score >= 40 ? 'border-amber-500/30 bg-amber-500/5' : 
-                        'border-red-500/30 bg-red-500/5'
-                    }`}>
-                        <div className="flex items-center gap-2">
-                            <ShieldCheck className={`w-4 h-4 ${
-                                preflight.quality_score >= 70 ? 'text-emerald-700' :
-                                preflight.quality_score >= 40 ? 'text-amber-700' : 'text-red-700'
-                            }`} />
-                            <span className="text-sm font-medium">Dataset Quality Score</span>
-                        </div>
-                        <Badge variant={preflight.quality_score >= 70 ? "default" : "destructive"}>
-                            {preflight.quality_score}/100
-                        </Badge>
-                    </div>
+            {preflightLoading && <p role="status" className="mb-10 border-y border-input py-5 text-muted-foreground">Checking the dataset…</p>}
+            {Number.isFinite(preflight?.quality_score) && !preflightLoading && <div className="mb-12"><QualityCheck result={preflight} passed="Every check passed. This dataset is ready to train." /></div>}
 
-                    {/* Blockers */}
-                    {preflight.blockers?.map((b, i) => (
-                        <div key={`b-${i}`} className="p-3 rounded-xl border border-red-500/40 bg-red-500/10 flex items-start gap-2">
-                            <XCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
-                            <div className="text-sm">
-                                <span className="font-medium text-red-700">Blocker: </span>
-                                {b.message}
-                                <p className="text-muted-foreground text-xs mt-1">{b.suggestion}</p>
-                            </div>
-                        </div>
-                    ))}
-
-                    {/* Warnings */}
-                    {preflight.warnings?.map((w, i) => (
-                        <div key={`w-${i}`} className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 flex items-start gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                            <div className="text-sm">
-                                <span className="font-medium text-amber-700">Warning: </span>
-                                {w.message}
-                                <p className="text-muted-foreground text-xs mt-1">{w.suggestion}</p>
-                            </div>
-                        </div>
-                    ))}
-
-                    {preflight.can_train && preflight.warnings?.length === 0 && preflight.blockers?.length === 0 && (
-                        <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex items-center gap-2 text-sm">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                            <span className="text-emerald-700 font-medium">All pre-flight checks passed!</span>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            <div className="grid xl:grid-cols-3 gap-6">
-                <div className="xl:col-span-2 min-w-0 space-y-6">
-                    {/* Presets */}
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Training Preset</CardTitle>
-                            <CardDescription>Choose a preset or customize settings below</CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="flex items-start justify-between gap-4 mb-4 p-3 border border-border">
-                                <div className="space-y-0.5">
-                                    <Label htmlFor="license-policy" className="flex items-center gap-2">
-                                        <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                                        Commercial-safe models only
-                                    </Label>
-                                    <p className="text-xs text-muted-foreground">
-                                        Hides and blocks AGPL-3.0 models (the YOLO family) for training,
-                                        testing, export and auto-retrain. Apache-2.0 and BSD models stay available.
-                                    </p>
-                                </div>
-                                <Switch
-                                    id="license-policy"
-                                    checked={permissiveOnly}
-                                    disabled={!canSetPolicy || savingPolicy}
-                                    onCheckedChange={changeLicensePolicy}
-                                />
-                            </div>
-                            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
-                                {Object.entries(PRESET_META)
-                                    // A preset whose model this server cannot run would
-                                    // only fail at submit.
-                                    .filter(([, p]) => {
-                                        const m = modelRegistry.find(r => r.key === p.model_name);
-                                        return m?.available !== false && (!permissiveOnly || m?.permissive);
-                                    })
-                                    .map(([key, p]) => {
-                                    const Icon = p.icon;
-                                    const isActive = activePreset === key;
-                                    return (
-                                        <button
-                                            key={key}
-                                            aria-pressed={isActive}
-                                            onClick={() => setActivePreset(key)}
-                                            className={`p-4 rounded-xl border-2 transition-all text-left ${
-                                                isActive 
-                                                    ? 'border-primary bg-primary/5 shadow-none' 
-                                                    : 'border-border hover:border-muted-foreground/30'
-                                            }`}
-                                        >
-                                            <Icon className={`w-5 h-5 mb-2 ${p.color}`} />
-                                            <p className="font-semibold text-sm">{p.label}</p>
-                                            <p className="text-xs text-muted-foreground mt-1">{p.desc}</p>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    {/* Configuration */}
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Configuration</CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <div className="space-y-2 mb-6 p-4 bg-muted/30 rounded-xl border border-border">
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="space-y-1">
-                                        <Label className="text-base font-semibold">Dataset Versions</Label>
-                                        <p className="text-xs text-muted-foreground">Select one or more versions to train in parallel.</p>
-                                    </div>
-                                    {versions.length > 0 && (
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => {
-                                                if (selectedVersionIds.length === versions.length) setSelectedVersionIds([]);
-                                                else setSelectedVersionIds(versions.map(v => v.id.toString()));
-                                            }}
-                                        >
-                                            {selectedVersionIds.length === versions.length ? "Clear" : "Select all"}
-                                        </Button>
-                                    )}
-                                </div>
-                                {mixedTasks && (
-                                    <div className="flex items-start text-amber-700 text-sm mt-2">
-                                        <AlertCircle className="w-4 h-4 mr-2 mt-0.5 shrink-0" />
-                                        <span>
-                                            These versions hold different label types (detection and
-                                            segmentation). One model cannot train both — pick versions
-                                            of a single task.
-                                        </span>
-                                    </div>
-                                )}
-                                {versions.length === 0 ? (
-                                    <div className="flex items-center text-amber-700 text-sm mt-2">
-                                        <AlertCircle className="w-4 h-4 mr-2" />
-                                        No dataset versions created yet. Please go to the Generate tab to create one before training.
-                                    </div>
-                                ) : (
-                                    <div className="mt-3 max-h-56 overflow-y-auto pr-1">
-                                        <div className="space-y-2">
-                                            {versions
-                                                .slice()
-                                                .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-                                                .map((ver) => {
-                                                    const verId = ver.id.toString();
-                                                    const checked = selectedVersionIds.includes(verId);
-                                                    return (
-                                                        <div
-                                                            key={verId}
-                                                            className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-all ${
-                                                                checked ? "border-primary/40 bg-primary/5" : "border-border hover:border-muted-foreground/30 bg-background/10"
-                                                            }`}
-                                                        >
-                                                            <div className="min-w-0">
-                                                                <div className="font-semibold text-sm truncate">{ver.name}</div>
-                                                                <div className="text-xs text-muted-foreground font-mono">
-                                                                    {new Date(ver.created_at).toLocaleDateString()} • {ver.total_images ?? 0} imgs
-                                                                    {(ver.task || "detect") === "segment" && " • segmentation"}
-                                                                    {ver.task === "ocr" && " • OCR"}
-                                                                </div>
-                                                                {ver.augmentations?._val_is_train && (
-                                                                    <div
-                                                                        className="text-xs text-amber-700 mt-0.5"
-                                                                        title="This version has no validation images, so training validates on its own training images and the metrics will look better than the model is."
-                                                                    >
-                                                                        No val split: metrics measured on training images
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={checked}
-                                                                onChange={() => {
-                                                                    if (checked) setSelectedVersionIds(selectedVersionIds.filter(id => id !== verId));
-                                                                    else setSelectedVersionIds([...selectedVersionIds, verId]);
-                                                                }}
-                                                                className="h-4 w-4 accent-primary"
-                                                            />
-                                                        </div>
-                                                    );
-                                                })}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                            <details className="rounded-lg border p-4">
-                                <summary className="cursor-pointer text-sm font-medium">Advanced settings</summary>
-                                <p className="mt-2 text-xs text-muted-foreground">Changing the model or training settings creates a custom configuration.</p>
-                            <div className="mt-4 grid md:grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <Label>Model Architecture</Label>
-                                    <Select
-                                        value={config.model_name}
-                                        onValueChange={v => {
-                                            const model = modelRegistry.find(m => m.key === v);
-                                            // Transformer detectors want a learning rate 100x below
-                                            // YOLO's, and DETR far more epochs; carrying the
-                                            // previous model's numbers over trains them badly.
-                                            setConfig(prev => ({
-                                                ...prev,
-                                                model_name: v,
-                                                img_size: model?.default_imgsz || prev.img_size,
-                                                learning_rate: model?.default_lr ?? prev.learning_rate,
-                                                epochs: model?.default_epochs ?? prev.epochs,
-                                                batch_size: model?.default_batch ?? prev.batch_size,
-                                            }));
-                                            setActivePreset(null);
-                                        }}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {trainableModels.length > 0 ? (
-                                                Object.entries(
-                                                    trainableModels.reduce((acc, m) => {
-                                                        const family = m.family || m.backend;
-                                                        if (!acc[family]) acc[family] = [];
-                                                        acc[family].push(m);
-                                                        return acc;
-                                                    }, {})
-                                                ).map(([family, models]) => (
-                                                    <div key={family}>
-                                                        <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground flex items-center gap-2">
-                                                            {family}
-                                                            <Badge
-                                                                variant="outline"
-                                                                className={`text-[11px] px-1 py-0 ${models[0]?.permissive ? "text-emerald-700 border-emerald-600/40" : "text-amber-700 border-amber-600/40"}`}
-                                                            >
-                                                                {models[0]?.license}
-                                                            </Badge>
-                                                        </div>
-                                                        {models.map(m => (
-                                                            <SelectItem
-                                                                key={m.key}
-                                                                value={m.key}
-                                                                disabled={m.available === false}
-                                                                title={m.unavailable_reason || m.description}
-                                                            >
-                                                                {m.display_name} — {m.params}
-                                                                {m.available === false && " (not installed)"}
-                                                            </SelectItem>
-                                                        ))}
-                                                    </div>
-                                                ))
-                                            ) : (
-                                                <>
-                                                    <SelectItem value="yolov8n.pt">YOLOv8 Nano (3.2M params)</SelectItem>
-                                                    <SelectItem value="yolov8s.pt">YOLOv8 Small (11.2M params)</SelectItem>
-                                                    <SelectItem value="yolov8m.pt">YOLOv8 Medium (25.9M params)</SelectItem>
-                                                    <SelectItem value="rtdetr-r50">RT-DETR ResNet-50 (Apache 2.0)</SelectItem>
-                                                    <SelectItem value="fasterrcnn-resnet50">Faster R-CNN ResNet-50 (BSD)</SelectItem>
-                                                </>
-                                            )}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                                <div className="space-y-2">
-                                    <Label htmlFor="epochs">Epochs</Label>
-                                    <Input
-                                        type="number"
-                                        min={1}
-                                        id="epochs"
-                                        max={1000}
-                                        value={config.epochs}
-                                        onChange={e => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 1 && v <= 1000) { setConfig({ ...config, epochs: v }); setActivePreset(null); } }}
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label htmlFor="batch">Batch size</Label>
-                                    <Input
-                                        type="number"
-                                        min={1}
-                                        id="batch"
-                                        max={128}
-                                        value={config.batch_size}
-                                        onChange={e => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 1 && v <= 128) { setConfig({ ...config, batch_size: v }); setActivePreset(null); } }}
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label>Image Size</Label>
-                                    <Select
-                                        value={config.img_size.toString()}
-                                        onValueChange={v => { setConfig({ ...config, img_size: parseInt(v) }); setActivePreset(null); }}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="416">416</SelectItem>
-                                            <SelectItem value="640">640</SelectItem>
-                                            <SelectItem value="800">800</SelectItem>
-                                            <SelectItem value="1024">1024</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            </div>
-                            </details>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="flex justify-between items-center">
-                                <span>Class Selection</span>
-                                <Button variant="ghost" size="sm" onClick={toggleAll}>
-                                    {selectedClasses.length === dataset.classes?.length ? "Clear all" : "Select all"}
-                                </Button>
-                            </CardTitle>
-                            <CardDescription>Select which classes to include in training</CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="flex flex-wrap gap-2">
-                                {dataset.classes?.map((cls, i) => {
-                                    const isSelected = selectedClasses.includes(cls);
-                                    return (
-                                        <Button key={i} size="sm" aria-pressed={isSelected}
-                                            variant={isSelected ? "secondary" : "outline"}
-                                            onClick={() => toggleClass(cls)}>
-                                            {cls}{isSelected && <CheckCircle2 />}
-                                        </Button>
-                                    );
-                                })}
-                            </div>
-                            {selectedClasses.length === 0 && (
-                                <p className="text-destructive text-sm mt-2">Please select at least one class.</p>
+            <div className="grid gap-x-16 gap-y-12 xl:grid-cols-[minmax(0,1fr)_300px]">
+                <div className="min-w-0 space-y-14">
+                    <section>
+                        <div className="flex items-end justify-between gap-4 border-b border-input pb-3">
+                            <h3 className="section-heading">Dataset version</h3>
+                            {versions.length > 0 && (
+                                <Button variant="ghost" size="sm" onClick={() => {
+                                    if (selectedVersionIds.length === versions.length) setSelectedVersionIds([]);
+                                    else setSelectedVersionIds(versions.map(v => v.id.toString()));
+                                }}>{selectedVersionIds.length === versions.length ? "Clear" : "Select all"}</Button>
                             )}
-                            <p className="text-muted-foreground text-xs mt-4">
-                                {selectedClasses.length} of {dataset.classes?.length} classes selected.
+                        </div>
+                        {mixedTasks && (
+                            <p role="alert" className="border-b py-4 text-[15px] leading-relaxed text-amber-700">
+                                These versions hold different kinds of label. One model can’t train on both, so pick versions of a single task.
                             </p>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                <div className="space-y-6">
-                    <Card className="xl:sticky xl:top-0">
-                        <CardContent className="p-5">
-                            <h3 className="font-semibold mb-4">Run summary</h3>
-                            <div className="space-y-3 text-sm">
-                                {[
-                                    ["Model", config.model_name],
-                                    ["Versions", selectedVersionIds.length],
-                                    ["Classes", selectedClasses.length],
-                                    ["Epochs", config.epochs],
-                                    ["Batch size", config.batch_size],
-                                    ["Image size", config.img_size + " px"],
-                                ].map(([label, value]) => (
-                                    <div key={label} className="flex justify-between gap-2">
-                                        <span className="text-muted-foreground">{label}</span>
-                                        <span className="break-all text-right">{value}</span>
-                                    </div>
-                                ))}
-                                {activePreset && (
-                                    <div className="flex justify-between">
-                                        <span className="text-muted-foreground">Preset</span>
-                                        <Badge variant="outline" className="text-xs">{PRESET_META[activePreset]?.label}</Badge>
-                                    </div>
-                                )}
-                                {Number.isFinite(preflight?.quality_score) && (
-                                    <div className="flex justify-between">
-                                        <span className="text-muted-foreground">Quality</span>
-                                        <Badge variant={preflight.quality_score >= 70 ? "default" : "destructive"} className="text-xs">
-                                            {preflight.quality_score}/100
-                                        </Badge>
-                                    </div>
-                                )}
-                                {queueStatus && (
-                                    <div className="flex justify-between">
-                                        <span className="text-muted-foreground flex items-center gap-2">
-                                            <ListOrdered className="w-4 h-4" /> Queue
-                                        </span>
-                                        <span className={`text-xs font-medium ${queueStatus.slots_available > 0 ? "text-emerald-700" : "text-amber-700"}`}>
-                                            {queueStatus.slots_available > 0
-                                                ? `${queueStatus.slots_available} slot${queueStatus.slots_available > 1 ? "s" : ""} free`
-                                                : `${queueStatus.pending} waiting`}
-                                        </span>
-                                    </div>
-                                )}
+                        )}
+                        {versions.length === 0 ? (
+                            <p className="py-5 text-muted-foreground">There are no versions yet. Generate one from the Version step before training.</p>
+                        ) : (
+                            <div className="max-h-80 overflow-y-auto">
+                                {versions.slice().sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).map((ver) => {
+                                    const verId = ver.id.toString();
+                                    const checked = selectedVersionIds.includes(verId);
+                                    return (
+                                        <label key={verId} className="flex cursor-pointer items-start gap-4 border-b py-4 hover:text-primary">
+                                            <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={checked} onChange={() => {
+                                                if (checked) setSelectedVersionIds(selectedVersionIds.filter(id => id !== verId));
+                                                else setSelectedVersionIds([...selectedVersionIds, verId]);
+                                            }} />
+                                            <span className="min-w-0">
+                                                <span className="block truncate font-medium">{ver.name}</span>
+                                                <span className="block text-[15px] tabular-nums text-muted-foreground">
+                                                    {(ver.total_images ?? 0).toLocaleString()} images · {{ segment: "Segmentation", ocr: "OCR" }[ver.task] || "Detection"} · {new Date(ver.created_at).toLocaleDateString()}
+                                                </span>
+                                                {ver.augmentations?._val_is_train && (
+                                                    <span className="mt-1 block text-[15px] text-amber-700">No validation images. Results are measured on training images and will look better than they are.</span>
+                                                )}
+                                            </span>
+                                        </label>
+                                    );
+                                })}
                             </div>
+                        )}
+                        {versions.length > 1 && <p className="mt-3 text-sm text-muted-foreground">Each version you select starts its own run.</p>}
+                    </section>
 
-                            <Button
-                                className="w-full mt-6"
-                                onClick={startTraining}
-                                disabled={training || selectedClasses.length === 0 || (selectedVersionIds.length === 0) || mixedTasks || (preflight && !preflight.can_train)}
+                    <section>
+                        <h3 className="section-heading border-b border-input pb-4">Starting point</h3>
+                        <div className="grid sm:grid-cols-3 sm:gap-x-8">
+                            {Object.entries(PRESET_META)
+                                // A preset whose model this server cannot run would
+                                // only fail at submit.
+                                .filter(([, p]) => {
+                                    const m = modelRegistry.find(r => r.key === p.model_name);
+                                    return m?.available !== false && (!permissiveOnly || m?.permissive);
+                                })
+                                .map(([key, p]) => (
+                                    <Choice key={key} selected={activePreset === key} title={p.label} onClick={() => setActivePreset(key)}>{p.desc}</Choice>
+                                ))}
+                        </div>
+                        <details className="border-b">
+                            <summary className="cursor-pointer py-4 text-base font-medium hover:text-primary">Model and settings</summary>
+                            <p className="text-[15px] text-muted-foreground">Changing any of these replaces the preset with your own settings.</p>
+                            <div className="grid gap-5 pb-7 pt-5 md:grid-cols-2">
+                                <div>
+                                    <Label id="model-label" className="mb-2 block">Model</Label>
+                            <Select
+                                value={config.model_name}
+                                onValueChange={v => {
+                                    const model = modelRegistry.find(m => m.key === v);
+                                    // Transformer detectors want a learning rate 100x below
+                                    // YOLO's, and DETR far more epochs; carrying the
+                                    // previous model's numbers over trains them badly.
+                                    setConfig(prev => ({
+                                        ...prev,
+                                        model_name: v,
+                                        img_size: model?.default_imgsz || prev.img_size,
+                                        learning_rate: model?.default_lr ?? prev.learning_rate,
+                                        epochs: model?.default_epochs ?? prev.epochs,
+                                        batch_size: model?.default_batch ?? prev.batch_size,
+                                    }));
+                                    setActivePreset(null);
+                                }}
                             >
-                                {training ? "Starting…" : "Start training"}
-                                {!training && <Play className="ml-2" />}
-                            </Button>
-                            {!selectedVersionIds.length && <p className="mt-2 text-sm text-muted-foreground">Select a dataset version to start.</p>}
-                            {preflight && !preflight.can_train && (
-                                <p className="text-destructive text-xs mt-2 text-center">Fix blocking issues above before training</p>
-                            )}
-                        </CardContent>
-                    </Card>
+                                <SelectTrigger aria-labelledby="model-label">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {trainableModels.length > 0 ? (
+                                        Object.entries(
+                                            trainableModels.reduce((acc, m) => {
+                                                const family = m.family || m.backend;
+                                                if (!acc[family]) acc[family] = [];
+                                                acc[family].push(m);
+                                                return acc;
+                                            }, {})
+                                        ).map(([family, models]) => (
+                                            <div key={family}>
+                                                <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground flex items-center gap-2">
+                                                    {family}
+                                                    <span className={models[0]?.permissive ? "font-normal" : "font-normal text-amber-700"}>{models[0]?.license}</span>
+                                                </div>
+                                                {models.map(m => (
+                                                    <SelectItem
+                                                        key={m.key}
+                                                        value={m.key}
+                                                        disabled={m.available === false}
+                                                        title={m.unavailable_reason || m.description}
+                                                    >
+                                                        {m.display_name} — {m.params}
+                                                        {m.available === false && " (not installed)"}
+                                                    </SelectItem>
+                                                ))}
+                                            </div>
+                                        ))
+                                    ) : (
+                                        <>
+                                            <SelectItem value="yolov8n.pt">YOLOv8 Nano (3.2M params)</SelectItem>
+                                            <SelectItem value="yolov8s.pt">YOLOv8 Small (11.2M params)</SelectItem>
+                                            <SelectItem value="yolov8m.pt">YOLOv8 Medium (25.9M params)</SelectItem>
+                                            <SelectItem value="rtdetr-r50">RT-DETR ResNet-50 (Apache 2.0)</SelectItem>
+                                            <SelectItem value="fasterrcnn-resnet50">Faster R-CNN ResNet-50 (BSD)</SelectItem>
+                                        </>
+                                    )}
+                                </SelectContent>
+                            </Select>
+                                </div>
+                                {number("epochs", "Epochs", 1000)}
+                                {number("batch_size", "Batch size", 128)}
+                                <div>
+                                    <Label id="size-label" className="mb-2 block">Image size</Label>
+                                    <Select value={config.img_size.toString()} onValueChange={v => { setConfig({ ...config, img_size: parseInt(v) }); setActivePreset(null); }}>
+                                        <SelectTrigger aria-labelledby="size-label"><SelectValue /></SelectTrigger>
+                                        <SelectContent>{["416", "640", "800", "1024"].map(size => <SelectItem key={size} value={size}>{size}</SelectItem>)}</SelectContent>
+                                    </Select>
+                                </div>
+                            </div>
+                        </details>
+                        <div className="flex items-start justify-between gap-6 border-b py-5">
+                            <Label htmlFor="license-policy" className="flex-1 cursor-pointer text-base font-medium leading-snug">
+                                Commercial-safe models only
+                                <span className="mt-1 block max-w-[60ch] text-[15px] font-normal leading-relaxed text-muted-foreground">
+                                    Hides and blocks AGPL-3.0 models (the YOLO family) for training,
+                                    testing, export and auto-retrain. Apache-2.0 and BSD models stay available.
+                                </span>
+                            </Label>
+                            <Switch id="license-policy" checked={permissiveOnly} disabled={!canSetPolicy || savingPolicy} onCheckedChange={changeLicensePolicy} />
+                        </div>
+                    </section>
+
+                    <section>
+                        <div className="flex items-end justify-between gap-4 border-b border-input pb-3">
+                            <h3 className="section-heading">Classes</h3>
+                            <Button variant="ghost" size="sm" onClick={toggleAll}>{selectedClasses.length === dataset.classes?.length ? "Clear all" : "Select all"}</Button>
+                        </div>
+                        <div className="mt-5 flex flex-wrap gap-2">
+                            {dataset.classes?.map((cls, i) => {
+                                const isSelected = selectedClasses.includes(cls);
+                                return (
+                                    <Button key={i} size="sm" aria-pressed={isSelected} variant={isSelected ? "secondary" : "outline"} onClick={() => toggleClass(cls)}>
+                                        {cls}{isSelected && <Check />}
+                                    </Button>
+                                );
+                            })}
+                        </div>
+                        <p className={"mt-4 text-[15px] " + (selectedClasses.length ? "text-muted-foreground" : "text-destructive")}>
+                            {selectedClasses.length ? `${selectedClasses.length} of ${dataset.classes?.length} classes selected.` : "Select at least one class."}
+                        </p>
+                    </section>
                 </div>
+
+                <aside className="self-start rounded bg-muted p-6 xl:sticky xl:top-0" aria-label="Run summary">
+                    <h3 className="section-heading mb-3">This run</h3>
+                    <Facts items={[
+                        ["Model", config.model_name],
+                        ["Preset", activePreset ? PRESET_META[activePreset]?.label : "Custom"],
+                        ["Versions", selectedVersionIds.length],
+                        ["Classes", selectedClasses.length],
+                        ["Epochs", config.epochs],
+                        ["Batch size", config.batch_size],
+                        ["Image size", config.img_size + " px"],
+                        queueStatus && ["Queue", queueStatus.slots_available > 0
+                            ? `${queueStatus.slots_available} slot${queueStatus.slots_available > 1 ? "s" : ""} free`
+                            : `${queueStatus.pending} waiting`],
+                    ].filter(Boolean)} />
+                    <Button size="lg" className="mt-6 w-full" onClick={startTraining}
+                        disabled={training || selectedClasses.length === 0 || (selectedVersionIds.length === 0) || mixedTasks || blocked}>
+                        {training ? "Starting…" : "Start training"} <ArrowRight />
+                    </Button>
+                    {!selectedVersionIds.length && <p className="mt-3 text-sm text-muted-foreground">Select a dataset version to start.</p>}
+                    {blocked && <p className="mt-3 text-sm text-destructive">Fix the blocking issues above before training.</p>}
+                </aside>
             </div>
 
-            {/* Model Registry & Jobs */}
-            <div className="mt-8">
+            <div className="mt-20">
                 <ProjectVersions dataset={dataset} onDeploy={onDeploy} jobs={jobs}
                     fetchJobs={fetchActiveJobs} suppliedVersions={versions} />
             </div>

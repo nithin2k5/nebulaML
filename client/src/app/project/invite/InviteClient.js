@@ -45,7 +45,7 @@ export default function InviteClient() {
 
   return (
     <StatusPage title="Join a project" icon={Users}
-      action={<Button onClick={accept} disabled={pending}>{pending ? "Joining…" : "Accept invitation"}</Button>}>
+      action={<Button size="lg" onClick={accept} disabled={pending}>{pending ? "Joining…" : "Accept invitation"}</Button>}>
       You’ve been invited to collaborate on a NebulaML project.
       {error && <p className="mt-3 text-destructive" role="alert">{error}</p>}
     </StatusPage>

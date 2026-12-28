@@ -11,20 +11,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
 import { API_BASE_URL } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
-import {
-  LifeBuoy,
-  BookOpen,
-  MessageSquare,
-  Settings,
-  Mail,
-  ChevronDown,
-  ExternalLink,
-  Send,
-} from "lucide-react";
+import { ArrowRight, Plus } from "lucide-react";
+import { PageHeader } from "@/components/ui/page";
 
 const SUPPORT_EMAIL =
   process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "support@nebulaml.com";
@@ -33,12 +24,12 @@ const FAQ_ITEMS = [
   {
     question: "What models does NebulaML support?",
     answer:
-      "NebulaML supports the Ultralytics YOLO ecosystem (v8 and newer) for object detection, segmentation, and classification.",
+      "For detection: YOLOv8 to YOLO11, RT-DETR, D-FINE, the DETR family, YOLOS, Faster R-CNN, FCOS, RetinaNet and SSD. YOLOv8 and YOLO11 also train segmentation, and TrOCR reads text.",
   },
   {
     question: "Can I export my datasets and models?",
     answer:
-      "Yes. Export datasets in standard YOLO format and download trained weights (.pt) or export to ONNX from the project’s Deploy tab.",
+      "Yes. A project’s Version step exports labels as YOLO, COCO, Pascal VOC, CSV or CreateML. Download trained weights from Models, or export them for a device from Deploy.",
   },
   {
     question: "How does auto-labeling work?",
@@ -51,33 +42,6 @@ const FAQ_ITEMS = [
       "Open Settings in the sidebar to see backend health and system status.",
   },
 ];
-
-function FAQItem({ question, answer }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="border-b border-border last:border-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="w-full py-4 flex items-center justify-between text-left gap-4 group"
-      >
-        <span className="text-sm font-medium text-foreground group-hover:text-primary transition-colors">
-          {question}
-        </span>
-        <ChevronDown
-          className={cn(
-            "w-4 h-4 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-180"
-          )}
-        />
-      </button>
-      {open && (
-        <p className="pb-4 text-sm text-muted-foreground leading-relaxed">{answer}</p>
-      )}
-    </div>
-  );
-}
 
 export default function HelpContactTab({ onNavigate }) {
   const { user } = useAuth();
@@ -101,19 +65,16 @@ export default function HelpContactTab({ onNavigate }) {
 
   const quickLinks = [
     {
-      icon: BookOpen,
       title: "API documentation",
       description: "Explore REST endpoints and integration examples.",
       action: () => window.open(`${API_BASE_URL}/docs`, "_blank", "noopener,noreferrer"),
     },
     {
-      icon: MessageSquare,
       title: "AI assistant",
       description: "Ask questions about training, datasets, and deployment.",
       action: () => onNavigate?.("chat"),
     },
     {
-      icon: Settings,
       title: "System status",
       description: "Check backend connectivity and platform health.",
       action: () => onNavigate?.("settings"),
@@ -151,67 +112,40 @@ export default function HelpContactTab({ onNavigate }) {
   };
 
   return (
-    <div className="space-y-10 animate-fade-in text-foreground">
-      <div>
-        <div className="flex items-center gap-3 mb-2">
-          <div className="w-10 h-10 rounded-lg bg-accent border border-primary/20 flex items-center justify-center">
-            <LifeBuoy className="w-5 h-5 text-primary" />
+    <div>
+      <PageHeader as="h1" title="Help and contact">Read the documentation, ask the assistant or write to the team.</PageHeader>
+      <div className="grid border-t border-input md:grid-cols-3">
+        {quickLinks.map(({ title, description, action }) => (
+          <button key={title} type="button" onClick={action}
+            className="group flex items-start justify-between gap-5 border-b py-6 text-left hover:text-primary md:border-b-0 md:border-l md:px-7 md:first:border-l-0 md:first:pl-0">
+            <span><span className="block text-xl font-semibold tracking-[-.03em]">{title}</span>
+              <span className="mt-1.5 block text-[15px] leading-relaxed text-muted-foreground">{description}</span></span>
+            <ArrowRight size={18} aria-hidden="true" className="mt-1.5 shrink-0 transition-transform group-hover:translate-x-1" />
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-16 grid gap-x-16 gap-y-14 xl:grid-cols-2">
+        <section className="min-w-0">
+          <h2 className="section-heading mb-4">Common questions</h2>
+          <div className="border-t border-input">
+            {FAQ_ITEMS.map(({ question, answer }) => (
+              <details key={question} className="group border-b">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-5 py-5 text-[17px] font-medium hover:text-primary [&::-webkit-details-marker]:hidden">
+                  {question}<Plus size={18} aria-hidden="true" className="shrink-0 transition-transform group-open:rotate-45" />
+                </summary>
+                <p className="-mt-1 max-w-[60ch] pb-6 text-base leading-relaxed text-muted-foreground">{answer}</p>
+              </details>
+            ))}
           </div>
-          <h2 className="text-3xl font-bold tracking-tight text-foreground">
-            Help &amp; Contact Us
-          </h2>
-        </div>
-        <p className="text-muted-foreground max-w-2xl">
-          Find answers, open documentation, or reach our team for product support and
-          feedback.
-        </p>
-      </div>
+        </section>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {quickLinks.map((link) => {
-          const Icon = link.icon;
-          return (
-            <button
-              key={link.title}
-              type="button"
-              onClick={link.action}
-              className="text-left rounded-lg border border-border bg-card backdrop-blur-md p-5 hover:bg-muted hover:border-primary/30 transition-all group"
-            >
-              <div className="w-9 h-9 rounded-lg bg-muted border border-border flex items-center justify-center mb-3 group-hover:border-primary/30">
-                <Icon className="w-4 h-4 text-primary" />
-              </div>
-              <p className="font-semibold text-foreground mb-1 flex items-center gap-1.5">
-                {link.title}
-                <ExternalLink className="w-3.5 h-3.5 opacity-0 group-hover:opacity-60 transition-opacity" />
-              </p>
-              <p className="text-sm text-muted-foreground">{link.description}</p>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <div className="rounded-lg border border-border bg-card backdrop-blur-md p-6">
-          <h3 className="text-lg font-semibold mb-1">Frequently asked questions</h3>
-          <p className="text-sm text-muted-foreground mb-4">Quick answers to common topics.</p>
-          <div>{FAQ_ITEMS.map((item) => (
-            <FAQItem key={item.question} {...item} />
-          ))}</div>
-        </div>
-
-        <div className="rounded-lg border border-border bg-card backdrop-blur-md p-6">
-          <h3 className="text-lg font-semibold mb-1">Contact us</h3>
-          <p className="text-sm text-muted-foreground mb-6">
-            Send a message and we&apos;ll respond as soon as we can. You can also email{" "}
-            <a
-              href={`mailto:${SUPPORT_EMAIL}`}
-              className="text-primary hover:text-primary underline-offset-2 hover:underline"
-            >
-              {SUPPORT_EMAIL}
-            </a>
-            .
+        <section className="min-w-0">
+          <h2 className="section-heading mb-4">Contact us</h2>
+          <p className="mb-7 border-t border-input pt-5 text-base leading-relaxed text-muted-foreground">
+            The form opens your email app with the message filled in. You can also write to{" "}
+            <a href={`mailto:${SUPPORT_EMAIL}`} className="text-primary underline underline-offset-4">{SUPPORT_EMAIL}</a>.
           </p>
-
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -221,7 +155,7 @@ export default function HelpContactTab({ onNavigate }) {
                   value={form.name}
                   onChange={(e) => handleChange("name", e.target.value)}
                   placeholder="Your name"
-                  className="bg-muted border-border"
+
                 />
               </div>
               <div className="space-y-2">
@@ -232,7 +166,7 @@ export default function HelpContactTab({ onNavigate }) {
                   value={form.email}
                   onChange={(e) => handleChange("email", e.target.value)}
                   placeholder="you@example.com"
-                  className="bg-muted border-border"
+
                 />
               </div>
             </div>
@@ -243,7 +177,7 @@ export default function HelpContactTab({ onNavigate }) {
                 value={form.category}
                 onValueChange={(value) => handleChange("category", value)}
               >
-                <SelectTrigger id="help-category" className="bg-muted border-border">
+                <SelectTrigger id="help-category">
                   <SelectValue placeholder="Select a topic" />
                 </SelectTrigger>
                 <SelectContent>
@@ -263,7 +197,7 @@ export default function HelpContactTab({ onNavigate }) {
                 value={form.subject}
                 onChange={(e) => handleChange("subject", e.target.value)}
                 placeholder="Brief summary"
-                className="bg-muted border-border"
+
               />
             </div>
 
@@ -274,29 +208,14 @@ export default function HelpContactTab({ onNavigate }) {
                 rows={5}
                 value={form.message}
                 onChange={(e) => handleChange("message", e.target.value)}
-                placeholder="Describe your question or issue..."
-                className="flex w-full rounded-lg border border-border bg-muted px-3 py-2 text-sm shadow-none placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-y min-h-[120px]"
+                placeholder="Describe your question or issue. Include your username for account problems."
+                className="min-h-[140px] w-full resize-y rounded border border-input px-3 py-2.5 text-[15px] placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
               />
             </div>
 
-            <Button
-              type="submit"
-              disabled={submitting}
-              className="w-full sm:w-auto bg-primary hover:bg-blue-700"
-            >
-              <Send className="w-4 h-4 mr-2" />
-              Send message
-            </Button>
+            <Button size="lg" type="submit" disabled={submitting} className="gap-6">Send message <ArrowRight /></Button>
           </form>
-
-          <div className="mt-6 flex items-start gap-3 rounded-lg bg-muted border border-border p-4 text-sm text-muted-foreground">
-            <Mail className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-            <p>
-              Submitting opens your default mail client with your message pre-filled.
-              For account access issues, include your username so we can help faster.
-            </p>
-          </div>
-        </div>
+        </section>
       </div>
     </div>
   );

@@ -4,11 +4,7 @@ import InviteClient from "./InviteClient";
 export const dynamic = "force-dynamic";
 
 function InviteFallback() {
-  return (
-    <div className="flex h-screen items-center justify-center bg-background w-full">
-      <div className="h-8 w-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-    </div>
-  );
+  return <p role="status" className="grid min-h-[100dvh] w-full place-items-center text-muted-foreground">Loading…</p>;
 }
 
 export default function InvitePage() {

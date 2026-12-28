@@ -18,17 +18,17 @@ export default function OnboardingTour({ onNavigate }) {
       <DialogTrigger asChild>
         <Button variant="ghost" size="icon" title="Getting started" aria-label="Getting started"><CircleHelp /></Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="gap-0">
         <DialogTitle>Getting started</DialogTitle>
-        <DialogDescription>Follow a project from the first upload to a prediction.</DialogDescription>
+        <DialogDescription className="mb-7">Follow a project from the first upload to a prediction.</DialogDescription>
         {steps.map(([id, Icon, title, description]) => (
-          <button key={id} className="flex items-start gap-3 rounded-lg border p-4 text-left hover:bg-accent"
+          <button key={id} className="group flex items-start gap-4 border-t py-5 text-left hover:text-primary"
             onClick={() => { setOpen(false); onNavigate(id); }}>
             <Icon className="shrink-0 text-primary" size={19} />
-            <span className="flex-1 text-sm font-semibold">{title}
-              <span className="mt-1 block font-normal leading-relaxed text-muted-foreground">{description}</span>
+            <span className="flex-1 text-lg font-medium leading-tight tracking-[-.02em]">{title}
+              <span className="mt-1.5 block text-[15px] font-normal leading-relaxed tracking-normal text-muted-foreground">{description}</span>
             </span>
-            <ArrowRight size={17} />
+            <ArrowRight size={18} className="mt-0.5 transition-transform group-hover:translate-x-1" />
           </button>
         ))}
       </DialogContent>

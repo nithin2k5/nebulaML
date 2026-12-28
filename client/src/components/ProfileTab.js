@@ -3,12 +3,8 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import {
-    Mail, ShieldCheck, Calendar, KeyRound,
-    Pencil, Check, X, FolderOpen, Users, Tag,
-    Layers, Clock, Zap, Lock, CheckCircle2
-} from "lucide-react";
+import { PageHeader, Stats } from "@/components/ui/page";
+import { Check, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { API_BASE_URL, API_ENDPOINTS } from "@/lib/config";
 import { toast } from "sonner";
@@ -16,34 +12,13 @@ import { cn } from "@/lib/utils";
 
 const USERNAME_RE = /^[a-z0-9_]+$/;
 
-const ROLE_CONFIG = {
-    admin:  { label: "Admin",  bg: "bg-blue-500/10 text-primary border-blue-500/20" },
-    user:   { label: "User",   bg: "bg-zinc-500/10 text-foreground border-zinc-500/20" },
-    viewer: { label: "Viewer", bg: "bg-gray-500/10 text-foreground border-gray-500/20" },
-};
+const ROLES = { admin: "Admin", user: "User", viewer: "Viewer" };
 
-function StatCard({ icon: Icon, label, value }) {
+function InfoRow({ label, children }) {
     return (
-        <div className="flex flex-col p-4 rounded-lg border border-border bg-card">
-            <div className="flex items-center gap-2 mb-2">
-                <Icon className="w-4 h-4 text-muted-foreground" />
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</p>
-            </div>
-            <p className="text-2xl font-semibold tabular-nums text-foreground">{value ?? "—"}</p>
-        </div>
-    );
-}
-
-function InfoRow({ icon: Icon, label, children }) {
-    return (
-        <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-6 py-4 border-b border-border last:border-0">
-            <div className="flex items-center gap-2 w-48 shrink-0 text-muted-foreground sm:mt-1.5">
-                <Icon className="w-4 h-4" />
-                <span className="text-sm font-medium">{label}</span>
-            </div>
-            <div className="flex-1 min-w-0">
-                {children}
-            </div>
+        <div className="grid gap-x-8 gap-y-2 border-b py-5 sm:grid-cols-[180px_minmax(0,1fr)]">
+            <span className="text-[15px] text-muted-foreground sm:leading-9">{label}</span>
+            <div className="min-w-0 text-base">{children}</div>
         </div>
     );
 }
@@ -100,7 +75,7 @@ export default function ProfileTab() {
             });
             const data = await res.json();
             if (!res.ok) throw new Error(extractError(data.detail) || "Update failed");
-            toast.success("Username updated ✓");
+            toast.success("Username updated");
             cancelEdit();
             await checkAuth();
         } catch (err) {
@@ -149,7 +124,7 @@ export default function ProfileTab() {
                 throw new Error(`Failed to parse response (${res.status}): ${text.substring(0, 60)}`);
             }
             if (!res.ok) throw new Error(extractError(data.detail) || "Failed to request OTP");
-            toast.success("OTP sent to your current email");
+            toast.success("We sent a code to your current email");
             setEmailStep(1);
         } catch (err) {
             setEmailError(err.message);
@@ -177,7 +152,7 @@ export default function ProfileTab() {
                 throw new Error(`Failed to parse response (${res.status}): ${text.substring(0, 60)}`);
             }
             if (!res.ok) throw new Error(extractError(data.detail) || "Verification failed");
-            toast.success("OTP sent to your new email");
+            toast.success("We sent a code to your new email");
             setEmailOtp("");
             setEmailStep(2);
         } catch (err) {
@@ -211,50 +186,19 @@ export default function ProfileTab() {
     };
 
     const role        = user?.role || "user";
-    const roleCfg     = ROLE_CONFIG[role] || ROLE_CONFIG.user;
-    const initials    = user?.username?.slice(0, 2)?.toUpperCase() || "U";
     const memberSince = user?.created_at
         ? new Date(user.created_at).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })
         : null;
 
     return (
-        <div className="space-y-6 max-w-5xl mx-auto">
-            {/* Header Section */}
-            <div className="pb-5 border-b border-border">
-                <h1 className="text-2xl font-semibold text-foreground">Profile Settings</h1>
-                <p className="text-sm text-muted-foreground mt-1">Manage your account details and security preferences.</p>
-            </div>
-
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-                
-                <div className="xl:col-span-2 space-y-6">
-                    {/* User Hero Classic */}
-                    <div className="rounded-lg border border-border bg-card p-6 flex flex-col sm:flex-row items-center gap-6">
-                        <div className="w-20 h-20 rounded-lg bg-card border border-border flex items-center justify-center shrink-0 shadow-none">
-                            <span className="text-foreground text-2xl font-medium select-none">{initials}</span>
-                        </div>
-                        <div className="text-center sm:text-left space-y-1.5 flex-1">
-                            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-                                <h2 className="text-xl font-semibold text-foreground tracking-tight">{user?.username}</h2>
-                                <Badge variant="outline" className={cn("px-2 py-0.5", roleCfg.bg)}>
-                                    {roleCfg.label}
-                                </Badge>
-                            </div>
-                            <p className="text-sm text-muted-foreground">{user?.email}</p>
-                            {memberSince && (
-                                <p className="text-xs text-muted-foreground pt-1">Member since {memberSince}</p>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Account Details */}
-                    <div className="rounded-lg border border-border bg-card">
-                        <div className="px-6 py-4 border-b border-border">
-                            <h3 className="text-base font-medium text-foreground">Account Details</h3>
-                        </div>
-                        <div className="px-6 py-2">
+        <div>
+            <PageHeader as="h1" title="Profile">Change how you sign in and how teammates see you.</PageHeader>
+            <div className="grid gap-x-16 gap-y-14 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                <section className="min-w-0">
+                    <h2 className="border-b border-input pb-6 text-[clamp(32px,4vw,56px)] font-semibold leading-none tracking-[-.052em] [overflow-wrap:anywhere]">{user?.username}</h2>
+                        <div>
                             {/* Username */}
-                            <InfoRow icon={Layers} label="Username">
+                            <InfoRow label="Username">
                                 {editingUsername ? (
                                     <form onSubmit={handleSave} className="flex flex-col gap-2">
                                         <div className="flex gap-2">
@@ -262,41 +206,38 @@ export default function ProfileTab() {
                                                 value={newUsername}
                                                 onChange={(e) => setNewUsername(e.target.value)}
                                                 placeholder="lowercase_only"
-                                                className={cn(
-                                                    "flex-1 bg-card border-border text-sm h-9 max-w-xs focus:ring-zinc-600 focus:border-zinc-500",
-                                                    usernameError && "border-red-500/50 focus:border-red-500/50 focus:ring-red-500/20"
-                                                )}
+                                                aria-invalid={!!usernameError} className={cn("max-w-xs flex-1", usernameError && "border-destructive")}
                                                 autoFocus
                                             />
-                                            <Button type="submit" size="icon" aria-label="Save name" className="h-9 w-9 bg-primary text-white hover:bg-blue-700" disabled={saving}>
+                                            <Button type="submit" size="icon" aria-label="Save name" className="h-11 w-11" disabled={saving}>
                                                 <Check className="w-4 h-4" />
                                             </Button>
-                                            <Button type="button" size="icon" aria-label="Cancel editing" variant="ghost" className="h-9 w-9 text-muted-foreground hover:text-primary" onClick={cancelEdit} disabled={saving}>
+                                            <Button type="button" size="icon" aria-label="Cancel editing" variant="ghost" className="h-11 w-11" onClick={cancelEdit} disabled={saving}>
                                                 <X className="w-4 h-4" />
                                             </Button>
                                         </div>
                                         {usernameError && (
-                                            <p className="text-xs text-red-700 mt-1">{usernameError}</p>
+                                            <p role="alert" className="text-sm text-destructive">{usernameError}</p>
                                         )}
                                         {!usernameError && (
-                                            <p className="text-[11px] text-muted-foreground mt-1.5">Lowercase letters, digits, underscores only</p>
+                                            <p className="text-sm text-muted-foreground">Lowercase letters, digits and underscores only</p>
                                         )}
                                     </form>
                                 ) : (
                                     <div className="flex items-center justify-between sm:justify-start gap-4">
-                                        <span className="text-sm font-medium text-foreground">{user?.username}</span>
+                                        <span className="truncate">{user?.username}</span>
                                         <button
                                             onClick={startEdit}
-                                            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
+                                            className="flex min-h-9 shrink-0 items-center gap-1.5 text-[15px] font-medium text-primary underline-offset-4 hover:underline"
                                         >
-                                            <Pencil className="w-3 h-3" /> Edit
+                                            Edit
                                         </button>
                                     </div>
                                 )}
                             </InfoRow>
 
                             {/* Email */}
-                            <InfoRow icon={Mail} label="Email Address">
+                            <InfoRow label="Email address">
                                 {editingEmail ? (
                                     <div className="space-y-3 max-w-sm">
                                         {emailStep === 0 && (
@@ -305,17 +246,14 @@ export default function ProfileTab() {
                                                     type="email" aria-label="New email address" value={newEmail}
                                                     onChange={(e) => setNewEmail(e.target.value)}
                                                     placeholder="Enter new email address"
-                                                    className={cn(
-                                                        "bg-card border-border text-sm h-9 focus:ring-zinc-600 focus:border-zinc-500",
-                                                        emailError && "border-red-500/50 focus:border-red-500/50 focus:ring-red-500/20"
-                                                    )}
+                                                    aria-invalid={!!emailError} className={cn("max-w-sm", emailError && "border-destructive")}
                                                     autoFocus
                                                 />
                                                 <div className="flex gap-2 pt-1">
-                                                    <Button type="button" onClick={requestCurrentEmailOtp} className="h-8 text-xs bg-primary text-white hover:bg-blue-700" disabled={emailSaving}>
-                                                        Verify Current Email
+                                                    <Button type="button" size="sm" onClick={requestCurrentEmailOtp} disabled={emailSaving}>
+                                                        Verify current email
                                                     </Button>
-                                                    <Button type="button" variant="ghost" onClick={cancelEmailEdit} className="h-8 text-xs text-muted-foreground hover:text-primary" disabled={emailSaving}>
+                                                    <Button type="button" size="sm" variant="ghost" onClick={cancelEmailEdit} disabled={emailSaving}>
                                                         Cancel
                                                     </Button>
                                                 </div>
@@ -323,22 +261,19 @@ export default function ProfileTab() {
                                         )}
                                         {emailStep === 1 && (
                                             <div className="flex flex-col gap-2">
-                                                <p className="text-xs text-muted-foreground">Enter the OTP sent to {user?.email}</p>
+                                                <p className="text-sm text-muted-foreground">Enter the code sent to {user?.email}</p>
                                                 <Input
                                                     aria-label="Verification code" inputMode="numeric" autoComplete="one-time-code" value={emailOtp}
                                                     onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                                                    placeholder="OTP for current email"
-                                                    className={cn(
-                                                        "bg-card border-border text-sm h-9 focus:ring-zinc-600 focus:border-zinc-500",
-                                                        emailError && "border-red-500/50 focus:border-red-500/50 focus:ring-red-500/20"
-                                                    )}
+                                                    placeholder="Code from current email"
+                                                    aria-invalid={!!emailError} className={cn("max-w-sm", emailError && "border-destructive")}
                                                     autoFocus
                                                 />
                                                 <div className="flex gap-2 pt-1">
-                                                    <Button type="button" onClick={verifyCurrentEmailOtp} className="h-8 text-xs bg-primary text-white hover:bg-blue-700" disabled={emailSaving}>
+                                                    <Button type="button" size="sm" onClick={verifyCurrentEmailOtp} disabled={emailSaving}>
                                                         Verify & Continue
                                                     </Button>
-                                                    <Button type="button" variant="ghost" onClick={cancelEmailEdit} className="h-8 text-xs text-muted-foreground hover:text-primary" disabled={emailSaving}>
+                                                    <Button type="button" size="sm" variant="ghost" onClick={cancelEmailEdit} disabled={emailSaving}>
                                                         Cancel
                                                     </Button>
                                                 </div>
@@ -346,100 +281,66 @@ export default function ProfileTab() {
                                         )}
                                         {emailStep === 2 && (
                                             <div className="flex flex-col gap-2">
-                                                <p className="text-xs text-muted-foreground">Enter the OTP sent to {newEmail}</p>
+                                                <p className="text-sm text-muted-foreground">Enter the code sent to {newEmail}</p>
                                                 <Input
                                                     aria-label="Verification code" inputMode="numeric" autoComplete="one-time-code" value={emailOtp}
                                                     onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                                                    placeholder="OTP for new email"
-                                                    className={cn(
-                                                        "bg-card border-border text-sm h-9 focus:ring-zinc-600 focus:border-zinc-500",
-                                                        emailError && "border-red-500/50 focus:border-red-500/50 focus:ring-red-500/20"
-                                                    )}
+                                                    placeholder="Code from new email"
+                                                    aria-invalid={!!emailError} className={cn("max-w-sm", emailError && "border-destructive")}
                                                     autoFocus
                                                 />
                                                 <div className="flex gap-2 pt-1">
-                                                    <Button type="button" onClick={verifyNewEmailOtp} className="h-8 text-xs bg-primary text-white hover:bg-blue-700" disabled={emailSaving}>
-                                                        Confirm Email Change
+                                                    <Button type="button" size="sm" onClick={verifyNewEmailOtp} disabled={emailSaving}>
+                                                        Confirm email change
                                                     </Button>
-                                                    <Button type="button" variant="ghost" onClick={cancelEmailEdit} className="h-8 text-xs text-muted-foreground hover:text-primary" disabled={emailSaving}>
+                                                    <Button type="button" size="sm" variant="ghost" onClick={cancelEmailEdit} disabled={emailSaving}>
                                                         Cancel
                                                     </Button>
                                                 </div>
                                             </div>
                                         )}
                                         {emailError && (
-                                            <p className="text-xs text-red-700 mt-1">{emailError}</p>
+                                            <p role="alert" className="text-sm text-destructive">{emailError}</p>
                                         )}
                                     </div>
                                 ) : (
                                     <div className="flex items-center justify-between sm:justify-start gap-4">
-                                        <span className="text-sm text-foreground truncate">{user?.email}</span>
+                                        <span className="truncate">{user?.email}</span>
                                         <button
                                             onClick={startEmailEdit}
-                                            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors shrink-0"
+                                            className="flex min-h-9 shrink-0 items-center gap-1.5 text-[15px] font-medium text-primary underline-offset-4 hover:underline"
                                         >
-                                            <Pencil className="w-3 h-3" /> Edit
+                                            Edit
                                         </button>
                                     </div>
                                 )}
                             </InfoRow>
 
                             {/* Role */}
-                            <InfoRow icon={ShieldCheck} label="Role">
-                                <div className="flex items-center gap-3">
-                                    <Badge variant="outline" className={cn("px-2 py-0.5", roleCfg.bg)}>
-                                        {roleCfg.label}
-                                    </Badge>
-                                    <span className="text-xs text-muted-foreground">Managed by administrators</span>
-                                </div>
+                            <InfoRow label="Role">
+                                <p className="sm:leading-9">{ROLES[role] || role} <span className="text-[15px] text-muted-foreground">· Managed by administrators</span></p>
                             </InfoRow>
+                            {memberSince && <InfoRow label="Member since"><p className="sm:leading-9">{memberSince}</p></InfoRow>}
                         </div>
-                    </div>
-                </div>
+                </section>
 
-                <div className="space-y-6">
-                    {/* Stats */}
+                <div className="min-w-0 space-y-12">
                     {stats && (
-                        <div className="rounded-lg border border-border bg-card p-6">
-                            <h3 className="text-base font-medium text-foreground mb-4">Activity Overview</h3>
-                            <div className="grid grid-cols-2 gap-4">
-                                <StatCard icon={FolderOpen} label="Projects" value={stats.projects_owned} />
-                                <StatCard icon={Tag} label="Annotations" value={stats.annotations_saved} />
-                            </div>
-                        </div>
+                        <section>
+                            <h2 className="section-heading mb-4">Your work</h2>
+                            <Stats className="grid-cols-2 lg:grid-cols-2" items={[["Projects", stats.projects_owned?.toLocaleString()], ["Annotations", stats.annotations_saved?.toLocaleString()]]} />
+                        </section>
                     )}
-
-                    {/* Security */}
-                    <div className="rounded-lg border border-border bg-card p-6">
-                        <div className="flex items-center gap-2 mb-4 text-foreground">
-                            <KeyRound className="w-4 h-4 text-muted-foreground" />
-                            <h3 className="text-base font-medium">Security</h3>
-                        </div>
-                        
-                        <div className="rounded-lg border border-border bg-card p-4 mb-5">
-                            <div className="flex items-center gap-3 mb-2">
-                                <Mail className="w-4 h-4 text-muted-foreground" />
-                                <p className="text-sm font-medium text-foreground">Email OTP Authentication</p>
-                            </div>
-                            <p className="text-xs text-muted-foreground leading-relaxed">
-                                You use passwordless login. A secure one-time code is sent to your inbox each time you sign in.
-                            </p>
-                        </div>
-
-                        <div className="space-y-3">
-                            {[
-                                { icon: Clock,        text: "OTP codes expire after 10 minutes" },
-                                { icon: Zap,          text: "Sessions au while active" },
-                                { icon: Lock,         text: "Rate limited to 5 attempts per minute" },
-                                { icon: CheckCircle2, text: "Tokens never stored in plain text" },
-                            ].map(({ icon: Icon, text }) => (
-                                <div key={text} className="flex items-center gap-3 text-xs text-muted-foreground">
-                                    <Icon className="w-3.5 h-3.5 text-muted-foreground" />
-                                    <span>{text}</span>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
+                    <section>
+                        <h2 className="section-heading">Security</h2>
+                        <p className="mt-2.5 text-[15px] leading-relaxed text-muted-foreground">
+                            There is no password. We email a one-time code each time you sign in.
+                        </p>
+                        <ul className="mt-5 divide-y border-y text-[15px]">
+                            {["Codes expire after 10 minutes", "Sessions auto-extend while active", "Sign-in is limited to 5 attempts per minute", "API keys are stored as hashes"]
+                                .map(text => <li key={text} className="py-3">{text}</li>)}
+                        </ul>
+                    </section>
                 </div>
             </div>
         </div>

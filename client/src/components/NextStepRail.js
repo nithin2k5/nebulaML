@@ -58,22 +58,17 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate, role }
         : "Every step that can be done has been.";
 
     return (
-        <div className="px-3 sm:px-6 py-2 bg-accent border-b border-primary/10">
-            <div className="max-w-7xl mx-auto flex items-center gap-2 sm:gap-4">
+        <div className="border-b bg-muted px-4 py-2 sm:px-8 lg:px-12">
+            <div className="mx-auto flex max-w-[1360px] items-center gap-2 sm:gap-4">
 
-                <div className="flex items-center gap-2 shrink-0">
-                    <StateIcon
-                        className={`w-4 h-4 text-primary ${stepStates[next?.id]?.state === STATE.ACTIVE ? "animate-spin" : ""}`}
-                    />
-                    <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-primary hidden lg:inline">
-                        Guide
-                    </span>
-                </div>
+                <StateIcon aria-hidden="true"
+                    className={`h-4 w-4 shrink-0 text-primary ${next?.id === "train" && stepStates.train?.state === STATE.ACTIVE ? "animate-spin" : ""}`}
+                />
 
                 <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                    <p className="text-sm text-foreground">
+                    <p className="text-[15px]">
                         <span className="font-semibold">{headline}{next && !onNextStep && <span className="hidden md:inline"> · {next.label}</span>}</span>
-                        {detail && !collapsed && <span className="hidden md:inline text-foreground"> — {detail}</span>}
+                        {detail && !collapsed && <span className="hidden text-muted-foreground md:inline">: {detail}</span>}
                     </p>
                     {!collapsed && (
                         <div className="hidden md:flex items-center gap-x-3 gap-y-1 flex-wrap pt-1">
@@ -90,20 +85,20 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate, role }
                                 return (
                                     <span
                                         key={phase.id}
-                                        className="flex items-center gap-1.5 text-xs"
+                                        className="flex items-center gap-1.5 text-[13px]"
                                         title={phase.blurb}
                                     >
                                         {complete ? (
-                                            <Check className="w-3 h-3 text-emerald-700 shrink-0" />
+                                            <Check className="w-3 h-3 text-primary shrink-0" />
                                         ) : blocked ? (
                                             <Lock className="w-3 h-3 text-muted-foreground shrink-0" />
                                         ) : (
-                                            <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
+                                            <span className="h-1.5 w-1.5 shrink-0 bg-primary" />
                                         )}
                                         <span
                                             className={
                                                 complete
-                                                    ? "text-emerald-700"
+                                                    ? "text-primary"
                                                     : blocked
                                                       ? "text-muted-foreground"
                                                       : "text-foreground"
@@ -129,7 +124,7 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate, role }
                     size="icon"
                     aria-label={collapsed ? "Expand the guide" : "Collapse the guide"}
                     aria-expanded={!collapsed}
-                    className="hidden md:inline-flex w-8 h-8 shrink-0 rounded-lg border border-transparent hover:border-primary"
+                    className="hidden shrink-0 md:inline-flex"
                     onClick={toggle}
                 >
                     {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}

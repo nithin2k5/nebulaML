@@ -2,19 +2,13 @@
 
 import WorkspaceImage from "@/components/WorkspaceImage";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { cn } from "@/lib/utils";
+import { EmptyState, PageHeader } from "@/components/ui/page";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { API_ENDPOINTS } from "@/lib/config";
 import { usePolling } from "@/lib/usePolling";
-import {
-    Trash2,
-    Image as ImageIcon,
-    CheckSquare,
-    Download,
-    Search,
-    Sparkles,
-    X,
-    Copy,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Copy, Download, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -299,7 +293,7 @@ export default function ProjectImages({ dataset, onRefresh, onNavigate }) {
             }
             toast.success(`Deleted ${removed} of ${ids.length} selected images`);
         } catch {
-            toast.error(`Deletion stopped after ${removed} images`);
+            toast.error(`Deletion stopped after ${removed} image${removed === 1 ? "" : "s"}`);
         } finally {
             setSelectedImages(new Set());
             setIsDeletingBulk(false);
@@ -344,225 +338,120 @@ export default function ProjectImages({ dataset, onRefresh, onNavigate }) {
 
     if (failed || (!loading && !filtered && !gallery.total)) {
         return (
-            <section className="workspace-panel py-14 text-center">
-                <ImageIcon className="mx-auto mb-4 text-primary" size={32} />
-                <h2 className="text-xl font-semibold">{failed ? "Images unavailable" : "No images yet"}</h2>
-                <p className="page-summary mb-5">{failed ? "Check your connection and try again." : "Upload images, video or a labeled ZIP to start building this dataset."}</p>
-                {failed ? <Button onClick={refresh}>Try again</Button> : <Button onClick={() => onNavigate("upload")}>Upload data</Button>}
-            </section>
+            <EmptyState as="h2" className="min-h-[360px]" title={failed ? "Images unavailable" : "No images yet"}
+                action={failed ? <Button size="lg" onClick={refresh}>Try again</Button>
+                    : <Button size="lg" className="gap-6" onClick={() => onNavigate("upload")}>Upload data <ArrowRight /></Button>}>
+                {failed ? "Check your connection and try again." : "Upload images, video or a labeled ZIP to start building this dataset."}
+            </EmptyState>
         );
     }
 
+    const filterSelect = "h-11 rounded border border-input px-3 text-[15px]";
+    const allSelected = selectedImages.size === gallery.total;
+
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div>
-                    <h2 className="text-xl font-semibold">Dataset Images</h2>
-                    <p className="text-sm text-muted-foreground">Filter images by annotation status or split.</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                    <select
-                        aria-label="Annotation status" value={filterStatus}
-                        onChange={(e) => setFilterStatus(e.target.value)}
-                        className="text-sm bg-background border border-input rounded-lg px-2 py-1"
-                    >
-                        <option value="all">All statuses</option>
-                        <option value="annotated">Annotated</option>
-                        <option value="unannotated">Unannotated</option>
-                    </select>
+        <div>
+            <PageHeader title="Images" actions={gallery.total > 0 && <>
+                <Button variant="outline" onClick={handleExportFiltered} disabled={isExporting}>
+                    <Download /> {isExporting ? "Exporting…" : filtered ? "Export filtered" : "Export all"}
+                </Button>
+                {canEdit && <Button variant="outline" onClick={toggleSelectAll}>{allSelected ? "Deselect all" : "Select all"}</Button>}
+                {canEdit && selectedImages.size > 0 && (
+                    <Button variant="destructive" onClick={handleBulkDelete} disabled={isDeletingBulk}>
+                        <Trash2 /> Delete selected ({selectedImages.size})
+                    </Button>
+                )}
+            </>} />
 
-                    <select
-                        aria-label="Dataset split" value={filterSplit}
-                        onChange={(e) => setFilterSplit(e.target.value)}
-                        className="text-sm bg-background border border-input rounded-lg px-2 py-1"
-                    >
-                        <option value="all">All Splits</option>
-                        <option value="train">Train</option>
-                        <option value="val">Validation</option>
-                        <option value="test">Test</option>
-                    </select>
-
-                    <div className="text-sm font-medium mr-2">
-                        {gallery.total} images
-                    </div>
-                    {filtered && <Button variant="ghost" size="sm" onClick={resetFilters}>Reset filters</Button>}
-                    {gallery.total > 0 && (
-                        <>
-                            <Button variant="outline" size="sm" onClick={handleExportFiltered} disabled={isExporting}>
-                                <Download className="w-4 h-4 mr-2" />
-                                {isExporting ? "Exporting..." : "Export Filtered"}
-                            </Button>
-                            {canEdit && <Button variant="outline" size="sm" onClick={toggleSelectAll}>
-                                <CheckSquare className="w-4 h-4 mr-2" />
-                                {selectedImages.size === gallery.total ? "Deselect All" : "Select All"}
-                            </Button>}
-                        </>
-                    )}
-                    {canEdit && selectedImages.size > 0 && (
-                        <Button
-                            variant="destructive"
-                            size="sm"
-                            onClick={handleBulkDelete}
-                            disabled={isDeletingBulk}
-                        >
-                            <Trash2 className="w-4 h-4 mr-2" />
-                            Delete Selected ({selectedImages.size})
-                        </Button>
-                    )}
-                </div>
-            </div>
-
-            <div className="border rounded-lg bg-card text-card-foreground p-4 space-y-3">
-                <form onSubmit={runTextSearch} className="flex flex-col sm:flex-row gap-2">
-                    <div className="relative flex-1">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                        <input
-                            type="text"
-                            aria-label="Search image content"
-                            value={query}
-                            onChange={(e) => setQuery(e.target.value)}
-                            placeholder={
-                                searchReady
-                                    ? "Describe what you are looking for — e.g. a red truck at night"
-                                    : "Build the search index to search by description"
-                            }
-                            disabled={!searchReady || isSearching}
-                            className="w-full text-sm bg-background border border-input rounded-lg pl-9 pr-3 py-2 disabled:opacity-60"
-                        />
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <Button type="submit" size="sm" disabled={!searchReady || isSearching || !query.trim()}>
-                            <Sparkles className="w-4 h-4 mr-2" />
-                            {isSearching ? "Searching..." : "Search"}
-                        </Button>
-                        {searchHits && (
-                            <Button type="button" variant="outline" size="sm" onClick={clearSearch}>
-                                <X className="w-4 h-4 mr-2" />
-                                Clear
-                            </Button>
-                        )}
-                    </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+                <form onSubmit={runTextSearch} className="flex min-w-[min(100%,20rem)] flex-1 items-center gap-2.5">
+                    <Input
+                        type="text"
+                        aria-label="Search image content"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder={searchReady ? "Describe a scene, such as a red truck at night" : "Build the search index to search by description"}
+                        disabled={!searchReady || isSearching}
+                    />
+                    <Button type="submit" disabled={!searchReady || isSearching || !query.trim()}>{isSearching ? "Searching…" : "Search"}</Button>
+                    {searchHits && <Button type="button" variant="ghost" onClick={clearSearch}>Clear</Button>}
                 </form>
-
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    {coverage?.available === false ? (
-                        <span>
-                            Semantic search is unavailable on this server — it needs numpy and torch.
-                        </span>
-                    ) : (
-                        <>
-                            <span>
-                                Indexed {indexedCount} of {coverage?.total_images ?? dataset.total_images} image(s)
-                            </span>
-                            {!isFullyIndexed && (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={handleBuildIndex}
-                                    disabled={!!indexJobId}
-                                >
-                                    {indexJobId ? "Indexing..." : "Build index"}
-                                </Button>
-                            )}
-                        </>
+                <select aria-label="Annotation status" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className={filterSelect}>
+                    <option value="all">Any status</option>
+                    <option value="annotated">Annotated</option>
+                    <option value="unannotated">Unannotated</option>
+                </select>
+                <select aria-label="Dataset split" value={filterSplit} onChange={(e) => setFilterSplit(e.target.value)} className={filterSelect}>
+                    <option value="all">Any split</option>
+                    <option value="train">Train</option>
+                    <option value="val">Validation</option>
+                    <option value="test">Test</option>
+                </select>
+            </div>
+            <div className="mt-3 flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                {coverage?.available === false ? (
+                    <span className="text-amber-700">Semantic search is unavailable on this server. It needs numpy and torch.</span>
+                ) : <>
+                    <span className="tabular-nums">{indexedCount.toLocaleString()} of {(coverage?.total_images ?? dataset.total_images ?? 0).toLocaleString()} images are searchable by description</span>
+                    {!isFullyIndexed && (
+                        <Button type="button" variant="link" size="sm" className="px-0" onClick={handleBuildIndex} disabled={!!indexJobId}>
+                            {indexJobId ? "Indexing…" : "Build index"}
+                        </Button>
                     )}
-                    {searchHits && (
-                        <span className="text-foreground">
-                            Showing {gallery.total} result(s) for {searchLabel}, best match first
-                        </span>
-                    )}
-                </div>
+                </>}
+                {searchHits && <span className="text-foreground">Showing {gallery.total} result(s) for {searchLabel}, best match first</span>}
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
-                <Button variant="outline" disabled={loading || page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
-                <span aria-live="polite">{loading ? "Loading images…" : gallery.total
-                    ? `Page ${page + 1} of ${Math.ceil(gallery.total / 60)}` : "No matching images"}</span>
-                <Button variant="outline" disabled={loading || (page + 1) * 60 >= gallery.total} onClick={() => setPage(page + 1)}>Next</Button>
+            <div className="mt-6 flex items-center gap-3 border-t border-input py-3">
+                <span aria-live="polite" className="mr-auto text-[15px] tabular-nums">
+                    <span className="font-medium">{gallery.total.toLocaleString()} images</span>
+                    <span className="text-muted-foreground"> · {loading ? "Loading…" : gallery.total ? `Page ${page + 1} of ${Math.ceil(gallery.total / 60)}` : "No matching images"}</span>
+                </span>
+                {filtered && <Button variant="link" size="sm" className="px-1" onClick={resetFilters}>Reset filters</Button>}
+                <Button variant="outline" size="icon" aria-label="Previous page" disabled={loading || page === 0} onClick={() => setPage(page - 1)}><ArrowLeft /></Button>
+                <Button variant="outline" size="icon" aria-label="Next page" disabled={loading || (page + 1) * 60 >= gallery.total} onClick={() => setPage(page + 1)}><ArrowRight /></Button>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mt-6">
+
+            <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-4 lg:grid-cols-4 2xl:grid-cols-5">
                 {!loading && orderedImages.map((img) => {
                     const isSelected = selectedImages.has(img.id);
+                    const name = img.original_name || img.filename;
                     return (
-                        <div
-                            key={img.id}
-                            className={`group relative border rounded-lg overflow-hidden bg-muted/20 aspect-square transition-all cursor-pointer ${
-                                isSelected ? "ring-2 ring-primary ring-offset-2" : ""
-                            }`}
-                            onClick={() => canEdit && toggleSelection(img.id)}
-                        >
-                            <WorkspaceImage
-                                loading="lazy" decoding="async"
-                                src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(dataset.id, img.filename, token, 320)}
-                                alt={img.original_name || img.filename}
-                                className={`w-full h-full object-cover transition-transform ${isSelected ? "scale-95" : ""}`}
-                                onError={(e) => { e.target.hidden = true }}
-                            />
-
-                            <div className="absolute inset-0 bg-black/10 transition-opacity flex flex-col justify-between p-2">
-                                <div className="flex justify-between items-start">
-                                    <input
-                                        type="checkbox"
-                                        aria-label={"Select " + (img.original_name || img.filename)}
-                                        hidden={!canEdit}
-                                        checked={isSelected}
-                                        onChange={() => toggleSelection(img.id)}
-                                        className="w-5 h-5 rounded cursor-pointer accent-primary"
-                                        onClick={(e) => e.stopPropagation()}
-                                    />
-                                    <div className="flex items-center gap-1">
-                                        {searchReady && (
-                                            <Button
-                                                variant="secondary"
-                                                size="icon"
-                                                aria-label="Find similar images"
-                                                title="Find similar images"
-                                                className="h-8 w-8 md:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
-                                                disabled={isSearching}
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    findSimilar(img.id);
-                                                }}
-                                            >
-                                                <Copy className="h-4 w-4" />
-                                            </Button>
-                                        )}
-                                        <Button
-                                            variant="destructive"
-                                            size="icon"
-                                            aria-label="Delete image"
-                                            style={canEdit ? undefined : { display: "none" }}
-                                            className={`h-8 w-8 md:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity ${isSelected ? "opacity-100" : ""}`}
-                                            disabled={deletingId === img.id}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                handleDelete(img.id);
-                                            }}
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                    </div>
-                                </div>
-                                <div className="mt-auto mb-1 flex gap-1 text-xs text-white">
-                                    <span className="rounded bg-black/70 px-1">{img.annotated ? "Labeled" : "Unlabeled"}</span>
-                                    {img.split && <span className="rounded bg-black/70 px-1">{img.split}</span>}
-                                </div>
-                                <div className="flex items-center justify-between gap-1">
-                                    <div className="text-xs text-white truncate px-1 drop-shadow-none bg-black/50 py-1 rounded">
-                                        {img.original_name || img.filename}
-                                    </div>
-                                    {hitScores?.has(img.id) && (
-                                        <span
-                                            className="text-xs text-white bg-primary/80 px-1.5 py-1 rounded shrink-0"
-                                            title="Cosine similarity to your query"
-                                        >
-                                            {hitScores.get(img.id).toFixed(2)}
-                                        </span>
+                        <figure key={img.id} className="group min-w-0">
+                            <div
+                                className={cn("relative aspect-[4/3] overflow-hidden rounded bg-muted", canEdit && "cursor-pointer", isSelected && "outline outline-[3px] outline-offset-2 outline-primary")}
+                                onClick={() => canEdit && toggleSelection(img.id)}
+                            >
+                                <WorkspaceImage
+                                    loading="lazy" decoding="async"
+                                    src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(dataset.id, img.filename, token, 320)}
+                                    alt={name}
+                                    className="h-full w-full object-cover"
+                                    onError={(e) => { e.target.hidden = true }}
+                                />
+                                <label className="absolute left-0 top-0 grid h-11 w-11 cursor-pointer place-items-center" hidden={!canEdit} onClick={(e) => e.stopPropagation()}>
+                                    <input type="checkbox" className="h-[18px] w-[18px] cursor-pointer" aria-label={"Select " + name}
+                                        checked={isSelected} onChange={() => toggleSelection(img.id)} />
+                                </label>
+                                <div className="absolute right-2 top-2 flex gap-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                                    {searchReady && (
+                                        <Button variant="outline" size="icon" aria-label="Find similar images" title="Find similar images" disabled={isSearching}
+                                            onClick={(e) => { e.stopPropagation(); findSimilar(img.id); }}><Copy /></Button>
+                                    )}
+                                    {canEdit && (
+                                        <Button variant="outline" size="icon" aria-label="Delete image" className="hover:border-destructive hover:text-destructive" disabled={deletingId === img.id}
+                                            onClick={(e) => { e.stopPropagation(); handleDelete(img.id); }}><Trash2 /></Button>
                                     )}
                                 </div>
                             </div>
-                        </div>
+                            <figcaption className="mt-2 text-sm">
+                                <span className="block truncate font-medium" title={name}>{name}</span>
+                                <span className="flex justify-between gap-2 text-muted-foreground">
+                                    <span className={cn(!img.annotated && "text-amber-700")}>{img.annotated ? "Labeled" : "Unlabeled"}{img.split && <span className="text-muted-foreground"> · {img.split}</span>}</span>
+                                    {hitScores?.has(img.id) && <span className="font-mono text-primary" title="Cosine similarity to your query">{hitScores.get(img.id).toFixed(2)}</span>}
+                                </span>
+                            </figcaption>
+                        </figure>
                     );
                 })}
             </div>

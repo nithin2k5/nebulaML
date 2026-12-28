@@ -3,20 +3,14 @@
 import WorkspaceImage from "@/components/WorkspaceImage";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn, formatMetricValue } from "@/lib/utils";
 import { toast } from "sonner";
-import {
-  Upload, Play, Square, RefreshCw, CheckCircle, XCircle,
-  Clock, Cpu, Activity, Loader2, Download, Trash2,
-  Box, HardDrive, TrendingUp, ChevronDown, ChevronUp,
-  Zap, Terminal, Plus
-} from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { usePolling } from "@/lib/usePolling";
 import GamifiedTerminal from "./GamifiedTerminal";
+import RunStatus from "./RunStatus";
+import { Progress } from "@/components/ui/progress";
+import { EmptyState, PageHeader, Stats } from "@/components/ui/page";
 import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
@@ -50,55 +44,29 @@ function JobChart({ jobId, status }) {
 
   if (metrics.length === 0) return null;
   return (
-    <div className="h-48 w-full mt-3 bg-muted rounded-lg p-3 border border-border">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={metrics}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#dae2ef" />
-          <XAxis dataKey="epoch" stroke="#555" fontSize={10} tickFormatter={v => `E${v}`} />
-          <YAxis stroke="#555" fontSize={10} />
-          <Tooltip contentStyle={{ background: "#fff", border: "1px solid #dae2ef", fontSize: 11 }} />
-          <Line type="monotone" dataKey="train/box_loss" stroke="#f59e0b" dot={false} strokeWidth={2} name="Box Loss" />
-          <Line type="monotone" dataKey="metrics/mAP50(B)" stroke="#10b981" dot={false} strokeWidth={2} name="mAP@50" />
-        </LineChart>
-      </ResponsiveContainer>
+    <div className="grid gap-x-12 gap-y-8 md:grid-cols-2">
+      {[["mAP@50", "metrics/mAP50(B)", "#2254ed"], ["Box loss", "train/box_loss", "#0a1743"]].map(([name, key, color]) => (
+        <figure key={key} className="min-w-0">
+          <figcaption className="mb-3 text-[15px] font-medium">{name}</figcaption>
+          <div className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={metrics} margin={{ left: -20, right: 6, top: 6 }}>
+                <CartesianGrid vertical={false} stroke="#dae2ef" />
+                <XAxis dataKey="epoch" stroke="#525e78" fontSize={12} tickLine={false} axisLine={{ stroke: "#b4c1da" }} minTickGap={28} />
+                <YAxis stroke="#525e78" fontSize={12} tickLine={false} axisLine={false} domain={[0, "auto"]} />
+                <Tooltip labelFormatter={epoch => "Epoch " + epoch} formatter={value => Number(value).toFixed(3)}
+                  contentStyle={{ background: "#fff", border: "1px solid #dae2ef", borderRadius: 4, fontSize: 13 }} itemStyle={{ color: "#0a1743" }} />
+                <Line type="linear" dataKey={key} stroke={color} dot={false} strokeWidth={2} name={name} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </figure>
+      ))}
     </div>
   );
 }
 
-// ── Status badge ──────────────────────────────────────────────────────────────
-function StatusBadge({ status }) {
-  const map = {
-    running:   { cls: "bg-blue-500/20 text-primary border-blue-500/30",    icon: Clock,        label: "Running"   },
-    completed: { cls: "bg-emerald-500/20 text-emerald-700 border-emerald-500/30", icon: CheckCircle, label: "Done"  },
-    success:   { cls: "bg-emerald-500/20 text-emerald-700 border-emerald-500/30", icon: CheckCircle, label: "Done"  },
-    cancelled: { cls: "bg-amber-500/20 text-amber-700 border-amber-500/30",  icon: Square,       label: "Stopped"   },
-    failed:    { cls: "bg-red-500/20 text-red-700 border-red-500/30",        icon: XCircle,      label: "Failed"    },
-  };
-  const cfg = map[status] || { cls: "bg-muted text-muted-foreground border-border", icon: Clock, label: status };
-  const Icon = cfg.icon;
-  return (
-    <Badge className={cn("gap-1 border text-xs", cfg.cls)}>
-      <Icon className="w-3 h-3" /> {cfg.label}
-    </Badge>
-  );
-}
-
-// ── Metric pill ───────────────────────────────────────────────────────────────
-function Pill({ label, value, color = "text-foreground" }) {
-  return (
-    <div className="text-center p-2 rounded-lg bg-muted border border-border">
-      <p className="text-[11px] text-muted-foreground uppercase mb-0.5">{label}</p>
-      <p className={cn("text-sm font-mono font-semibold", color)}>{value}</p>
-    </div>
-  );
-}
-
-// ── Format bytes ──────────────────────────────────────────────────────────────
-function fmtBytes(b) {
-  if (!b) return "—";
-  const i = Math.floor(Math.log(b) / Math.log(1024));
-  return (b / Math.pow(1024, i)).toFixed(1) + " " + ["B","KB","MB","GB"][i];
-}
+const metric = value => value == null ? null : Number(value).toFixed(3);
 
 // ── Job Details (Confusion Matrix & Per-Class Metrics) ────────────────────────
 function JobDetails({ jobId, status }) {
@@ -146,48 +114,37 @@ function JobDetails({ jobId, status }) {
   if (!perClass.length && !cmUrl) return null;
 
   return (
-    <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-4 px-4 pb-4">
-      {cmUrl && (
-        <div className="border border-border bg-muted rounded-lg p-3">
-          <p className="text-xs font-semibold text-muted-foreground mb-2 uppercase">Confusion Matrix</p>
-          <WorkspaceImage src={cmUrl} alt="Confusion Matrix" className="w-full h-auto rounded-lg" />
-        </div>
-      )}
+    <div className="grid gap-x-14 gap-y-10 lg:grid-cols-2">
       {perClass.length > 0 && (
-        <div className="border border-border bg-muted rounded-lg p-3 overflow-hidden flex flex-col">
-          <p className="text-xs font-semibold text-muted-foreground mb-2 uppercase">Per-Class Metrics</p>
-          <div className="overflow-auto custom-scrollbar flex-1 max-h-[300px]">
-            <table className="w-full text-xs text-left">
-              <thead className="text-muted-foreground bg-muted sticky top-0">
-                <tr>
-                  <th className="px-2 py-1.5 rounded-lg">Class</th>
-                  <th className="px-2 py-1.5">mAP@50</th>
-                  <th className="px-2 py-1.5">mAP@50-95</th>
-                  <th className="px-2 py-1.5">Precision</th>
-                  <th className="px-2 py-1.5 rounded-lg">Recall</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {perClass.map((c, i) => (
-                  <tr key={i} className="hover:bg-muted">
-                    <td className="px-2 py-1.5 font-medium text-foreground">{c.class_name}</td>
-                    <td className="px-2 py-1.5 font-mono text-emerald-700">{Number(c.mAP50).toFixed(3)}</td>
-                    <td className="px-2 py-1.5 font-mono text-cyan-700">{Number(c.mAP50_95).toFixed(3)}</td>
-                    <td className="px-2 py-1.5 font-mono text-amber-700">{Number(c.precision).toFixed(3)}</td>
-                    <td className="px-2 py-1.5 font-mono text-primary">{Number(c.recall).toFixed(3)}</td>
+        <section className="min-w-0">
+          <h3 className="section-heading mb-2">Results by class</h3>
+          <div className="max-h-80 overflow-auto">
+            <table className="data-table">
+              <thead><tr>{["Class", "mAP@50", "mAP@50-95", "Precision", "Recall"].map(h => <th key={h}>{h}</th>)}</tr></thead>
+              <tbody>
+                {perClass.map(c => (
+                  <tr key={c.class_name}>
+                    <td className="font-medium">{c.class_name}</td>
+                    {[c.mAP50, c.mAP50_95, c.precision, c.recall].map((value, i) => <td key={i}>{Number(value).toFixed(3)}</td>)}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
+      )}
+      {cmUrl && (
+        <section className="min-w-0">
+          <h3 className="section-heading mb-4">Confusion matrix</h3>
+          <WorkspaceImage src={cmUrl} alt="Confusion matrix" className="h-auto w-full" />
+        </section>
       )}
     </div>
   );
 }
 
 // ── Live Job Tracker (SSE) ───────────────────────────────────────────────────
-function LiveJobTracker({ initialJob, onStop }) {
+function LiveJobTracker({ initialJob }) {
   const { token } = useAuth();
   const [job, setJob] = useState(initialJob);
 
@@ -235,58 +192,22 @@ function LiveJobTracker({ initialJob, onStop }) {
   }, [job.job_id, token, job.status]);
 
   return (
-    <div className="rounded-lg border border-blue-500/30 bg-blue-500/[0.04] overflow-hidden ">
-      {/* Job header */}
-      <div className="p-4 flex items-center justify-between border-b border-blue-500/10">
-        <div className="flex items-center gap-3">
-          <StatusBadge status={job.status} />
-          <div>
-            <p className="text-sm font-semibold">{job.config?.model_name || "yolov8n"}</p>
-            <p className="text-xs text-muted-foreground font-mono">
-              {job.config?.epochs} epochs · batch {job.config?.batch_size}
-              {job.current_epoch != null && ` · epoch ${job.current_epoch}/${job.config?.epochs}`}
-            </p>
-          </div>
+    <div className="space-y-8">
+      <div>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <p className="text-[15px] text-muted-foreground">
+            {job.current_epoch != null && <>Epoch {job.current_epoch} of {job.config?.epochs}, </>}batch {job.config?.batch_size}
+          </p>
+          <p className="text-3xl font-semibold leading-none tracking-[-.045em] tabular-nums">{Math.round(job.progress || 0)}%</p>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="text-2xl font-black font-mono text-primary tabular-nums">
-            {Math.round(job.progress || 0)}%
-          </span>
-          <Button onClick={() => onStop(job.job_id)} variant="ghost" size="sm"
-            className="text-red-700 hover:bg-red-400/10 h-8 px-2">
-            <Square className="w-3.5 h-3.5 mr-1" /> Stop
-          </Button>
-        </div>
+        <Progress className="mt-4" aria-label="Training progress" value={job.progress || 0} />
       </div>
-
-      <div className="p-4 space-y-3">
-        {/* Progress bar */}
-        <div className="h-2.5 rounded-lg bg-muted overflow-hidden">
-          <div className="h-full rounded-lg bg-primary transition-all duration-500"
-            style={{ width: `${Math.max(2, job.progress || 0)}%` }} />
-        </div>
-
-        {/* Live metrics */}
-        {job.metrics && Object.keys(job.metrics).length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {(job.metrics.map50 ?? job.metrics.mAP50) != null && (
-              <Pill label="mAP@50" value={Number(job.metrics.map50 ?? job.metrics.mAP50).toFixed(3)} color="text-emerald-700" />
-            )}
-            {(job.metrics["map50-95"] ?? job.metrics.mAP50_95) != null && (
-              <Pill label="mAP@50-95" value={Number(job.metrics["map50-95"] ?? job.metrics.mAP50_95).toFixed(3)} color="text-cyan-700" />
-            )}
-            {(job.metrics.precision) != null && (
-              <Pill label="Precision" value={Number(job.metrics.precision).toFixed(3)} color="text-amber-700" />
-            )}
-            {(job.metrics.recall) != null && (
-              <Pill label="Recall" value={Number(job.metrics.recall).toFixed(3)} color="text-primary" />
-            )}
-          </div>
-        )}
-
-        <JobChart jobId={job.job_id} status={job.status} />
-        <GamifiedTerminal output={job.output} isRunning={job.status === "running"} />
-      </div>
+      {job.metrics && Object.keys(job.metrics).length > 0 && (
+        <Stats items={[["mAP@50", metric(job.metrics.map50 ?? job.metrics.mAP50)], ["mAP@50-95", metric(job.metrics["map50-95"] ?? job.metrics.mAP50_95)],
+          ["Precision", metric(job.metrics.precision)], ["Recall", metric(job.metrics.recall)]].filter(([, value]) => value != null)} />
+      )}
+      <JobChart jobId={job.job_id} status={job.status} />
+      <GamifiedTerminal output={job.output} isRunning={job.status === "running"} />
     </div>
   );
 }
@@ -341,127 +262,60 @@ export default function TrainingTab({ onNavigate }) {
   const toggleLogs = (jid) => setExpandedLogs((prev) => ({ ...prev, [jid]: !prev[jid] }));
 
   return (
-    <div className="space-y-8 animate-fade-in text-foreground">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-3xl font-bold tracking-tight text-foreground">Training Hub</h2>
-          <p className="text-muted-foreground mt-1">Monitor and manage training jobs across all your projects.</p>
-        </div>
-        <Button 
-          onClick={() => onNavigate("datasets")}
-          className="bg-primary hover:bg-blue-700 shadow-none"
-        >
-          <Plus className="w-4 h-4 mr-2" />
-          Choose a project
-        </Button>
-      </div>
+    <div>
+      <PageHeader as="h1" title="Training" actions={<>
+        <Button variant="outline" onClick={fetchJobs}><RefreshCw /> Refresh</Button>
+        <Button onClick={() => onNavigate("datasets")}>Choose a project <ArrowRight /></Button>
+      </>}>Every run across your projects. Start a new one from a project’s Train step.</PageHeader>
 
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xl font-semibold flex items-center gap-2">
-            <Activity className="w-5 h-5 text-primary" /> Training Queue
-          </h3>
-          <Button variant="outline" size="sm" onClick={fetchJobs} className="h-8 bg-muted border-border hover:bg-muted">
-            <RefreshCw className="w-3.5 h-3.5 mr-2" /> Refresh
-          </Button>
-        </div>
-
-        <div className="space-y-4">
-          {status === "loading" ? <p role="status">Loading training runs…</p>
-            : status === "error" ? <p role="alert">Couldn’t load training runs. Use Refresh to try again.</p>
-            : jobs.length === 0 ? (
-            <div className="p-12 border border-border bg-muted rounded-lg flex flex-col items-center justify-center text-center">
-              <Cpu className="w-12 h-12 text-muted-foreground mb-4" />
-              <p className="text-muted-foreground font-medium">No training jobs found.</p>
-              <p className="text-sm text-muted-foreground mt-1">Configure and start a job from within a project.</p>
-            </div>
-          ) : (
-            jobs.map(job => (
-              <div key={job.job_id} className="rounded-lg border border-border bg-card overflow-hidden shadow-sm">
-                {/* Job Header */}
-                <div className="p-5 border-b border-border flex flex-wrap items-center justify-between gap-4 bg-muted">
-                  <div className="flex items-center gap-4">
-                    <div className={cn(
-                      "w-10 h-10 rounded-lg flex items-center justify-center shrink-0 border",
-                      job.status === "running" ? "bg-blue-500/20 border-blue-500/30 text-primary" :
-                      job.status === "completed" || job.status === "success" ? "bg-emerald-500/20 border-emerald-500/30 text-emerald-700" :
-                      job.status === "cancelled" ? "bg-amber-500/20 border-amber-500/30 text-amber-700" :
-                      "bg-red-500/20 border-red-500/30 text-red-700"
-                    )}>
-                      <Cpu className={cn("w-5 h-5", job.status === "running" && "animate-pulse")} />
-                    </div>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-3">
-                        <h4 className="font-semibold text-foreground">{job.config?.model_name || "YOLOv8 Model"}</h4>
-                        <StatusBadge status={job.status} />
+      {status === "loading" ? <p role="status">Loading training runs…</p>
+        : status === "error" ? <p role="alert">Couldn’t load training runs. Use Refresh to try again.</p>
+        : jobs.length === 0 ? (
+          <EmptyState as="h2" title="No runs yet" action={<Button onClick={() => onNavigate("datasets")}>Open projects</Button>}>
+            Configure and start a run from within a project. It will appear here while it trains.
+          </EmptyState>
+        ) : (
+          <ul className="border-t border-input">
+            {jobs.map(job => {
+              const open = expandedLogs[job.job_id];
+              return (
+                <li key={job.job_id} className="border-b py-6">
+                  <div className="grid items-center gap-x-10 gap-y-4 xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <h2 className="text-xl font-semibold tracking-[-.03em]">{job.config?.model_name || "Training run"}</h2>
+                        <RunStatus status={job.status} />
                       </div>
-                      <p className="text-xs text-muted-foreground mt-1 font-mono">{job.job_id}</p>
+                      <p className="mt-1 truncate font-mono text-[13px] text-muted-foreground">{job.job_id}</p>
+                    </div>
+                    <dl className="grid grid-cols-3 gap-x-6 gap-y-3 text-[15px] sm:grid-cols-5 xl:w-[520px]">
+                      {[["Epochs", `${job.current_epoch || 0} / ${job.config?.epochs || 0}`], ["Batch", job.config?.batch_size || "—"], ["Image size", job.config?.img_size || "—"],
+                        ["mAP@50", formatMetricValue(job.results?.map50)], ["Duration", job.duration_seconds ? Math.floor(job.duration_seconds / 60) + " min" : "—"]].map(([label, value]) => (
+                        <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-0.5 font-medium tabular-nums">{value}</dd></div>
+                      ))}
+                    </dl>
+                    <div className="flex gap-2 xl:w-[176px] xl:justify-end">
+                      {job.status === "running" && <Button variant="outline" size="sm" className="text-destructive hover:border-destructive hover:text-destructive" onClick={() => handleStop(job.job_id)}>Stop</Button>}
+                      <Button variant="outline" size="sm" aria-expanded={!!open} onClick={() => toggleLogs(job.job_id)}>
+                        {open ? "Hide details" : "Details"} {open ? <ChevronUp /> : <ChevronDown />}
+                      </Button>
                     </div>
                   </div>
-                  
-                  <div className="flex items-center gap-3">
-                    {job.status === "running" && (
-                      <Button variant="destructive" size="sm" onClick={() => handleStop(job.job_id)} className="h-8 shadow-none">
-                        <Square className="w-3.5 h-3.5 mr-2" /> Stop
-                      </Button>
-                    )}
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      onClick={() => toggleLogs(job.job_id)}
-                      className="h-8 bg-muted border-border hover:bg-muted text-foreground"
-                    >
-                      <Terminal className="w-3.5 h-3.5 mr-2" />
-                      {expandedLogs[job.job_id] ? "Hide Details" : "Details"}
-                      {expandedLogs[job.job_id] ? <ChevronUp className="w-3.5 h-3.5 ml-2" /> : <ChevronDown className="w-3.5 h-3.5 ml-2" />}
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Job Info Grid */}
-                <div className="grid grid-cols-2 md:grid-cols-5 gap-px bg-muted">
-                  <Pill label="Epochs" value={`${job.current_epoch || 0} / ${job.config?.epochs || 0}`} />
-                  <Pill label="Batch Size" value={job.config?.batch_size || "—"} />
-                  <Pill label="Img Size" value={job.config?.img_size || "—"} />
-                  <Pill label="mAP@50" value={formatMetricValue(job.results?.map50)} color="text-emerald-700" />
-                  <Pill label="Duration" value={`${job.duration_seconds ? Math.floor(job.duration_seconds/60) + "m" : "—"}`} />
-                </div>
-
-                {/* Expanded Content: Chart + Logs + Details */}
-                {expandedLogs[job.job_id] && (
-                  <div className="p-4 border-t border-border bg-background">
-                    {job.status === "running" ? (
-                      <LiveJobTracker initialJob={job} onStop={handleStop} />
-                    ) : (
-                      <>
-                        <div className="mb-4">
-                          <JobChart jobId={job.job_id} status={job.status} />
-                        </div>
-                        
-                        {(job.status === "completed" || job.status === "success") && (
-                          <div className="mb-4 border-t border-border pt-4">
-                              <h4 className="text-sm font-semibold mb-3 flex items-center gap-2"><TrendingUp className="w-4 h-4 text-emerald-700"/> Detailed Evaluation</h4>
-                              <JobDetails jobId={job.job_id} status={job.status} />
-                          </div>
-                        )}
-                        
-                        <div className="mt-4">
-                          <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-2">
-                            <Terminal className="w-3.5 h-3.5" /> Output Stream
-                          </h4>
-                          <div className="rounded-lg overflow-hidden border border-border shadow-none">
-                              <GamifiedTerminal output={job.output} isRunning={job.status === "running"} />
-                          </div>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+                  {job.status === "running" && !open && <Progress className="mt-5" aria-label="Training progress" value={job.progress || 0} />}
+                  {open && (
+                    <div className="space-y-10 pt-8">
+                      {job.status === "running" ? <LiveJobTracker initialJob={job} /> : <>
+                        <JobChart jobId={job.job_id} status={job.status} />
+                        <JobDetails jobId={job.job_id} status={job.status} />
+                        <GamifiedTerminal output={job.output} />
+                      </>}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
     </div>
   );
 }

@@ -1,16 +1,15 @@
 "use client";
 
+import { PageHeader, Section } from "@/components/ui/page";
 import WorkspaceImage from "@/components/WorkspaceImage";
 import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
-import { RefreshCw, Brain, CheckCircle, ArrowRight, Loader, Eye, Sparkles, XCircle, Layers, Cpu } from "lucide-react";
+import { ArrowRight, Check, X } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
@@ -193,7 +192,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
             });
             if (res.ok) {
                 const data = await res.json();
-                toast.success(`Rejected ${data.rejected_count} images`);
+                toast.success(`Rejected ${data.rejected_count} image${data.rejected_count === 1 ? "" : "s"}`);
                 setSelectedImages(new Set());
                 fetchUncertain();
             } else {
@@ -237,7 +236,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
             if (res.ok) {
                 const data = await res.json();
                 setApprovedCount(data.approved_count);
-                toast.success(`Approved ${data.approved_count} images`);
+                toast.success(`Approved ${data.approved_count} image${data.approved_count === 1 ? "" : "s"}`);
                 setSelectedImages(new Set());
                 fetchUncertain();
                 setShowRetrainBanner(true);
@@ -263,258 +262,104 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
     };
 
     return (
-        <div className="h-full flex flex-col gap-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h2 className="text-xl font-semibold">Active Learning</h2>
-                    <p className="text-muted-foreground text-sm">
-                        Collect low-confidence predictions, review, and re-train to improve your model.
-                    </p>
-                </div>
-            </div>
+        <div className="pb-10">
+            <PageHeader title="Active learning">Find the images your model is least sure about. Checking those teaches it more than labeling at random.</PageHeader>
 
-            {/* Pipeline Visualization */}
-            <div className="flex items-center gap-3 p-4 rounded-lg border border-border bg-muted/20">
-                <div className="flex items-center gap-2 text-sm flex-wrap">
-                    <Badge variant="outline" className="gap-1"><Brain className="w-3 h-3" />Deploy Model</Badge>
-                    <ArrowRight className="w-4 h-4 text-muted-foreground" />
-                    <Badge variant="outline" className="gap-1"><Eye className="w-3 h-3" />Collect Uncertain</Badge>
-                    <ArrowRight className="w-4 h-4 text-muted-foreground" />
-                    <Badge variant="outline" className="gap-1"><CheckCircle className="w-3 h-3" />Review & Approve</Badge>
-                    <ArrowRight className="w-4 h-4 text-muted-foreground" />
-                    <Badge variant="outline" className="gap-1"><RefreshCw className="w-3 h-3" />Re-train</Badge>
-                </div>
-            </div>
-
-            {/* Re-train CTA Banner (shown after approval) */}
             {showRetrainBanner && (
-                <div className="flex flex-wrap gap-3 items-center justify-between p-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10">
-                    <div className="flex items-center gap-3">
-                        <Sparkles className="w-5 h-5 text-emerald-700 shrink-0" />
-                        <div>
-                            <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-700">
-                                {approvedCount} image{approvedCount !== 1 ? "s" : ""} approved and merged into training data!
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                                Option A: Generate a new dataset version, then train. &nbsp;|&nbsp; Option B: Re-train directly on the current version.
-                            </p>
-                        </div>
+                <div role="status" className="mb-10 flex flex-wrap items-center justify-between gap-5 rounded bg-primary p-6 text-white">
+                    <div>
+                        <p className="text-lg font-medium">{approvedCount} image{approvedCount !== 1 ? "s" : ""} added to your training data</p>
+                        <p className="mt-1 text-[15px]">Freeze a new version to train on them.</p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => { setShowRetrainBanner(false); onNavigate?.("generate"); }}
-                        >
-                            <Layers className="w-4 h-4 mr-1.5" />
-                            New Version
-                        </Button>
-                        <Button
-                            size="sm"
-                            onClick={() => { setShowRetrainBanner(false); onNavigate?.("train"); }}
-                        >
-                            <Cpu className="w-4 h-4 mr-1.5" />
-                            Re-train Now
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => setShowRetrainBanner(false)}>Dismiss</Button>
+                    <div className="flex flex-wrap gap-2">
+                        <Button className="bg-white text-deep hover:bg-ice" onClick={() => { setShowRetrainBanner(false); onNavigate?.("generate"); }}>New version <ArrowRight /></Button>
+                        <Button className="border border-white/50 hover:bg-white hover:text-deep" onClick={() => { setShowRetrainBanner(false); onNavigate?.("train"); }}>Go to Train</Button>
+                        <Button size="icon" className="h-11 w-11" aria-label="Dismiss" onClick={() => setShowRetrainBanner(false)}><X /></Button>
                     </div>
                 </div>
             )}
 
-            {/* Auto-retrain */}
-            <Card>
-                <CardHeader>
-                    <div className="flex items-start justify-between gap-4">
+            <Section title="Find uncertain images" summary="Runs a trained model over this project and collects up to 50 images with detections below your threshold.">
+                {completedJobs.length === 0 ? <p className="text-[17px] text-muted-foreground">There is no trained model yet. Train one first, then come back.</p> : <>
+                    <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
                         <div>
-                            <CardTitle>Auto-retrain</CardTitle>
-                            <CardDescription>
-                                Once enough new annotations are saved, freeze a new version and train
-                                {" "}YOLOv8n on it (50 epochs). Runs only when preflight passes and a
-                                training slot is free; otherwise it waits for the next save.
-                            </CardDescription>
+                            <Label id="scan-model" className="mb-2 block">Trained model</Label>
+                            <Select value={jobId} onValueChange={setJobId}>
+                                <SelectTrigger aria-labelledby="scan-model"><SelectValue placeholder="Select a trained model" /></SelectTrigger>
+                                <SelectContent>
+                                    {completedJobs.map(job => (
+                                        <SelectItem key={job.job_id} value={job.job_id}>
+                                            {job.config?.model_name || "Unknown model"} · {job.created_at ? new Date(job.created_at).toLocaleDateString() : "Unknown date"}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
                         </div>
-                        <Switch
-                            checked={!!retrainConfig?.enabled}
-                            disabled={!retrainConfig || savingRetrain || !canConfigureRetrain}
-                            onCheckedChange={(checked) => saveRetrainConfig(checked, retrainThreshold)}
-                            aria-label="Enable auto-retrain"
-                        />
-                    </div>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                    <div className="flex items-end gap-3">
-                        <div className="space-y-2">
-                            <Label htmlFor="retrain-threshold">New annotations before retraining</Label>
-                            <Input
-                                id="retrain-threshold"
-                                type="number"
-                                min={10}
-                                max={1000}
-                                className="w-32"
-                                value={retrainThreshold}
-                                disabled={!canConfigureRetrain}
-                                onChange={(e) => setRetrainThreshold(e.target.value)}
-                            />
+                        <div>
+                            <div className="flex justify-between text-sm font-medium"><span>Uncertain below</span><span className="tabular-nums">{confidenceThreshold.toFixed(2)}</span></div>
+                            <Slider aria-label="Confidence threshold" min={0.1} max={0.9} step={0.05} value={[confidenceThreshold]} onValueChange={([v]) => setConfidenceThreshold(v)} />
                         </div>
-                        <Button
-                            variant="outline"
-                            disabled={
-                                !retrainConfig || savingRetrain || !canConfigureRetrain ||
-                                Number(retrainThreshold) === retrainConfig?.min_new_annotations
-                            }
-                            onClick={() => saveRetrainConfig(!!retrainConfig?.enabled, retrainThreshold)}
-                        >
-                            Save
-                        </Button>
                     </div>
-                    {retrainConfig?.enabled && (
-                        <p className="text-xs text-muted-foreground">
-                            {retrainConfig.annotations_since_last_train ?? 0} of {retrainConfig.min_new_annotations}
-                            {" "}new annotations since the last automatic run.
-                        </p>
+                    <Button className="mt-7" onClick={handleCollect} disabled={collecting || !jobId}>{collecting ? "Scanning…" : "Scan images"} <ArrowRight /></Button>
+                </>}
+            </Section>
+
+            <section className="border-t border-input py-9">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                    <div>
+                        <h3 className="section-heading">To review{uncertainImages.length > 0 && <span className="ml-3 font-normal tabular-nums text-muted-foreground">{uncertainImages.length}</span>}</h3>
+                        <p className="mt-2 text-[15px] text-muted-foreground">{uncertainImages.length ? "Approve images whose detections look right. Reject the rest." : "Nothing is waiting. Images appear here after a scan."}</p>
+                    </div>
+                    {uncertainImages.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                            <Button variant="ghost" onClick={selectAll}>{selectedImages.size === uncertainImages.length ? "Deselect all" : "Select all"}</Button>
+                            <Button variant="outline" className="text-destructive" onClick={handleReject} disabled={selectedImages.size === 0}>Reject ({selectedImages.size})</Button>
+                            <Button onClick={handleApprove} disabled={selectedImages.size === 0}>Approve ({selectedImages.size})</Button>
+                        </div>
                     )}
-                    {!canConfigureRetrain && (
-                        <p className="text-xs text-muted-foreground">Only project admins can change this.</p>
-                    )}
-                </CardContent>
-            </Card>
-
-            {/* Collection Controls */}
-            <Card>
-                <CardHeader>
-                    <CardTitle>Collect Uncertain Predictions</CardTitle>
-                    <CardDescription>Scan images with your trained model and flag low-confidence detections</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="grid sm:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <Label>Trained Model</Label>
-                            {completedJobs.length === 0 ? (
-                                <p className="text-sm text-muted-foreground py-2">No trained models yet. Go to the Train tab first.</p>
-                            ) : (
-                                <Select value={jobId} onValueChange={setJobId}>
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Select a trained model" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {completedJobs.map(job => (
-                                            <SelectItem key={job.job_id} value={job.job_id}>
-                                                {job.config?.model_name || "Unknown Model"} — {job.created_at ? new Date(job.created_at).toLocaleDateString() : "Unknown date"}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            )}
-                        </div>
-                        <div className="space-y-2">
-                            <Label>Confidence Threshold: {confidenceThreshold.toFixed(2)}</Label>
-                            <Slider
-                                min={0.1}
-                                max={0.9}
-                                step={0.05}
-                                value={[confidenceThreshold]}
-                                onValueChange={([v]) => setConfidenceThreshold(v)}
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                Predictions below this confidence are flagged for review
-                            </p>
-                        </div>
+                </div>
+                {uncertainImages.length > 0 && (
+                    <div className="mt-7 grid grid-cols-2 gap-x-4 gap-y-6 md:grid-cols-3 xl:grid-cols-4">
+                        {uncertainImages.map((img, imgIdx) => {
+                            const isSelected = selectedImages.has(img.image_id);
+                            return (
+                                <button key={img.image_id || `img-${imgIdx}`} type="button" aria-pressed={isSelected} onClick={() => toggleSelect(img.image_id)} className="min-w-0 text-left">
+                                    <span className={"relative block aspect-[4/3] overflow-hidden rounded bg-muted " + (isSelected ? "outline outline-[3px] outline-offset-2 outline-primary" : "")}>
+                                        <WorkspaceImage src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(dataset.id, img.filename, token, 320)} alt="" className="h-full w-full object-cover" />
+                                        {isSelected && <span className="absolute left-0 top-0 grid h-8 w-8 place-items-center bg-primary text-white"><Check size={18} /></span>}
+                                    </span>
+                                    <span className="mt-2.5 block truncate text-sm font-medium">{img.filename}</span>
+                                    <span className="block text-sm tabular-nums text-muted-foreground">
+                                        <span className="text-amber-700">{img.low_confidence_detections?.length || 0} uncertain</span>, {img.high_confidence_detections?.length || 0} confident
+                                        {img.min_confidence > 0 && <span className="block">Lowest {(img.min_confidence * 100).toFixed(1)}%</span>}
+                                    </span>
+                                </button>
+                            );
+                        })}
                     </div>
-                    <Button onClick={handleCollect} disabled={collecting || !jobId}>
-                        {collecting ? <Loader className="mr-2 animate-spin w-4 h-4" /> : <Brain className="mr-2 w-4 h-4" />}
-                        {collecting ? "Scanning..." : "Scan for Uncertain Images"}
-                    </Button>
-                </CardContent>
-            </Card>
+                )}
+            </section>
 
-            {/* Review Section */}
-            {uncertainImages.length > 0 && (
-                <Card>
-                    <CardHeader>
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <CardTitle>Review Uncertain Images ({uncertainImages.length})</CardTitle>
-                                <CardDescription>Review and approve predictions to add to training data</CardDescription>
-                            </div>
-                            <div className="flex gap-2">
-                                <Button variant="outline" size="sm" onClick={selectAll}>
-                                    {selectedImages.size === uncertainImages.length ? "Deselect All" : "Select All"}
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="destructive"
-                                    onClick={handleReject}
-                                    disabled={selectedImages.size === 0}
-                                >
-                                    <XCircle className="mr-2 w-4 h-4" />
-                                    Reject ({selectedImages.size})
-                                </Button>
-                                <Button size="sm" onClick={handleApprove} disabled={selectedImages.size === 0}>
-                                    <CheckCircle className="mr-2 w-4 h-4" />
-                                    Approve ({selectedImages.size})
-                                </Button>
-                            </div>
-                        </div>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                            {uncertainImages.map((img, imgIdx) => (
-                                <div
-                                    key={img.image_id || `img-${imgIdx}`}
-                                    onClick={() => toggleSelect(img.image_id)}
-                                    className={`relative group rounded-lg border-2 p-2 cursor-pointer transition-all ${selectedImages.has(img.image_id)
-                                            ? "border-primary bg-primary/5"
-                                            : "border-border hover:border-primary/50"
-                                        }`}
-                                >
-                                    <div className="aspect-square bg-muted rounded overflow-hidden mb-2">
-                                        <WorkspaceImage
-                                            src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(dataset.id, img.filename, token, 320)}
-                                            alt={img.filename}
-                                            className="w-full h-full object-cover"
-                                        />
-                                    </div>
-                                    <div className="space-y-1">
-                                        <p className="text-xs font-medium truncate">{img.filename}</p>
-                                        <div className="flex gap-1 flex-wrap">
-                                            <Badge variant="destructive" className="text-[11px]">
-                                                {img.low_confidence_detections?.length || 0} uncertain
-                                            </Badge>
-                                            <Badge variant="secondary" className="text-[11px]">
-                                                {img.high_confidence_detections?.length || 0} confident
-                                            </Badge>
-                                        </div>
-                                        {img.min_confidence > 0 && (
-                                            <p className="text-[11px] text-muted-foreground">
-                                                Min conf: {(img.min_confidence * 100).toFixed(1)}%
-                                            </p>
-                                        )}
-                                    </div>
-                                    {selectedImages.has(img.image_id) && (
-                                        <div className="absolute top-3 right-3 w-6 h-6 bg-primary rounded-lg flex items-center justify-center">
-                                            <CheckCircle className="w-4 h-4 text-primary-foreground" />
-                                        </div>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
-                    </CardContent>
-                </Card>
-            )}
-
-            {uncertainImages.length === 0 && (
-                <Card className="border-dashed">
-                    <CardContent className="p-12 text-center">
-                        <Brain className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-                        <h3 className="font-semibold mb-2">No Uncertain Images</h3>
-                        <p className="text-muted-foreground text-sm">
-                            {completedJobs.length > 0
-                                ? "Select a model above and scan your dataset to find images that need review."
-                                : "Train a model first, then come back to run active learning."}
-                        </p>
-                    </CardContent>
-                </Card>
-            )}
+            <Section title="Retrain automatically" summary="When enough new annotations are saved, freeze a version and train YOLOv8n on it for 50 epochs. It waits if the dataset checks fail or no training slot is free.">
+                <div className="flex items-center justify-between gap-6 border-b pb-5">
+                    <Label htmlFor="auto-retrain" className="flex-1 cursor-pointer text-base font-medium">Automatic retraining</Label>
+                    <Switch id="auto-retrain" checked={!!retrainConfig?.enabled} disabled={!retrainConfig || savingRetrain || !canConfigureRetrain}
+                        onCheckedChange={(checked) => saveRetrainConfig(checked, retrainThreshold)} aria-label="Enable auto-retrain" />
+                </div>
+                <div className="mt-5 flex flex-wrap items-end gap-3">
+                    <div>
+                        <Label htmlFor="retrain-threshold">New annotations before retraining</Label>
+                        <Input id="retrain-threshold" type="number" min={10} max={1000} className="mt-2" value={retrainThreshold} disabled={!canConfigureRetrain} onChange={(e) => setRetrainThreshold(e.target.value)} />
+                    </div>
+                    <Button variant="outline"
+                        disabled={!retrainConfig || savingRetrain || !canConfigureRetrain || Number(retrainThreshold) === retrainConfig?.min_new_annotations}
+                        onClick={() => saveRetrainConfig(!!retrainConfig?.enabled, retrainThreshold)}>Save</Button>
+                </div>
+                {retrainConfig?.enabled && (
+                    <p className="mt-4 text-[15px] tabular-nums text-muted-foreground">{retrainConfig.annotations_since_last_train ?? 0} of {retrainConfig.min_new_annotations} new annotations since the last automatic run.</p>
+                )}
+                {!canConfigureRetrain && <p className="mt-4 text-[15px] text-muted-foreground">Only project admins can change this.</p>}
+            </Section>
         </div>
     );
 }

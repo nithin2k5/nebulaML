@@ -2,13 +2,11 @@
 
 import WorkspaceImage from "@/components/WorkspaceImage";
 import { useState, useEffect, useCallback, Fragment } from "react";
+import RunStatus from "@/components/RunStatus";
+import { EmptyState, Facts, Notice, PageHeader, Stats } from "@/components/ui/page";
+import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import {
-    Cpu, Clock, RefreshCw, CheckCircle2, AlertCircle, Trash2, Layers,
-    Download, ArrowLeft, ChevronRight, BarChart2, Settings2, Box, ImageIcon, Zap
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, RefreshCw, Trash2 } from "lucide-react";
 import { API_BASE_URL, API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
@@ -16,40 +14,6 @@ import { formatMetricValue } from "@/lib/utils";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
-
-function StatusBadge({ status }) {
-    if (status === "running")
-        return <Badge className="bg-blue-500/10 text-primary border-blue-500/20 flex items-center gap-1.5 shrink-0"><RefreshCw className="h-3 w-3 animate-spin" /> Running</Badge>;
-    if (status === "completed" || status === "success")
-        return <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-500/20 flex items-center gap-1.5 shrink-0"><CheckCircle2 className="h-3 w-3" /> Completed</Badge>;
-    if (status === "failed")
-        return <Badge className="bg-red-500/10 text-red-700 border-red-500/20 flex items-center gap-1.5 shrink-0"><AlertCircle className="h-3 w-3" /> Failed</Badge>;
-    if (status === "cancelled")
-        return <Badge className="bg-amber-500/10 text-amber-700 border-amber-500/20 shrink-0">Stopped</Badge>;
-    return <Badge variant="outline" className="text-muted-foreground flex items-center gap-1.5 shrink-0"><Clock className="h-3 w-3" /> Pending</Badge>;
-}
-
-// Key-value row used in config + model-info tables
-function KVRow({ label, value }) {
-    if (value == null) return null;
-    return (
-        <div className="grid grid-cols-[1fr_auto] gap-4 px-3 py-2 items-center">
-            <span className="text-sm text-muted-foreground truncate">{label}</span>
-            <span className="text-sm font-medium font-mono text-right tabular-nums">{String(value)}</span>
-        </div>
-    );
-}
-
-function SectionHeader({ icon: Icon, title }) {
-    return (
-        <div className="flex items-center gap-2 mb-3">
-            <Icon className="h-4 w-4 text-primary shrink-0" />
-            <span className="text-sm font-semibold">{title}</span>
-        </div>
-    );
-}
-
-// ─── Detail panel ────────────────────────────────────────────────────────────
 
 function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, onDelete }) {
     const [perClass, setPerClass] = useState(null);
@@ -121,237 +85,108 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
     ].filter(([, v]) => v != null);
 
     return (
-        <div className="space-y-5">
-
-            {/* ── Hero header card ── */}
-            <div className="rounded-xl border border-border bg-card overflow-hidden">
-                {/* top accent line */}
-                <div className="h-0.5 w-full    " />
-
-                <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-4">
-                    {/* back + title */}
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <Button variant="ghost" size="icon" aria-label="Back to versions" onClick={onBack}
-                            className="shrink-0 h-8 w-8 rounded-xl hover:bg-muted">
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                        <div className="min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                                <h3 className="font-bold text-xl leading-tight tracking-tight">
-                                    {job.config?.model_name || "Model"}
-                                </h3>
-                                <StatusBadge status={job.status} />
-                                {job.strict_mode && (
-                                    <Badge variant="outline" className="text-xs border-primary/30 text-primary">Strict</Badge>
-                                )}
-                                {usedVersion?.augmentations?._val_is_train && (
-                                    <Badge
-                                        variant="outline"
-                                        className="text-xs border-amber-500/30 text-amber-700"
-                                        title="The version this run trained on had no validation images, so these metrics were measured on the training images and overstate accuracy."
-                                    >
-                                        Validated on training data
-                                    </Badge>
-                                )}
-                            </div>
-                            <div className="flex items-center gap-3 mt-0.5 flex-wrap">
-                                <span className="text-xs text-muted-foreground font-mono">
-                                    Job {job.job_id.substring(0, 8)}
-                                </span>
-                                {job.created_at && (
-                                    <span className="text-xs text-muted-foreground">
-                                        {new Date(job.created_at).toLocaleString()}
-                                    </span>
-                                )}
-                                {(usedVersion || job.version_id) && (
-                                    <span className="flex items-center gap-1 text-xs text-primary/80">
-                                        <Layers className="h-3 w-3" />
-                                        {usedVersion?.name || `Version ${job.version_id}`}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* actions */}
-                    <div className="flex items-center gap-2 shrink-0 ml-11 sm:ml-0">
-                        {isCompleted && (
-                            <>
-                                <Button size="sm" variant="outline" onClick={downloadPt}
-                                    className="gap-1.5 text-emerald-700 border-emerald-500/30 hover:bg-emerald-500/10">
-                                    <Download className="h-3.5 w-3.5" /> Download .pt
-                                </Button>
-                                <Button size="sm" onClick={onDeploy} className="gap-1.5">
-                                    <Zap className="h-3.5 w-3.5" /> Deploy
-                                </Button>
-                            </>
-                        )}
-                        {isRunning && (
-                            <Button size="sm" variant="outline" onClick={onCancel}
-                                className="text-amber-700 border-amber-500/30 hover:bg-amber-500/10">
-                                Stop Training
-                            </Button>
-                        )}
-                        {!isRunning && (
-                            <Button size="sm" variant="ghost" onClick={onDelete}
-                                className="text-muted-foreground hover:text-red-700 hover:bg-red-500/10">
-                                <Trash2 className="h-4 w-4" />
-                            </Button>
-                        )}
-                    </div>
-                </div>
-            </div>
-
-            {/* ── Metrics banner (always at top when completed) ── */}
-            {isCompleted && finalMetrics.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {finalMetrics.map(([label, val]) => (
-                        <div key={label}
-                            className="rounded-xl border border-emerald-500/20    px-4 py-3.5 flex flex-col gap-1.5">
-                            <span className="text-xs font-medium text-emerald-700 uppercase tracking-wide">{label}</span>
-                            <span className="text-2xl font-bold font-mono tabular-nums text-emerald-700 leading-none">
-                                {formatMetricValue(val)}
-                            </span>
-                        </div>
-                    ))}
-                </div>
+        <div>
+            <Button variant="ghost" size="sm" className="-ml-3 mb-5" onClick={onBack}><ArrowLeft /> All runs</Button>
+            <PageHeader title={job.config?.model_name || "Model"} actions={<>
+                {isCompleted && <Button variant="outline" onClick={downloadPt}><Download /> Download weights</Button>}
+                {isCompleted && <Button onClick={onDeploy}>Deploy <ArrowRight /></Button>}
+                {isRunning && <Button variant="outline" className="text-destructive" onClick={onCancel}>Stop training</Button>}
+                {!isRunning && <Button variant="ghost" size="icon" className="h-11 w-11 hover:text-destructive" aria-label="Delete run" onClick={onDelete}><Trash2 /></Button>}
+            </>}>
+                <span className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[15px]">
+                    <RunStatus status={job.status} />
+                    {job.created_at && <span>{new Date(job.created_at).toLocaleString()}</span>}
+                    {(usedVersion || job.version_id) && <span>{usedVersion?.name || `Version ${job.version_id}`}</span>}
+                    <span className="font-mono text-sm">{job.job_id.substring(0, 8)}</span>
+                </span>
+            </PageHeader>
+            {usedVersion?.augmentations?._val_is_train && (
+                <p className="mb-8 border-y border-input py-4 text-[15px] text-amber-700">
+                    The version this run trained on had no validation images, so these metrics were measured on the training images and overstate accuracy.
+                </p>
             )}
 
-            {/* ── Running progress ── */}
+            {isCompleted && finalMetrics.length > 0 && <Stats items={finalMetrics.map(([label, val]) => [label, formatMetricValue(val)])} />}
+
             {isRunning && (
-                <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 space-y-3">
-                    <div className="flex items-center justify-between text-sm font-medium">
-                        <span className="text-muted-foreground">
-                            Epoch <span className="text-foreground font-bold">{job.current_epoch || 0}</span> / {job.config?.epochs || "?"}
-                        </span>
-                        <span className="text-primary font-bold tabular-nums text-base">{Math.round(job.progress || 0)}%</span>
+                <section className="border-y border-input py-7" aria-label="Progress">
+                    <div className="flex flex-wrap items-end justify-between gap-4">
+                        <p className="text-[clamp(56px,8vw,112px)] font-semibold leading-[.82] tracking-[-.07em] tabular-nums">{Math.round(job.progress || 0)}%</p>
+                        <p className="text-lg tabular-nums text-muted-foreground">Epoch {job.current_epoch || 0} of {job.config?.epochs || "?"}</p>
                     </div>
-                    <div className="w-full bg-muted-foreground/20 rounded-xl h-2.5 overflow-hidden">
-                        <div
-                            className="bg-primary h-2.5 rounded-xl transition-all duration-500"
-                            style={{ width: `${Math.max(3, job.progress || 0)}%` }}
-                        />
-                    </div>
+                    <Progress className="mt-7" aria-label="Training progress" value={job.progress || 0} />
                     {job.metrics && Object.keys(job.metrics).length > 0 && (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                        <p className="mt-5 flex flex-wrap gap-x-7 gap-y-1 text-[15px] text-muted-foreground">
                             {Object.entries(job.metrics)
                                 .filter(([k]) => k.includes("mAP") || k.includes("loss"))
                                 .slice(0, 4)
-                                .map(([k, v]) => (
-                                    <div key={k} className="rounded-xl bg-muted/40 border border-border px-3 py-2 flex flex-col gap-0.5">
-                                        <span className="text-[11px] text-muted-foreground truncate">{k.split("/").pop()}</span>
-                                        <span className="text-sm font-semibold font-mono tabular-nums">{formatMetricValue(v)}</span>
-                                    </div>
-                                ))}
-                        </div>
+                                .map(([k, v]) => <span key={k}>{k.split("/").pop()} <span className="font-medium tabular-nums text-foreground">{formatMetricValue(v)}</span></span>)}
+                        </p>
                     )}
-                </div>
+                </section>
             )}
 
-            {/* ── Failed error ── */}
-            {job.status === "failed" && (
-                <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4">
-                    <div className="flex items-center gap-1.5 text-red-700 font-semibold text-sm mb-1.5">
-                        <AlertCircle className="h-4 w-4 shrink-0" /> Training Failed
-                    </div>
-                    <p className="font-mono text-xs text-red-700 break-words">{job.error || "Unknown error"}</p>
-                </div>
-            )}
+            {job.status === "failed" && <Notice tone="error" role="alert" className="border-t" title="Training failed"><span className="break-words">{job.error || "Unknown error"}</span></Notice>}
 
-            {/* ── Config + Model file side by side ── */}
-            <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-5 items-start">
-
-                {/* Training config */}
-                <div>
-                    <SectionHeader icon={Settings2} title="Training Configuration" />
-                    <div className="rounded-xl border border-border overflow-hidden divide-y divide-border bg-card">
-                        <KVRow label="Base model"    value={job.config?.model_name} />
-                        <KVRow label="Epochs"        value={job.config?.epochs} />
-                        <KVRow label="Batch size"    value={job.config?.batch_size} />
-                        <KVRow label="Image size"    value={job.config?.img_size ? `${job.config.img_size}px` : null} />
-                        <KVRow label="Learning rate" value={job.config?.learning_rate} />
-                        <KVRow label="Patience"      value={job.config?.patience} />
-                        <KVRow label="Device"        value={job.config?.device || "auto"} />
-                        <KVRow label="Strict epochs" value={job.config?.strict_epochs ? "Yes" : "No"} />
-                        <KVRow label="Mode"          value={job.strict_mode ? "Strict" : "Standard"} />
-                        {job.filtered_classes?.length > 0 && (
-                            <div className="px-4 py-3">
-                                <p className="text-xs text-muted-foreground mb-2 uppercase tracking-wide">Classes filtered</p>
-                                <div className="flex flex-wrap gap-1.5">
-                                    {job.filtered_classes.map(c => (
-                                        <Badge key={c} variant="outline" className="text-xs">{c}</Badge>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                {/* Model file info */}
+            <div className="mt-14 grid gap-x-16 gap-y-12 lg:grid-cols-2">
+                <section className="min-w-0">
+                    <h3 className="section-heading border-b border-input pb-4">Training settings</h3>
+                    <Facts items={[
+                        ["Base model", job.config?.model_name],
+                        ["Epochs", job.config?.epochs],
+                        ["Batch size", job.config?.batch_size],
+                        ["Image size", job.config?.img_size ? `${job.config.img_size} px` : null],
+                        ["Learning rate", job.config?.learning_rate],
+                        ["Patience", job.config?.patience],
+                        ["Device", job.config?.device || "auto"],
+                        ["Strict epochs", job.config?.strict_epochs ? "Yes" : "No"],
+                        ["Mode", job.strict_mode ? "Strict" : "Standard"],
+                        ["Classes", job.filtered_classes?.length ? job.filtered_classes.join(", ") : null],
+                    ].filter(([, value]) => value != null)} />
+                </section>
                 {modelInfo && (
-                    <div>
-                        <SectionHeader icon={Box} title="Model File" />
-                        <div className="rounded-xl border border-border overflow-hidden divide-y divide-border bg-card">
-                            <KVRow label="File size" value={modelInfo.size_mb ? `${modelInfo.size_mb} MB` : null} />
-                            <KVRow label="Created"   value={modelInfo.created ? new Date(modelInfo.created * 1000).toLocaleString() : null} />
-                            {modelInfo.training_config?.model && (
-                                <KVRow label="Architecture" value={modelInfo.training_config.model} />
-                            )}
-                        </div>
-                    </div>
+                    <section className="min-w-0">
+                        <h3 className="section-heading border-b border-input pb-4">Model file</h3>
+                        <Facts items={[
+                            ["File size", modelInfo.size_mb ? `${modelInfo.size_mb} MB` : null],
+                            ["Created", modelInfo.created ? new Date(modelInfo.created * 1000).toLocaleString() : null],
+                            ["Architecture", modelInfo.training_config?.model],
+                        ].filter(([, value]) => value != null)} />
+                    </section>
                 )}
             </div>
 
-            {/* ── Per-class metrics ── */}
             {perClass?.length > 0 && (
-                <div>
-                    <SectionHeader icon={ImageIcon} title="Per-Class Metrics" />
-                    <div className="rounded-xl border border-border overflow-hidden bg-card">
-                        <table className="w-full text-sm">
-                            <thead>
-                                <tr className="bg-muted/50 border-b border-border">
-                                    <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide w-[40%]">Class</th>
-                                    <th className="text-right px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide w-[15%]">Precision</th>
-                                    <th className="text-right px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide w-[15%]">Recall</th>
-                                    <th className="text-right px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide w-[15%]">mAP50</th>
-                                    <th className="text-right px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide w-[15%]">mAP50-95</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border">
+                <section className="mt-14">
+                    <h3 className="section-heading mb-1">Results by class</h3>
+                    <div className="overflow-x-auto" role="group" aria-label="Scrollable table" tabIndex={0}>
+                        <table className="data-table">
+                            <thead><tr>{["Class", "Precision", "Recall", "mAP50", "mAP50-95"].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
+                            <tbody>
                                 {perClass.map((cls) => (
-                                    <tr key={cls.class_id} className="hover:bg-muted/20 transition-colors">
-                                        <td className="px-4 py-3 font-medium">{cls.class_name}</td>
-                                        <td className="px-4 py-3 font-mono text-xs text-right tabular-nums text-foreground/70">{formatMetricValue(cls.precision)}</td>
-                                        <td className="px-4 py-3 font-mono text-xs text-right tabular-nums text-foreground/70">{formatMetricValue(cls.recall)}</td>
-                                        <td className="px-4 py-3 font-mono text-xs text-right tabular-nums font-semibold text-emerald-700">{formatMetricValue(cls.mAP50)}</td>
-                                        <td className="px-4 py-3 font-mono text-xs text-right tabular-nums font-semibold text-emerald-700">{formatMetricValue(cls.mAP50_95)}</td>
+                                    <tr key={cls.class_id}>
+                                        <td className="font-medium">{cls.class_name}</td>
+                                        <td>{formatMetricValue(cls.precision)}</td>
+                                        <td>{formatMetricValue(cls.recall)}</td>
+                                        <td>{formatMetricValue(cls.mAP50)}</td>
+                                        <td>{formatMetricValue(cls.mAP50_95)}</td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
                     </div>
-                </div>
+                </section>
             )}
 
-            {/* ── Confusion matrix ── */}
             {isCompleted && cmUrl && (
-                <div>
-                    <SectionHeader icon={BarChart2} title="Confusion Matrix" />
-                    <div className="rounded-xl border border-border bg-card flex items-center justify-center p-6">
-                        <WorkspaceImage
-                            src={cmUrl}
-                            alt="Confusion matrix"
-                            className="max-w-full max-h-[460px] rounded-xl object-contain"
-                            onError={() => setCmUrl(null)}
-                        />
-                    </div>
-                </div>
+                <section className="mt-14">
+                    <h3 className="section-heading mb-5 border-b border-input pb-4">Confusion matrix</h3>
+                    <WorkspaceImage src={cmUrl} alt="Confusion matrix" className="h-auto w-full max-w-3xl" onError={() => setCmUrl(null)} />
+                </section>
             )}
         </div>
     );
 }
-
-// ─── Main component ──────────────────────────────────────────────────────────
 
 export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs, suppliedVersions }) {
     const confirm = useConfirm();
@@ -452,135 +287,58 @@ export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs, su
         .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 
     return (
-        <div className="h-full flex flex-col gap-6 overflow-y-auto pb-10 custom-scrollbar pr-2">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h2 className="text-xl font-semibold">Model Registry</h2>
-                    <p className="text-muted-foreground text-sm mt-0.5">Click a run to inspect details, metrics, and download weights.</p>
+        <div>
+            <PageHeader title={suppliedVersions ? "Runs" : "Registry"} actions={<Button variant="outline" onClick={fetchJobs}><RefreshCw /> Refresh</Button>}>
+                Every model trained in this project. Open one for its settings, results and weights.
+            </PageHeader>
+            {sortedJobs.length === 0 ? (
+                <EmptyState title="No runs yet">Your trained models will be listed here.</EmptyState>
+            ) : (
+                <div className="border-t border-input">
+                    {sortedJobs.map((job, jobIdx) => {
+                        const isCompleted = job.status === "completed" || job.status === "success";
+                        const isActive = job.status === "running" || job.status === "pending";
+                        const usedVersion = versions.find(v => v.id?.toString() === job.version_id?.toString());
+                        const cells = [
+                            ["Epochs", job.config?.epochs],
+                            ["Batch", job.config?.batch_size],
+                            ["Image size", job.config?.img_size],
+                            ["mAP50", isCompleted ? job.metrics?.map50 ?? job.metrics?.["metrics/mAP50(B)"] : null],
+                            ["mAP50-95", isCompleted ? job.metrics?.["map50-95"] ?? job.metrics?.["map50_95"] ?? job.metrics?.["metrics/mAP50-95(B)"] : null],
+                        ];
+                        return (
+                            <button key={job.job_id || `job-${jobIdx}`} type="button" onClick={() => setSelectedJob(job)}
+                                className="group block w-full border-b py-5 text-left">
+                                <span className="grid items-center gap-x-8 gap-y-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_18px]">
+                                    <span className="min-w-0">
+                                        <span className="flex flex-wrap items-baseline gap-x-4">
+                                            <span className="text-xl font-semibold tracking-[-.035em] group-hover:text-primary">{job.config?.model_name || "Model"}</span>
+                                            <RunStatus status={job.status} />
+                                        </span>
+                                        <span className="mt-1 block truncate text-[15px] text-muted-foreground">{usedVersion && usedVersion.name + " · "}<span className="font-mono text-sm">{job.job_id.substring(0, 8)}</span></span>
+                                    </span>
+                                    <span className="grid grid-cols-3 gap-x-5 gap-y-3 sm:grid-cols-5">
+                                        {cells.map(([label, val]) => (
+                                            <span key={label}><span className="block text-sm text-muted-foreground">{label}</span>
+                                                <span className="block font-medium tabular-nums">{val == null ? "—" : label.startsWith("mAP") ? formatMetricValue(val) : val}</span></span>
+                                        ))}
+                                    </span>
+                                    <ArrowRight size={18} aria-hidden="true" className="hidden text-primary transition-transform group-hover:translate-x-1 xl:block" />
+                                </span>
+                                {isActive && (
+                                    <span className="mt-4 flex items-center gap-5">
+                                        <Progress className="flex-1" aria-label={"Progress of run " + job.job_id.substring(0, 8)} value={job.progress || 0} />
+                                        <span className="shrink-0 text-sm tabular-nums text-muted-foreground">Epoch {job.current_epoch || 0} of {job.config?.epochs || "?"} · {Math.round(job.progress || 0)}%</span>
+                                    </span>
+                                )}
+                                {job.status === "failed" && (
+                                    <span className="mt-3 block text-[15px] text-destructive">{job.error ? job.error.substring(0, 160) + (job.error.length > 160 ? "…" : "") : "Training failed"}</span>
+                                )}
+                            </button>
+                        );
+                    })}
                 </div>
-                <Button variant="outline" size="sm" onClick={fetchJobs} className="gap-2">
-                    <RefreshCw className="h-4 w-4" /> Refresh
-                </Button>
-            </div>
-
-            <Card>
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                        <Layers className="h-5 w-5 text-primary" />
-                        Version History
-                    </CardTitle>
-                    <CardDescription>All training runs for this dataset — click a card to view full details</CardDescription>
-                </CardHeader>
-                <CardContent>
-                    {sortedJobs.length === 0 ? (
-                        <div className="text-center py-14 text-muted-foreground bg-muted/20 rounded-xl border border-dashed">
-                            <Cpu className="mx-auto h-12 w-12 mb-4 opacity-40" />
-                            <h3 className="text-base font-medium text-foreground mb-1">No Versions Yet</h3>
-                            <p className="text-sm">Head over to the Train tab to start your first model training.</p>
-                        </div>
-                    ) : (
-                        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                            {sortedJobs.map((job, jobIdx) => {
-                                const isCompleted = job.status === "completed" || job.status === "success";
-                                const isActive = job.status === "running" || job.status === "pending";
-                                const usedVersion = versions.find(v => v.id?.toString() === job.version_id?.toString());
-
-                                const quickMetrics = [
-                                    ["mAP50",    job.metrics?.map50 ?? job.metrics?.["metrics/mAP50(B)"]],
-                                    ["mAP50-95", job.metrics?.["map50-95"] ?? job.metrics?.["map50_95"] ?? job.metrics?.["metrics/mAP50-95(B)"]],
-                                ].filter(([, v]) => v != null);
-
-                                return (
-                                    <button
-                                        key={job.job_id || `job-${jobIdx}`}
-                                        type="button"
-                                        onClick={() => setSelectedJob(job)}
-                                        className="group border rounded-xl p-5 bg-card text-left hover:border-primary/50 hover:shadow-none transition-all flex flex-col min-h-[160px]"
-                                    >
-                                        {/* title row */}
-                                        <div className="flex items-start justify-between gap-2 mb-3">
-                                            <div className="min-w-0 flex-1">
-                                                <p className="font-semibold text-base truncate leading-tight">
-                                                    {job.config?.model_name || "Model"}
-                                                </p>
-                                                <p className="text-xs text-muted-foreground font-mono mt-0.5">
-                                                    {job.job_id.substring(0, 8)}
-                                                </p>
-                                                {usedVersion && (
-                                                    <p className="text-xs text-primary/70 mt-0.5 truncate">{usedVersion.name}</p>
-                                                )}
-                                            </div>
-                                            <div className="flex items-center gap-1.5 shrink-0">
-                                                <StatusBadge status={job.status} />
-                                                <ChevronRight className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                                            </div>
-                                        </div>
-
-                                        {/* quick config: 2-col grid for alignment */}
-                                        <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs mb-3">
-                                            {[
-                                                ["Epochs",     job.config?.epochs],
-                                                ["Batch",      job.config?.batch_size],
-                                                ["Image size", job.config?.img_size ? `${job.config.img_size}px` : null],
-                                            ].filter(([, v]) => v != null).map(([label, val]) => (
-                                                <Fragment key={label}>
-                                                    <span className="text-muted-foreground">{label}</span>
-                                                    <span className="font-medium text-foreground text-right tabular-nums">{val}</span>
-                                                </Fragment>
-                                            ))}
-                                        </div>
-
-                                        {/* running progress */}
-                                        {isActive && (
-                                            <div className="mt-auto pt-1">
-                                                <div className="flex justify-between text-xs mb-1.5">
-                                                    <span className="text-muted-foreground">
-                                                        Epoch {job.current_epoch || 0}/{job.config?.epochs || "?"}
-                                                    </span>
-                                                    <span className="text-primary font-bold tabular-nums">
-                                                        {Math.round(job.progress || 0)}%
-                                                    </span>
-                                                </div>
-                                                <div className="w-full bg-muted-foreground/20 rounded-xl h-1.5 overflow-hidden">
-                                                    <div
-                                                        className="bg-primary h-1.5 rounded-xl transition-all duration-500"
-                                                        style={{ width: `${Math.max(3, job.progress || 0)}%` }}
-                                                    />
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* completed mAP chips */}
-                                        {isCompleted && quickMetrics.length > 0 && (
-                                            <div className="mt-auto flex gap-2">
-                                                {quickMetrics.map(([label, val]) => (
-                                                    <div key={label}
-                                                        className="flex-1 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-2 py-1.5 flex flex-col items-center">
-                                                        <span className="text-[11px] text-emerald-700 leading-none mb-0.5">{label}</span>
-                                                        <span className="text-sm font-bold font-mono tabular-nums text-emerald-700">
-                                                            {formatMetricValue(val)}
-                                                        </span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-
-                                        {/* failed snippet */}
-                                        {job.status === "failed" && (
-                                            <div className="mt-auto text-xs text-red-700 px-2.5 py-2 bg-red-500/10 border border-red-500/20 rounded-xl flex items-start gap-1.5">
-                                                <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                                                <span className="line-clamp-2">
-                                                    {job.error ? job.error.substring(0, 80) + (job.error.length > 80 ? "…" : "") : "Training failed"}
-                                                </span>
-                                            </div>
-                                        )}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    )}
-                </CardContent>
-            </Card>
+            )}
         </div>
     );
 }

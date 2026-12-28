@@ -22,9 +22,9 @@ export default function AnnotationControls({ focus, setFocus, panel, setPanel, h
           <DialogTitle>Image adjustments</DialogTitle>
           <DialogDescription>These settings only change how images appear on the canvas.</DialogDescription>
           {["brightness", "contrast"].map(key => (
-            <label key={key} className="space-y-2 text-sm capitalize">
-              {key} {display[key]}%
-              <input className="block w-full accent-primary" type="range" min="25" max="200" value={display[key]}
+            <label key={key} className="text-sm font-medium capitalize">
+              <span className="flex justify-between">{key}<span className="tabular-nums">{display[key]}%</span></span>
+              <input className="block w-full" type="range" min="25" max="200" value={display[key]}
                 onChange={e => setDisplay({ ...display, [key]: Number(e.target.value) })} />
             </label>
           ))}
@@ -37,13 +37,15 @@ export default function AnnotationControls({ focus, setFocus, panel, setPanel, h
         </Button></DialogTrigger>
         <DialogContent aria-describedby={undefined}>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
-          {[
+          <div>{[
             ["Show shortcuts", "?"], ["Previous / next image", "← / →"], ["Select class", "1–9"],
             ["Save", "S"], ["Undo", "Ctrl / ⌘ Z"], ["Delete last annotation", "Delete"],
-            ["Copy / paste annotations", "Ctrl / ⌘ C / V"], ["Accept smart mask", "Enter"], ["Cancel drawing", "Esc"],
+            ["Copy / paste all labels", "Ctrl / ⌘ C / V"], ["Cancel drawing", "Esc"],
+            ["Smart select: box, lasso", "D / L"], ["Smart select: include, exclude", "F / B"],
+            ["Smart select: accept, reset", "Enter / R"],
           ].map(([label, keys]) => (
-            <div key={label} className="flex justify-between gap-2 text-sm">{label}<kbd>{keys}</kbd></div>
-          ))}
+            <div key={label} className="flex items-center justify-between gap-4 border-b py-2.5 text-[15px] last:border-0">{label}<kbd>{keys}</kbd></div>
+          ))}</div>
         </DialogContent>
       </Dialog>
       <AssistantLauncher />

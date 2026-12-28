@@ -1,5 +1,6 @@
 "use client";
 
+import { Progress } from "@/components/ui/progress";
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -20,7 +21,6 @@ import {
     SelectTrigger,
     SelectValue
 } from "@/components/ui/select";
-import { Loader2, Sparkles, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { API_ENDPOINTS } from "@/lib/config";
 
@@ -68,7 +68,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                 body: formData,
             });
 
-            if (!res.ok) throw new Error("Au failed");
+            if (!res.ok) throw new Error("Auto-labeling failed");
 
             const data = await res.json();
             if (data.job_id) {
@@ -81,9 +81,8 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                             const statusData = await statusRes.json();
                             if (statusData.status === "completed") {
                                 clearInterval(interval);
-                                toast.success(`Successfully au ${statusData.labeled_count} images!`, {
+                                toast.success(`Auto-labeled ${statusData.labeled_count} image${statusData.labeled_count === 1 ? "" : "s"}`, {
                                     description: "Review them and approve to finalize.",
-                                    icon: <Sparkles className="h-4 w-4 text-amber-700" />,
                                 });
                                 setLoading(false);
                                 setProgress(0);
@@ -91,7 +90,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                                 onClose();
                             } else if (statusData.status === "failed") {
                                 clearInterval(interval);
-                                toast.error("Au failed", { description: statusData.error });
+                                toast.error("Auto-labeling failed", { description: statusData.error });
                                 setLoading(false);
                                 setProgress(0);
                             } else {
@@ -103,13 +102,13 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                     }
                 }, 1000);
             } else {
-                toast.success(`Successfully au ${data.labeled_count} images!`);
+                toast.success(`Auto-labeled ${data.labeled_count} image${data.labeled_count === 1 ? "" : "s"}`);
                 setLoading(false);
                 onComplete?.();
                 onClose();
             }
         } catch (error) {
-            toast.error("Failed to start au", {
+            toast.error("Could not start auto-labeling", {
                 description: error.message
             });
             setLoading(false);
@@ -118,84 +117,35 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
 
     return (
         <Dialog open={isOpen} onOpenChange={onClose}>
-            <DialogContent className="sm:max-w-[425px] glass-panel border-border">
+            <DialogContent className="sm:max-w-[520px]">
                 <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2">
-                        <Sparkles className="h-5 w-5 text-primary" />
-                        AI Au
-                    </DialogTitle>
-                    <DialogDescription>
-                        Use a pre-trained model to automatically generate bounding boxes for your images.
-                    </DialogDescription>
+                    <DialogTitle>Auto-label</DialogTitle>
+                    <DialogDescription>A model draws the first boxes on every image. You review and approve them.</DialogDescription>
                 </DialogHeader>
-
-                <div className="grid gap-4 py-4">
-                    <div className="grid gap-2">
-                        <Label>Model</Label>
+                <div className="space-y-6 py-2">
+                    <div>
+                        <Label id="auto-model" className="mb-2 block">Model</Label>
                         <Select value={selectedModel} onValueChange={setSelectedModel}>
-                            <SelectTrigger className="bg-background/50 border-border">
-                                <SelectValue placeholder="Select model" />
-                            </SelectTrigger>
+                            <SelectTrigger aria-labelledby="auto-model"><SelectValue placeholder="Select model" /></SelectTrigger>
                             <SelectContent>
-                                {models.map((model) => (
-                                    <SelectItem key={model.name} value={model.name}>
-                                        {model.name} ({model.size})
-                                    </SelectItem>
+                                <SelectItem value="yolov8n.pt">yolov8n.pt, general purpose (80 everyday objects)</SelectItem>
+                                {models.filter(model => model.name !== "yolov8n.pt").map((model) => (
+                                    <SelectItem key={model.name} value={model.name}>{model.name}{model.size > 0 && ` (${(model.size / 1048576).toFixed(1)} MB)`}</SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
-                        <p className="text-xs text-muted-foreground">
-                            Choose a model that best matches your object classes.
-                        </p>
+                        <p className="mt-2 text-sm text-muted-foreground">Choose one that already knows classes like yours.</p>
                     </div>
-
-                    <div className="grid gap-2">
-                        <Label>Confidence Threshold: {Math.round(confidence * 100)}%</Label>
-                        <Slider
-                            value={[confidence]}
-                            onValueChange={([val]) => setConfidence(val)}
-                            min={0.1}
-                            max={0.9}
-                            step={0.05}
-                            className="py-2"
-                        />
+                    <div>
+                        <div className="flex justify-between text-sm font-medium"><span>Confidence</span><span className="tabular-nums">{Math.round(confidence * 100)}%</span></div>
+                        <Slider aria-label="Confidence threshold" value={[confidence]} onValueChange={([val]) => setConfidence(val)} min={0.1} max={0.9} step={0.05} />
+                        <p className="text-sm text-muted-foreground">Lower finds more objects and makes more mistakes.</p>
                     </div>
-
-                    <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 text-sm flex gap-2 text-amber-700">
-                        <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                        <p>
-                            Au boxes will be marked as &quot;Predicted&quot;. You should review and approve them.
-                        </p>
-                    </div>
+                    {loading && <div role="status"><p className="mb-2.5 text-[15px] font-medium tabular-nums">Labeling, {progress}% done</p><Progress aria-label="Auto-label progress" value={progress} /></div>}
                 </div>
-
                 <DialogFooter>
-                    <Button variant="ghost" onClick={onClose} disabled={loading}>
-                        Cancel
-                    </Button>
-                    <Button
-                        onClick={handleAutoLabel}
-                        disabled={loading}
-                        className="bg-primary hover:bg-blue-700 text-white gap-2 relative overflow-hidden"
-                    >
-                        {loading && (
-                            <div
-                                className="absolute left-0 top-0 bottom-0 bg-muted transition-all duration-300 pointer-events-none"
-                                style={{ width: `${progress}%` }}
-                            />
-                        )}
-                        {loading ? (
-                            <>
-                                <Loader2 className="h-4 w-4 animate-spin z-10" />
-                                <span className="z-10">Processing {progress}%</span>
-                            </>
-                        ) : (
-                            <>
-                                <Sparkles className="h-4 w-4" />
-                                Start Au
-                            </>
-                        )}
-                    </Button>
+                    <Button variant="outline" onClick={onClose} disabled={loading}>Cancel</Button>
+                    <Button onClick={handleAutoLabel} disabled={loading}>{loading ? "Labeling…" : "Start auto-labeling"}</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>

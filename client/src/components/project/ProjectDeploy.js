@@ -1,14 +1,12 @@
 "use client";
 
+import { CodeBlock, EmptyState, PageHeader, Section } from "@/components/ui/page";
 import WorkspaceImage from "@/components/WorkspaceImage";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
-import { Upload, Copy, CheckCircle, Loader, Terminal, X, Download } from "lucide-react";
+import { ArrowRight, Copy, Download, Trash2 } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
@@ -42,7 +40,7 @@ export default function ProjectDeploy({ dataset, jobs }) {
         if (!permissiveOnly) return null;
         const lic = licences[job.config?.model_name];
         if (!lic || lic.permissive) return null;
-        return `${lic.license} — this project only allows permissively licensed models`;
+        return `${lic.license}. This project only allows permissively licensed models`;
     };
 
     useEffect(() => {
@@ -157,7 +155,7 @@ export default function ProjectDeploy({ dataset, jobs }) {
             canvas.height = img.height;
             ctx.drawImage(img, 0, 0);
             detections.forEach((det, idx) => {
-                const color = `hsl(${(idx * 137.5) % 360}, 70%, 55%)`;
+                const color = `hsl(${(idx * 137.5) % 360}, 70%, 40%)`;
                 const [x1, y1, x2, y2] = det.bbox;
                 const bw = x2 - x1;
                 const bh = y2 - y1;
@@ -176,7 +174,7 @@ export default function ProjectDeploy({ dataset, jobs }) {
                 // Label background
                 const label = `${det.class_name} ${Math.round(det.confidence * 100)}%`;
                 const fontSize = Math.max(12, img.width / 60);
-                ctx.font = `bold ${fontSize}px Inter, sans-serif`;
+                ctx.font = `500 ${fontSize}px Geist, sans-serif`;
                 const tw = ctx.measureText(label).width;
                 const th = fontSize + 8;
                 ctx.fillStyle = color;
@@ -323,273 +321,7 @@ with open("image.jpg", "rb") as image:
 response.raise_for_status()
 print(response.json())`;
 
-    if (jobs.length === 0) {
-        return (
-            <div className="h-full flex flex-col items-center justify-center text-center p-8">
-                <div className="w-16 h-16 bg-muted rounded-lg flex items-center justify-center mb-4">
-                    <Terminal className="text-2xl text-muted-foreground" />
-                </div>
-                <h3 className="text-xl font-semibold mb-2">No Trained Models Available</h3>
-                <p className="text-muted-foreground max-w-md mb-6">
-                    You haven&apos;t trained any models for this project yet. Go to the <strong>Train</strong> tab to create your first model version.
-                </p>
-            </div>
-        );
-    }
-
-    return (
-        <div className="h-full flex flex-col gap-6">
-            <div className="flex justify-between items-center">
-                <div>
-                    <h2 className="text-xl font-semibold">Deploy & Inference</h2>
-                    <p className="text-muted-foreground text-sm">Test your trained models directly in the browser.</p>
-                </div>
-            </div>
-
-            <div className="grid md:grid-cols-3 gap-6">
-                <div className="md:col-span-1 space-y-6">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Configuration</CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <div className="space-y-2">
-                                <Label>Select Model Version</Label>
-                                <Select value={selectedJob} onValueChange={setSelectedJob}>
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Select a trained model" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {jobs.map((job) => {
-                                            const blocked = blockedReason(job);
-                                            return (
-                                                <SelectItem key={job.job_id} value={job.job_id} disabled={!!blocked} title={blocked || undefined}>
-                                                    {job.config?.model_name || "Unknown Model"} - {job.created_at ? new Date(job.created_at).toLocaleDateString() : "Unknown date"}
-                                                    {blocked && " (blocked: AGPL)"}
-                                                </SelectItem>
-                                            );
-                                        })}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            <div className="space-y-2">
-                                <Label>Confidence Threshold: {confidence}</Label>
-                                <Input
-                                    type="range"
-                                    min="0"
-                                    max="1"
-                                    step="0.05"
-                                    value={confidence}
-                                    onChange={(e) => setConfidence(parseFloat(e.target.value))}
-                                />
-                            </div>
-
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>API Keys & Usage</CardTitle>
-                            <CardDescription>Generate a permanent key for deployments</CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            {newKeyToken && (
-                                <div className="bg-primary/10 border border-primary/20 p-3 rounded-lg mb-4">
-                                    <p className="text-xs font-semibold mb-1 text-primary">Save this key now</p>
-                                    <code className="text-xs break-all bg-background p-1.5 rounded block mb-2">{newKeyToken}</code>
-                                    <Button variant="outline" size="sm" onClick={() => copyText(newKeyToken, "API key")}>
-                                        <Copy /> Copy key
-                                    </Button>
-                                    <p className="mt-2 text-xs text-muted-foreground">This key is shown only once.</p>
-                                </div>
-                            )}
-                            
-                            <div className="flex gap-2">
-                                <Input 
-                                    placeholder="e.g. Production Server" 
-                                    value={newKeyName} 
-                                    onChange={e => setNewKeyName(e.target.value)}
-                                    className="h-8 text-xs"
-                                />
-                                <Button size="sm" onClick={handleGenerateKey} disabled={generatingKey} className="h-8 text-xs shrink-0">
-                                    {generatingKey ? <Loader className="w-3 h-3 animate-spin mr-1" /> : null}
-                                    Generate
-                                </Button>
-                            </div>
-
-                            {apiKeys.length > 0 && (
-                                <div className="space-y-2 mt-4 max-h-32 overflow-y-auto">
-                                    {apiKeys.map(k => (
-                                        <div key={k.id} className="flex items-center justify-between bg-muted/40 p-2 rounded text-xs border border-border">
-                                            <div>
-                                                <p className="font-medium">{k.name}</p>
-                                                <p className="text-[11px] text-muted-foreground">Created: {new Date(k.created_at).toLocaleDateString()}</p>
-                                            </div>
-                                            <Button variant="ghost" size="icon" aria-label="Revoke API key" className="h-6 w-6 text-destructive hover:bg-destructive/10" onClick={() => handleDeleteKey(k.id)}>
-                                                <X className="w-3 h-3" />
-                                            </Button>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-
-                            <div className="pt-4 border-t border-border mt-4">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <h3 className="text-sm font-medium">Python example</h3>
-                                    <Button size="sm" variant="outline" disabled={!selectedJob} onClick={() => copyText(example, "Python example")}>
-                                        <Copy /> Copy code
-                                    </Button>
-                                </div>
-                                <p className="my-2 text-xs text-muted-foreground">Set NEBULAML_API_KEY in your environment and place image.jpg next to the script.</p>
-                                <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs">{example}</pre>
-                            </div>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                <div className="md:col-span-2 space-y-6">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Test Inference</CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            {!selectedFile ? (
-                                <label className="border-2 border-dashed border-border rounded-lg p-12 text-center hover:border-primary transition-colors cursor-pointer flex flex-col items-center gap-3">
-                                    <Input
-                                        type="file"
-                                        accept="image/*"
-                                        onChange={handleFileChange}
-                                        className="hidden"
-                                    />
-                                    <div className="w-14 h-14 rounded-lg bg-muted flex items-center justify-center">
-                                        <Upload className="w-6 h-6 text-muted-foreground" />
-                                    </div>
-                                    <div>
-                                        <p className="font-medium">Click to upload an image</p>
-                                        <p className="text-xs text-muted-foreground mt-1">JPG, PNG — max 10 MB</p>
-                                    </div>
-                                </label>
-                            ) : (
-                                <div className="space-y-4">
-                                    {/* Image + canvas overlay — canvas is always mounted so ref is stable */}
-                                    <div className="rounded-lg border border-border bg-muted/10 overflow-hidden flex items-center justify-center p-3 relative">
-                                        {/* Plain preview: shown while no results */}
-                                        <WorkspaceImage
-                                            src={previewUrl}
-                                            alt="Preview"
-                                            className={`max-w-full max-h-[420px] rounded object-contain ${results ? "hidden" : ""}`}
-                                        />
-                                        {/* Canvas: always in DOM; drawDetections populates it after results arrive */}
-                                        <canvas
-                                            ref={canvasRef}
-                                            className={`max-w-full max-h-[420px] rounded object-contain ${results ? "" : "hidden"}`}
-                                        />
-                                    </div>
-
-                                    {/* Detection list */}
-                                    {results?.detections?.length > 0 && (
-                                        <div className="rounded-lg border border-border overflow-hidden">
-                                            <div className="bg-muted/40 px-4 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide border-b border-border">
-                                                {results.num_detections} Detection{results.num_detections !== 1 ? "s" : ""}
-                                            </div>
-                                            <div className="divide-y divide-border max-h-40 overflow-y-auto">
-                                                {results.detections.map((det, idx) => (
-                                                    <div key={idx} className="flex items-center justify-between px-4 py-2">
-                                                        <div className="flex items-center gap-2">
-                                                            <div
-                                                                className="w-2.5 h-2.5 rounded-lg shrink-0"
-                                                                style={{ backgroundColor: `hsl(${(idx * 137.5) % 360}, 70%, 55%)` }}
-                                                            />
-                                                            <span className="text-sm font-medium">{det.class_name}</span>
-                                                        </div>
-                                                        <Badge variant="outline" className="text-xs tabular-nums">
-                                                            {Math.round(det.confidence * 100)}%
-                                                        </Badge>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {results?.num_detections === 0 && (
-                                        <p className="text-sm text-muted-foreground text-center py-2">
-                                            No objects detected above the confidence threshold.
-                                        </p>
-                                    )}
-
-                                    <div className="flex justify-between items-center">
-                                        <p className="text-sm text-muted-foreground">
-                                            {selectedFile.name}
-                                        </p>
-                                        <div className="flex gap-2">
-                                            <Button variant="outline" size="sm" onClick={clearFile}>
-                                                <X className="w-4 h-4 mr-1.5" /> Clear
-                                            </Button>
-                                            <Button size="sm" onClick={handleInference} disabled={isLoading || !selectedJob}>
-                                                {isLoading
-                                                    ? <><Loader className="w-4 h-4 mr-1.5 animate-spin" /> Running…</>
-                                                    : <><CheckCircle className="w-4 h-4 mr-1.5" /> Run Model</>
-                                                }
-                                            </Button>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
-                </div>
-            </div>
-
-            {/* Edge Deployment Section */}
-            <Card className="mt-2">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                        <Terminal className="w-5 h-5" />
-                        Edge Deployment
-                    </CardTitle>
-                    <CardDescription>Export your model for deployment on edge devices</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                        {[
-                            { platform: "Raspberry Pi", format: "onnx", desc: "ONNX Runtime on ARM" },
-                            { platform: "Jetson Nano", format: "engine", desc: "TensorRT optimized" },
-                            { platform: "iOS / macOS", format: "coreml", desc: "Apple CoreML" },
-                            { platform: "Web Browser", format: "onnx", desc: "ONNX.js in-browser" },
-                        ].map((target) => (
-                            <div
-                                key={target.platform}
-                                className="p-4 rounded-lg border border-border flex flex-col justify-between hover:border-primary/50 transition-all h-full"
-                            >
-                                <div>
-                                    <p className="font-medium text-sm">{target.platform}</p>
-                                    <p className="text-xs text-muted-foreground mb-3">{target.desc}</p>
-                                    <Badge variant="outline" className="text-[11px]">{target.format.toUpperCase()}</Badge>
-                                </div>
-                                <Button 
-                                    variant="secondary" 
-                                    size="sm" 
-                                    className="w-full mt-4" 
-                                    disabled={!selectedJob || exportingFormat === target.format}
-                                    onClick={() => handleExportModel(target.format)}
-                                >
-                                    {exportingFormat === target.format ? (
-                                        <Loader className="w-3.5 h-3.5 mr-2 animate-spin" />
-                                    ) : (
-                                        <Download className="w-3.5 h-3.5 mr-2" />
-                                    )}
-                                    {exportingFormat === target.format ? "Exporting..." : "Export"}
-                                </Button>
-                            </div>
-                        ))}
-                    </div>
-
-                    {selectedJob && (
-                        <div className="mt-4">
-                            <Label className="text-sm font-medium mb-2 block">Inference Script (Python)</Label>
-                            <pre className="bg-muted p-4 rounded-lg text-xs overflow-x-auto">
-                                {`# Edge Inference Script for NebulaML Models
+    const cameraScript = `# Run your exported model on a camera
 # Platform: Raspberry Pi / Jetson / Desktop
 # Requirements: pip install ultralytics opencv-python
 
@@ -597,7 +329,7 @@ from ultralytics import YOLO
 import cv2
 
 # Load exported model
-model = YOLO("best.onnx")  # or best.pt, best.engine
+model = YOLO("job_${selectedJob}_onnx.onnx")
 
 # Run inference on camera
 cap = cv2.VideoCapture(0)
@@ -618,13 +350,132 @@ while True:
         break
 
 cap.release()
-cv2.destroyAllWindows()`}
-                            </pre>
+cv2.destroyAllWindows()`;
+
+    if (jobs.length === 0) {
+        return <EmptyState as="h2" className="min-h-[360px]" title="No trained models yet">Train a model in this project first. Then you can call it over the API or export it for a device.</EmptyState>;
+    }
+
+    const copyButton = (value, label, disabled) => (
+        <Button size="sm" className="bg-transparent hover:bg-white/10" disabled={disabled} onClick={() => copyText(value, label)}><Copy /> Copy</Button>
+    );
+
+    return (
+        <div className="pb-10">
+            <PageHeader title="Deploy" actions={
+                <div className="w-[min(320px,80vw)]">
+                    <Select value={selectedJob} onValueChange={setSelectedJob}>
+                        <SelectTrigger aria-label="Model to deploy"><SelectValue placeholder="Select a trained model" /></SelectTrigger>
+                        <SelectContent>
+                            {jobs.map((job) => {
+                                const blocked = blockedReason(job);
+                                return (
+                                    <SelectItem key={job.job_id} value={job.job_id} disabled={!!blocked} title={blocked || undefined}>
+                                        {job.config?.model_name || "Unknown model"} · {job.created_at ? new Date(job.created_at).toLocaleDateString() : "Unknown date"}
+                                        {blocked && " (blocked: AGPL)"}
+                                    </SelectItem>
+                                );
+                            })}
+                        </SelectContent>
+                    </Select>
+                </div>
+            }>Try your model here, call it from your own code, or export it for a device.</PageHeader>
+
+            <div className="grid gap-x-12 gap-y-8 border-t border-input pt-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+                <div className="min-w-0">
+                    {!selectedFile ? (
+                        <label className="brackets flex min-h-[380px] cursor-pointer flex-col items-start justify-end p-6 focus-within:text-primary hover:text-primary sm:p-10">
+                            <input type="file" accept="image/*" onChange={handleFileChange} className="sr-only" />
+                            <span className="text-[clamp(34px,5vw,68px)] font-semibold leading-[.96] tracking-[-.055em]">Try it on a photo</span>
+                            <span className="mt-4 text-[17px] text-muted-foreground">Choose a JPG or PNG up to 10 MB.</span>
+                        </label>
+                    ) : (
+                        <div className="flex min-h-[320px] items-center justify-center overflow-hidden rounded bg-muted">
+                            {/* The canvas stays mounted so its ref is stable when results arrive. */}
+                            <WorkspaceImage src={previewUrl} alt="Preview" className={`max-h-[560px] max-w-full object-contain ${results ? "hidden" : ""}`} />
+                            <canvas ref={canvasRef} className={`max-h-[560px] max-w-full object-contain ${results?.detections?.length ? "" : "hidden"}`} />
+                            {results && !results.detections?.length && <WorkspaceImage src={previewUrl} alt="Preview" className="max-h-[560px] max-w-full object-contain" />}
                         </div>
                     )}
-                </CardContent>
-            </Card>
+                </div>
+                <div>
+                    <div className="flex justify-between text-sm font-medium"><label htmlFor="deploy-confidence">Confidence threshold</label><span className="tabular-nums">{confidence}</span></div>
+                    <input id="deploy-confidence" className="mt-2 w-full" type="range" min="0" max="1" step="0.05" value={confidence} onChange={(e) => setConfidence(parseFloat(e.target.value))} />
+                    <Button size="lg" className="mt-6 w-full" onClick={handleInference} disabled={isLoading || !selectedJob || !selectedFile}>{isLoading ? "Running…" : "Run model"} <ArrowRight /></Button>
+                    {selectedFile && (
+                        <div className="mt-4 flex items-center justify-between gap-3">
+                            <p className="truncate text-sm text-muted-foreground" title={selectedFile.name}>{selectedFile.name}</p>
+                            <Button variant="ghost" size="sm" onClick={clearFile}>Clear</Button>
+                        </div>
+                    )}
+                    {results && (
+                        <div role="status" className="mt-5 border-t border-input pt-4">
+                            <p className="font-medium">{results.num_detections ? `Found ${results.num_detections} object${results.num_detections !== 1 ? "s" : ""}` : "Nothing found above the threshold."}</p>
+                            <ul className="mt-2 max-h-60 overflow-y-auto">
+                                {results.detections?.map((det, idx) => (
+                                    <li key={idx} className="flex items-center gap-3 border-b py-2.5 text-[15px]">
+                                        <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0" style={{ backgroundColor: `hsl(${(idx * 137.5) % 360}, 70%, 40%)` }} />
+                                        <span className="min-w-0 flex-1 truncate">{det.class_name}</span>
+                                        <span className="tabular-nums text-muted-foreground">{Math.round(det.confidence * 100)}%</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            <div className="mt-16">
+                <Section title="Call it over the API" summary="Create a key, keep it in an environment variable called NEBULAML_API_KEY and put image.jpg next to the script.">
+                    <CodeBlock label="Python" action={copyButton(example, "Python example", !selectedJob)}>{example}</CodeBlock>
+                </Section>
+
+                <Section title="API keys" summary="A key works until you revoke it. Use a separate one for each place you deploy.">
+                    {newKeyToken && (
+                        <div role="status" className="mb-6 rounded bg-muted p-5">
+                            <p className="font-medium">Copy this key now. It is only shown once.</p>
+                            <code className="my-4 block break-all border-y border-input py-3 font-mono text-sm">{newKeyToken}</code>
+                            <Button size="sm" onClick={() => copyText(newKeyToken, "API key")}><Copy /> Copy key</Button>
+                        </div>
+                    )}
+                    <div className="flex gap-2.5">
+                        <Input aria-label="Name for a new API key" placeholder="Name, such as Loading dock camera" value={newKeyName} onChange={e => setNewKeyName(e.target.value)} />
+                        <Button onClick={handleGenerateKey} disabled={generatingKey}>{generatingKey ? "Creating…" : "Create key"}</Button>
+                    </div>
+                    {apiKeys.length > 0 && (
+                        <ul className="mt-5 border-t">
+                            {apiKeys.map(k => (
+                                <li key={k.id} className="flex items-center gap-4 border-b py-3">
+                                    <span className="min-w-0 flex-1 truncate font-medium">{k.name}</span>
+                                    <span className="text-[15px] text-muted-foreground">Created {new Date(k.created_at).toLocaleDateString()}</span>
+                                    <Button variant="ghost" size="icon" className="hover:text-destructive" aria-label={"Revoke API key " + k.name} onClick={() => handleDeleteKey(k.id)}><Trash2 /></Button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </Section>
+
+                <Section title="Run it on a device" summary="Export the weights in the format your hardware runs best.">
+                    <ul className="border-t">
+                        {[
+                            { platform: "Raspberry Pi", format: "onnx", desc: "ONNX Runtime on ARM" },
+                            { platform: "Jetson Nano", format: "engine", desc: "TensorRT" },
+                            { platform: "iOS and macOS", format: "coreml", desc: "Apple Core ML" },
+                            { platform: "Web browser", format: "onnx", desc: "ONNX Runtime in the browser" },
+                        ].map((target) => (
+                            <li key={target.platform} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b py-4">
+                                <span className="min-w-[180px] flex-1"><span className="block text-lg font-medium tracking-[-.02em]">{target.platform}</span><span className="text-[15px] text-muted-foreground">{target.desc}</span></span>
+                                <Button variant="outline" aria-label={`Export for ${target.platform}`} disabled={!selectedJob || exportingFormat === target.format} onClick={() => handleExportModel(target.format)}>
+                                    <Download /> {exportingFormat === target.format ? "Exporting…" : `Export ${{ onnx: "ONNX", engine: "TensorRT", coreml: "Core ML" }[target.format]}`}
+                                </Button>
+                            </li>
+                        ))}
+                    </ul>
+                    {selectedJob && <div className="mt-8">
+                        <CodeBlock label="Live camera with a YOLO model" action={copyButton(cameraScript, "Camera script")}>{cameraScript}</CodeBlock>
+                    </div>}
+                </Section>
+            </div>
         </div>
     );
 }
-

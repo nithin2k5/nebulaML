@@ -4,8 +4,9 @@ import Image from "next/image";
 import ProjectFolder from "./ProjectFolder";
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Plus, ImageIcon, ScanLine, BadgeCheck, Box, Activity, Cpu } from "lucide-react";
+import { ArrowRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Stats } from "@/components/ui/page";
 import { Progress } from "@/components/ui/progress";
 import { API_ENDPOINTS } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
@@ -48,58 +49,47 @@ export default function DashboardStats({ onNavigate }) {
     : "Explore the projects your team has shared with you.";
 
   return (
-    <div className="space-y-6">
-      <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
-        <div className="blueprint relative isolate flex min-h-52 flex-col items-start justify-center gap-5 overflow-hidden px-5 py-7 sm:p-8">
-          <div className="absolute inset-0 -z-10 bg-gradient-to-r from-white via-white/80 to-transparent" />
-          <Image className="absolute -right-5 top-1/2 -z-10 hidden w-[43%] max-w-md -translate-y-1/2 mix-blend-multiply sm:block"
-            src="/falcon.webp" width={1536} height={1024} sizes="(max-width: 639px) 1px, 448px" alt="" />
-          <div className="sm:max-w-[58%]">
-            <h1 className="text-3xl font-semibold leading-tight tracking-[-.045em] xl:text-4xl">
-              Welcome back, <span className="text-primary">{user?.username}</span>
-            </h1>
-            <p className="page-summary" role="status">{!projects ? (failed ? "Projects unavailable" : "Loading your workspace…") : summary}</p>
-          </div>
-          {canCreate && <Button onClick={() => onNavigate("datasets", true)}><Plus /> New project</Button>}
-        </div>
-        <dl className="grid grid-cols-2 gap-y-5 border-t py-5 md:grid-cols-4">
-          {[["Images", totals?.total, ImageIcon], ["Labeled", totals?.labeled, ScanLine], ["Reviewed", totals?.reviewed, BadgeCheck], ["Models", models?.length, Box]].map(([label, value, Icon]) => (
-            <div key={label} className="min-w-0 border-r px-5 last:border-0 even:border-r-0 md:even:border-r md:last:border-0 xl:px-8">
-              <dt className="flex items-center gap-2 text-sm font-medium text-muted-foreground"><Icon size={16} className="text-primary" />{label}</dt>
-              <dd className="mt-2 text-2xl font-semibold tabular-nums tracking-tight xl:text-3xl">{value?.toLocaleString() ?? "—"}</dd>
-            </div>
-          ))}
-        </dl>
+    <div>
+      <section className="relative isolate pb-12 sm:min-h-[270px] lg:pb-16">
+        <Image priority className="pointer-events-none absolute -right-6 -top-8 -z-10 hidden w-[52%] max-w-[620px] mix-blend-multiply md:block lg:-right-12 lg:-top-12"
+          src="/falcon.webp" width={1536} height={1024} sizes="(max-width: 767px) 1px, 620px" alt="" />
+        <h1 className="text-[clamp(40px,5.2vw,76px)] font-semibold leading-[.95] tracking-[-.055em]">
+          Welcome back, <span className="block text-primary [overflow-wrap:anywhere]">{user?.username}</span>
+        </h1>
+        <p className="mt-5 max-w-[24em] text-lg leading-relaxed text-muted-foreground" role="status">{!projects ? (failed ? "Projects unavailable" : "Loading your workspace…") : summary}</p>
+        {canCreate && <Button size="lg" className="mt-7 gap-6" onClick={() => onNavigate("datasets", true)}>New project <Plus /></Button>}
       </section>
-      {(failed || modelsFailed) && <p role="status" className="text-amber-700">Some totals are unavailable or out of date. Retrying automatically.</p>}
-      <div className="grid items-start gap-5 lg:grid-cols-3">
-        <section className="workspace-panel lg:col-span-2">
-          <div className="flex items-center justify-between gap-2 pb-3">
-            <h2 className="text-lg font-semibold">Recent projects</h2>
-            <Button variant="link" size="sm" onClick={() => onNavigate("datasets")}>View all <ArrowRight /></Button>
+      <Stats items={[["Images", totals?.total], ["Labeled", totals?.labeled], ["Reviewed", totals?.reviewed], ["Models", models?.length]]
+        .map(([label, value]) => [label, value?.toLocaleString()])} />
+      {(failed || modelsFailed) && <p role="status" className="mt-6 text-amber-700">Some totals are unavailable or out of date. Retrying automatically.</p>}
+      <div className="mt-14 grid items-start gap-x-14 gap-y-12 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <section className="min-w-0">
+          <div className="flex items-center justify-between gap-2 border-b border-input pb-3">
+            <h2 className="section-heading">Recent projects</h2>
+            <Button variant="link" size="sm" className="px-0" onClick={() => onNavigate("datasets")}>View all <ArrowRight /></Button>
           </div>
-          {!projects && <p role="status">{failed ? "Could not load projects" : "Loading projects…"}</p>}
+          {!projects && <p role="status" className="py-6 text-muted-foreground">{failed ? "Could not load projects" : "Loading projects…"}</p>}
           {projects?.length === 0 && (
-            <div className="flex flex-col items-center gap-3 border-t py-6 text-center">
-              <ProjectFolder className="w-16" />
-              <p className="text-sm text-muted-foreground">{canCreate ? "Your first project will appear here." : "Projects shared with you will appear here."}</p>
+            <div className="flex items-center gap-5 py-8">
+              <ProjectFolder className="w-16 shrink-0" />
+              <p className="text-muted-foreground">{canCreate ? "Your first project will appear here." : "Projects shared with you will appear here."}</p>
             </div>
           )}
           {projects?.slice(0, 5).map(({ id, name, stats, your_role }) => {
             const canLabel = ["owner", "admin", "annotator"].includes(your_role) && stats.annotated_images < stats.total_images;
+            const percent = stats.total_images ? Math.round(stats.annotated_images * 100 / stats.total_images) : 0;
             return (
-              <div key={id} className="flex flex-wrap items-center gap-3 border-t py-4 last:pb-0">
-                <ProjectFolder className="w-10 shrink-0 sm:w-12" />
+              <div key={id} className="flex min-w-0 items-center gap-4 border-b py-4 sm:gap-6">
                 <Link href={"/project/" + id} className="min-w-0 flex-1 hover:text-primary">
-                  <div className="truncate font-medium">{name}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {stats.total_images ? `${stats.annotated_images} of ${stats.total_images} labeled` : "No images yet"}
-                  </div>
+                  <span className="block truncate text-lg font-medium tracking-[-.02em]">{name}</span>
+                  <span className="mt-0.5 block text-[15px] text-muted-foreground">
+                    {stats.total_images ? `${stats.annotated_images.toLocaleString()} of ${stats.total_images.toLocaleString()} labeled` : "No images yet"}
+                  </span>
                 </Link>
-                {!!stats.total_images && <div className="hidden w-24 xl:block">
-                  <Progress aria-label={name + " labeled"} value={stats.total_images ? Math.round(stats.annotated_images * 100 / stats.total_images) : 0} />
+                {!!stats.total_images && <div className="hidden w-44 items-center gap-3 text-sm tabular-nums text-muted-foreground sm:flex">
+                  <Progress aria-label={name + " labeled"} value={percent} /> <span className="w-10 shrink-0 text-right">{percent}%</span>
                 </div>}
-                <Button asChild size="sm" variant="outline">
+                <Button asChild size="sm" variant="outline" className="w-[104px] shrink-0">
                   <Link href={canLabel ? "/annotate?dataset=" + id : "/project/" + id}>
                     {canLabel ? "Label images" : "Open"}
                   </Link>
@@ -117,28 +107,25 @@ export default function DashboardStats({ onNavigate }) {
 function ActiveRuns({ projects, onNavigate }) {
   const [jobs, failed] = useDashboardData(API_ENDPOINTS.TRAINING.JOBS + "?active_only=true", "jobs", 5000, true);
   return (
-    <section className="workspace-panel">
-      <h2 className="flex h-9 items-center gap-2 text-lg font-semibold"><Activity size={18} className="text-primary" /> Active training</h2>
-      <p role="status" className="mt-3 text-sm text-muted-foreground">
-        {failed ? "Training status unavailable. Retrying…" : !jobs ? "Checking…" : !jobs.length && (
-          <span className="flex items-center gap-3 border-t pt-5">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-primary/10 bg-accent text-primary"><Cpu size={20} /></span>
-            No active runs
-          </span>
-        )}
+    <section className="min-w-0">
+      <div className="flex items-center justify-between gap-2 border-b border-input pb-3">
+        <h2 className="section-heading">Active training</h2>
+        <Button className="px-0" variant="link" size="sm" onClick={() => onNavigate("training")}>View training <ArrowRight /></Button>
+      </div>
+      <p role="status" className="text-[15px] text-muted-foreground [&:not(:empty)]:py-5">
+        {failed ? "Training status unavailable. Retrying…" : !jobs ? "Checking…" : !jobs.length && "No active runs"}
       </p>
       {!failed && jobs?.map(job => {
         const project = projects?.find(p => p.id === job.dataset_id);
         const progress = Math.round(job.progress || 0);
         return (
-          <div key={job.job_id} className="space-y-2 py-3 text-sm">
-            <p className="truncate">{project?.name || job.model_name || "Training run"}</p>
-            <Progress aria-label="Training progress" value={progress} />
-            <p className="text-xs text-muted-foreground">{job.status === "pending" ? "Queued" : progress + "% complete"}</p>
+          <div key={job.job_id} className="border-b py-5">
+            <p className="flex items-baseline justify-between gap-3"><span className="truncate font-medium">{project?.name || job.model_name || "Training run"}</span>
+              <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{job.status === "pending" ? "Queued" : progress + "% complete"}</span></p>
+            <Progress className="mt-3" aria-label="Training progress" value={progress} />
           </div>
         );
       })}
-      <Button className="mt-5 w-full" variant="outline" onClick={() => onNavigate("training")}>View training <ArrowRight /></Button>
     </section>
   );
 }

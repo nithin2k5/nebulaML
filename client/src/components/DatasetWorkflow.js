@@ -10,8 +10,8 @@ export default function DatasetWorkflow({ role, states, onNavigate }) {
   if (!steps.length) return null;
 
   return (
-    <section className="workspace-panel">
-      <h3 className="mb-3 font-semibold">Project workflow</h3>
+    <section className="min-w-0">
+      <h3 className="section-heading border-b border-input pb-4">Project workflow</h3>
       <ol className="divide-y">
         {steps.map(({ id, label, icon: Icon, blurb }) => {
           const { state, reason, blockedBy } = states[id];
@@ -20,17 +20,17 @@ export default function DatasetWorkflow({ role, states, onNavigate }) {
           const destination = steps.find(step => step.id === blockedBy);
           return (
             <li key={id}>
-              <button className="flex w-full items-center gap-3 rounded-md px-1 py-4 text-left hover:bg-muted sm:px-3"
+              <button className="group flex w-full items-center gap-4 py-4 text-left hover:text-primary sm:gap-6"
                 onClick={() => onNavigate(destination?.id || id)}>
                 <Icon className="shrink-0 text-primary" size={19} />
-                <span className="flex-1 text-sm font-semibold">
+                <span className="flex-1 text-lg font-medium tracking-[-.02em]">
                   {label}
-                  <span className="mt-1 block text-xs font-normal leading-relaxed text-muted-foreground">{reason || blurb}</span>
+                  <span className="mt-0.5 block text-[15px] font-normal leading-relaxed tracking-normal text-muted-foreground">{reason || blurb}</span>
                 </span>
-                {done ? <Check className="text-emerald-700" aria-label="Complete" size={18} />
-                  : locked ? <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                {done ? <Check className="text-primary" aria-label="Complete" size={18} />
+                  : locked ? <span className="flex items-center gap-2 text-sm text-muted-foreground">
                     <span className="hidden sm:inline">{destination && "Go to " + destination.label}</span><Lock size={15} /></span>
-                  : <ArrowRight className="text-primary" size={17} />}
+                  : <ArrowRight className="text-primary transition-transform group-hover:translate-x-1" size={18} />}
               </button>
             </li>
           );

@@ -20,14 +20,7 @@ export default function ProtectedRoute({ children, requiredPermission = null }) 
   }, [user, loading, requiredPermission, router, hasPermission]);
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div role="status" className="text-center">
-          <div className="w-9 h-9 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-muted-foreground">Loading...</p>
-        </div>
-      </div>
-    );
+    return <p role="status" className="grid min-h-[100dvh] w-full place-items-center text-muted-foreground">Loading…</p>;
   }
 
   if (!user) {

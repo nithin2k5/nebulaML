@@ -4,12 +4,12 @@ import { cva } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold transition-colors focus:outline-none",
+  "inline-flex items-center gap-1 whitespace-nowrap rounded-[3px] border px-1.5 py-0.5 text-xs font-medium",
   {
     variants: {
       variant: {
         default:
-          "bg-accent text-accent-foreground border-primary/15",
+          "bg-ice text-deep border-transparent",
         secondary:
           "bg-secondary text-secondary-foreground border-transparent",
         destructive:

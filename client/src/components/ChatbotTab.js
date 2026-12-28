@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Cpu, ImageIcon, ScanLine, Sparkles, Code } from "lucide-react";
+import { ArrowRight, ArrowUp } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
 import { Button } from "./ui/button";
 
 const questions = [
-  [ImageIcon, "How do I label my first dataset?"],
-  [Cpu, "Which model should I train?"],
-  [ScanLine, "How do I test a model on video?"],
-  [Code, "How do I call the prediction API?"],
+  "How do I label my first dataset?",
+  "Which model should I train?",
+  "How do I test a model on video?",
+  "How do I call the prediction API?",
 ];
 
 export default function ChatbotTab({ compact = false, projectId }) {
@@ -59,24 +59,24 @@ export default function ChatbotTab({ compact = false, projectId }) {
   }
 
   return (
-    <section className={compact ? "flex min-h-0 flex-1 flex-col" : "mx-auto flex h-[calc(100dvh-8rem)] min-h-[420px] max-w-3xl flex-col"}>
+    <section className={compact ? "flex min-h-0 flex-1 flex-col" : "flex h-[calc(100dvh-12.5rem)] min-h-[420px] max-w-4xl flex-col"}>
+      {!compact && <h1 className="sr-only">Assistant</h1>}
       <div ref={log} className="flex-1 overflow-y-auto px-1 py-3">
-        {!messages.length && <div className={compact ? "p-3" : "grid min-h-full content-center justify-items-center"}>
-          {!compact && <Sparkles className="mb-5 text-primary" size={36} />}
-          <h2 className={compact ? "font-semibold" : "page-heading text-center"}>How can I help?</h2>
-          <div className={compact ? "mt-3 grid gap-2" : "mt-7 grid w-full gap-3 sm:grid-cols-2"}>
-            {questions.map(([Icon, question]) => (
+        {!messages.length && <div className={compact ? "" : "grid min-h-full content-end"}>
+          <h2 className={compact ? "section-heading" : "text-[clamp(40px,5vw,72px)] font-semibold leading-[.95] tracking-[-.055em]"}>How can I help?</h2>
+          <div className={compact ? "mt-4 border-t" : "mt-9 border-t border-input"}>
+            {questions.map(question => (
               <button onClick={() => send(question)} key={question}
-                className="flex items-center gap-3 rounded-lg border bg-card p-4 text-left text-sm font-medium transition hover:border-primary/40 hover:bg-accent">
-                <Icon size={18} className="shrink-0 text-primary" />{question}
+                className="group flex w-full items-center justify-between gap-4 border-b py-4 text-left text-[17px] hover:text-primary">
+                {question}<ArrowRight size={17} aria-hidden="true" className="shrink-0 transition-transform group-hover:translate-x-1" />
               </button>
             ))}
           </div>
         </div>}
-        <div role="log" aria-label="Conversation" className="space-y-4 text-sm leading-relaxed">
+        <div role="log" aria-label="Conversation" className="space-y-7 text-base leading-relaxed">
           {messages.map(({ role, content }, i) => (
-            <div key={i} className={role === "user" ? "ml-auto w-fit max-w-[90%] rounded-xl bg-accent p-4" : "rounded-xl border bg-card p-4"}>
-              <p className="mb-1 text-xs font-semibold text-primary">{role === "user" ? "You" : "Nebula AI"}</p>
+            <div key={i} className={role === "user" ? "ml-auto w-fit max-w-[85%] rounded bg-primary px-4 py-3 text-white" : "max-w-[68ch]"}>
+              <p className={role === "user" ? "sr-only" : "mb-1.5 text-sm font-medium text-primary"}>{role === "user" ? "You" : "Nebula AI"}</p>
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{content}</p>
             </div>
           ))}
@@ -84,19 +84,19 @@ export default function ChatbotTab({ compact = false, projectId }) {
         </div>
       </div>
       {error && <p role="alert" className="py-2 text-sm text-destructive">{error}</p>}
-      <form className="mt-2 flex items-end gap-2 rounded-xl border border-input bg-card p-2 shadow-sm focus-within:ring-2 focus-within:ring-primary"
+      <form className="mt-2 flex items-end gap-2 rounded border border-input p-2 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
         onSubmit={event => { event.preventDefault(); send(input); }}>
         <textarea value={input} onChange={e => setInput(e.target.value)} maxLength={8000} rows={2} readOnly={pending}
-          aria-label="Message the assistant" placeholder="Ask Nebula AI…" className="flex-1 resize-none p-2 text-sm outline-none"
+          aria-label="Message the assistant" placeholder="Ask Nebula AI…" className="flex-1 resize-none p-2 text-[15px] outline-none"
           onKeyDown={event => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               send(input);
             }
           }} />
-        <Button size="icon" aria-label="Send message" disabled={!input.trim() || pending}><ArrowUp /></Button>
+        <Button size="icon" className="h-11 w-11" aria-label="Send message" disabled={!input.trim() || pending}><ArrowUp /></Button>
       </form>
-      <p className="mt-3 text-center text-xs text-muted-foreground">Check important details before using AI suggestions.</p>
+      <p className="mt-3 text-sm text-muted-foreground">Check important details before using AI suggestions.</p>
     </section>
   );
 }

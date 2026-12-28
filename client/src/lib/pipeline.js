@@ -198,7 +198,7 @@ export const STEPS = [
         // Not a terminus: its output is annotation work, so it loops back to
         // the Data phase.
         id: "active-learning",
-        label: "Active Learning",
+        label: "Active learning",
         phase: "operate",
         icon: Brain,
         requires: ["train"],
@@ -379,7 +379,7 @@ export function deriveStates(facts = {}) {
             "generate",
             STATE.LOCKED,
             hasImages
-                ? `${plural(unlabelled, "image")} still need boxes — freezing now would train against blanks.`
+                ? `${plural(unlabelled, "image")} still need boxes. Freezing now would train against blanks.`
                 : "Nothing uploaded yet.",
             hasImages ? "annotate" : "upload"
         );
@@ -397,7 +397,7 @@ export function deriveStates(facts = {}) {
         set(
             "train",
             STATE.LOCKED,
-            "Training runs against a frozen version, never the live dataset — that is what makes a run reproducible.",
+            "Training runs against a frozen version, never the live dataset. That makes a run reproducible.",
             "generate"
         );
     } else if (isTraining) {
@@ -405,7 +405,7 @@ export function deriveStates(facts = {}) {
     } else if (hasModel) {
         set("train", STATE.DONE, `${plural(completedJobs, "model")} trained.`);
     } else if (trainFailed) {
-        set("train", STATE.FAILED, "The last run failed — see the log.");
+        set("train", STATE.FAILED, "The last run failed. See the log.");
     } else {
         set("train", STATE.READY, "Pick a backend and version, then run preflight.");
     }
@@ -440,7 +440,7 @@ export function deriveStates(facts = {}) {
         hasVersion ? STATE.READY : STATE.LOCKED,
         hasVersion
             ? "Share a frozen version on a public link."
-            : "Publishing needs a frozen version — a public link to a moving dataset would not stay true.",
+            : "Publishing needs a frozen version, so the public link always shows the same data.",
         hasVersion ? null : "generate"
     );
 

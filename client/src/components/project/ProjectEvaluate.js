@@ -4,19 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { API_ENDPOINTS } from "@/lib/config";
 import { usePolling } from "@/lib/usePolling";
+import { Columns, EmptyState, Notice, PageHeader, Stats } from "@/components/ui/page";
+import { Progress } from "@/components/ui/progress";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { toast } from "sonner";
-import {
-    AlertTriangle,
-    Crosshair,
-    Microscope,
-    RefreshCw,
-    Target,
-    TrendingDown,
-    TrendingUp,
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 // The five failure kinds the server reports, with the reading each one implies.
 // Keeping the explanation next to the label is the difference between a
@@ -24,28 +17,28 @@ import {
 const ERROR_KINDS = [
     {
         id: "background",
-        label: "Hallucinated",
-        hint: "Predicted an object where there is nothing. Often wants hard negatives.",
+        label: "Invented",
+        hint: "Predicted an object where there is nothing. Images without any objects often help.",
     },
     {
         id: "wrong_class",
         label: "Wrong class",
-        hint: "Found the object, named it wrong. These two classes need disambiguating.",
+        hint: "Found the object, named it wrong. Those classes need clearer examples.",
     },
     {
         id: "poor_localisation",
         label: "Loose box",
-        hint: "Right class, box too loose to count. Box regression is weak.",
+        hint: "Right class, but the box is too loose to count. Check how tightly your labels fit.",
     },
     {
         id: "duplicate",
         label: "Duplicate",
-        hint: "A second box on an object already found. Usually NMS is too permissive.",
+        hint: "A second box on an object already found. Usually the overlap filter is too permissive.",
     },
     {
         id: "missed",
         label: "Missed",
-        hint: "A labelled object no prediction covered.",
+        hint: "A labeled object the model did not find.",
     },
 ];
 
@@ -265,18 +258,14 @@ export default function ProjectEvaluate({ dataset, jobs }) {
     };
 
     // --- render -----------------------------------------------------------
-    if (jobs.length === 0) {
-        return (
-            <div className="flex flex-col items-center justify-center p-12 text-center border rounded-xl bg-card text-card-foreground">
-                <Microscope className="w-12 h-12 text-muted-foreground mb-4" />
-                <h3 className="text-lg font-semibold">No trained runs yet</h3>
-                <p className="text-muted-foreground mt-2 max-w-md">
-                    Train a model first. Evaluation scores a finished run against a
-                    held-out split and shows you which images it gets wrong.
-                </p>
-            </div>
-        );
-    }
+  if (jobs.length === 0) {
+    return (
+      <EmptyState as="h2" className="min-h-[360px]" title="No trained runs yet">
+        Train a model first. Evaluation scores a finished run against images it
+        has not seen and shows you which ones it gets wrong.
+      </EmptyState>
+    );
+  }
 
     const metrics = evaluation?.metrics || {};
     const errorKinds = evaluation?.error_kinds || {};
@@ -291,560 +280,259 @@ export default function ProjectEvaluate({ dataset, jobs }) {
     const perClass = evaluation?.per_class_metrics || [];
     const maxSweepF1 = Math.max(...sweep.map((p) => p.f1 || 0), 0.0001);
 
-    return (
-        <div className="space-y-6 h-full overflow-y-auto pb-10">
-            {/* Run picker + trigger */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4">
-                <div>
-                    <h2 className="text-xl font-semibold">Evaluation</h2>
-                    <p className="text-sm text-muted-foreground">
-                        Score a run against a held-out split, then browse what it got
-                        wrong and why.
-                    </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    <select
-                        aria-label="Training run"
-                        value={selectedJob}
-                        onChange={(e) => setSelectedJob(e.target.value)}
-                        className="text-sm bg-background border border-input rounded-xl px-2 py-1.5"
-                    >
-                        {jobs.map((job) => (
-                            <option key={job.job_id} value={job.job_id}>
-                                {job.config?.model_name || job.model_name || "Run"} · {job.job_id.slice(0, 8)}
-                            </option>
-                        ))}
-                    </select>
-                    {versions.length > 0 && (
-                        <select
-                            value={source}
-                            onChange={(e) => setSource(e.target.value)}
-                            title="Which ground truth to score against"
-                            className="text-sm bg-background border border-input rounded-xl px-2 py-1.5"
-                        >
-                            <option value="">Live labels</option>
-                            {versions.map((version) => (
-                                <option key={version.id} value={version.id}>
-                                    v{version.version_number} snapshot
-                                    {version.name ? ` · ${version.name}` : ""}
-                                </option>
-                            ))}
-                        </select>
-                    )}
-                    <Button size="sm" onClick={runEvaluation} disabled={!!runningId}>
-                        <RefreshCw
-                            className={`w-4 h-4 mr-2 ${runningId ? "animate-spin" : ""}`}
-                        />
-                        {runningId ? "Evaluating..." : "Run evaluation"}
-                    </Button>
-                </div>
-            </div>
+  const select = "h-11 min-w-0 max-w-full rounded border border-input px-3 text-[15px]";
+  const regression = comparison?.summary?.worst_regression;
 
-            {runningId && (
-                <Alert className="bg-accent border-primary/50">
-                    <RefreshCw className="h-4 w-4 text-primary animate-spin" />
-                    <AlertTitle className="text-primary">Evaluation running</AlertTitle>
-                    <AlertDescription className="text-primary">
-                        {progress?.total
-                            ? `${progress.progress ?? 0} of ${progress.total} images scored`
-                            : "Loading the model and the split…"}
-                    </AlertDescription>
-                </Alert>
-            )}
+  return (
+    <div className="pb-10">
+      <PageHeader title="Evaluate" actions={<>
+        <select aria-label="Training run" className={select} value={selectedJob} onChange={(e) => setSelectedJob(e.target.value)}>
+          {jobs.map((job) => (
+            <option key={job.job_id} value={job.job_id}>
+              {job.config?.model_name || job.model_name || "Run"} · {job.job_id.slice(0, 8)}
+            </option>
+          ))}
+        </select>
+        {versions.length > 0 && (
+          <select aria-label="Labels to score against" className={select} value={source} onChange={(e) => setSource(e.target.value)}>
+            <option value="">Current labels</option>
+            {versions.map((version) => (
+              <option key={version.id} value={version.id}>
+                Version {version.version_number}{version.name ? ` · ${version.name}` : ""}
+              </option>
+            ))}
+          </select>
+        )}
+        <Button onClick={runEvaluation} disabled={!!runningId}>{runningId ? "Evaluating…" : "Run evaluation"} <ArrowRight /></Button>
+      </>}>Score a run on images it hasn’t trained on, then see what it got wrong and why.</PageHeader>
 
-            {!evaluation && !loading && !runningId && (
-                <div className="border rounded-xl bg-card text-card-foreground p-8 text-center">
-                    <Target className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
-                    <h3 className="font-semibold">This run has not been evaluated</h3>
-                    <p className="text-sm text-muted-foreground mt-1 max-w-lg mx-auto">
-                        Training reports a single mAP number. Running an evaluation adds
-                        the per-image breakdown: which objects were missed, which boxes
-                        were hallucinated, and where the confidence threshold should sit.
-                    </p>
-                </div>
-            )}
-
-            {evaluation && (
-                <>
-                    {/* Headline metrics */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                        {[
-                            ["mAP@50", metrics.map50],
-                            ["mAP@50-95", metrics["map50-95"]],
-                            ["Precision", metrics.precision],
-                            ["Recall", metrics.recall],
-                        ].map(([label, value]) => (
-                            <Card key={label} className="rounded-xl">
-                                <CardHeader className="pb-2">
-                                    <CardTitle className="text-sm font-medium text-muted-foreground">
-                                        {label}
-                                    </CardTitle>
-                                </CardHeader>
-                                <CardContent>
-                                    <div className="text-2xl font-semibold">{pct(value)}</div>
-                                </CardContent>
-                            </Card>
-                        ))}
-                    </div>
-
-                    <p className="text-xs text-muted-foreground">
-                        Scored on {evaluation.images_evaluated} image(s) of the{" "}
-                        <span className="text-foreground">{evaluation.split}</span> split
-                        at IoU {evaluation.iou_threshold} and confidence{" "}
-                        {evaluation.conf_threshold}
-                        {evaluation.version_id ? (
-                            <>
-                                , against a <span className="text-foreground">frozen
-                                snapshot</span> — the data training actually consumed.
-                            </>
-                        ) : (
-                            <>, against the current labels.</>
-                        )}
-                        {evaluation.split === "all-annotated" && (
-                            <span className="text-yellow-700">
-                                {" "}
-                                This project has no test or val split, so these numbers
-                                include images the model trained on — treat them as
-                                optimistic.
-                            </span>
-                        )}
-                    </p>
-
-                    {/* Error kinds */}
-                    <Card className="rounded-xl">
-                        <CardHeader>
-                            <CardTitle className="text-base flex items-center gap-2">
-                                <AlertTriangle className="w-4 h-4 text-orange-700" />
-                                How it fails
-                            </CardTitle>
-                            <CardDescription>
-                                Every mistake, sorted into the kind of fix it implies.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                                {ERROR_KINDS.map((entry) => {
-                                    const count = errorKinds[entry.id] || 0;
-                                    const isActive = kind === entry.id;
-                                    return (
-                                        <button
-                                            key={entry.id}
-                                            type="button"
-                                            title={entry.hint}
-                                            onClick={() => setKind(isActive ? "" : entry.id)}
-                                            className={`text-left border rounded-xl p-3 transition-colors ${
-                                                isActive
-                                                    ? "border-primary bg-primary/10"
-                                                    : "border-border hover:bg-muted"
-                                            }`}
-                                        >
-                                            <div className="text-2xl font-semibold">{count}</div>
-                                            <div className="text-xs font-medium mt-1">
-                                                {entry.label}
-                                            </div>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                            <p className="text-xs text-muted-foreground mt-3">
-                                {kind
-                                    ? ERROR_KINDS.find((e) => e.id === kind)?.hint
-                                    : "Click a kind to filter the image list below."}
-                            </p>
-                        </CardContent>
-                    </Card>
-
-                    {/* Confidence sweep */}
-                    {sweep.length > 0 && (
-                        <Card className="rounded-xl">
-                            <CardHeader>
-                                <CardTitle className="text-base flex items-center gap-2">
-                                    <Crosshair className="w-4 h-4 text-primary" />
-                                    Where to set the confidence threshold
-                                </CardTitle>
-                                <CardDescription>
-                                    {best
-                                        ? `F1 peaks at ${best.threshold} — precision ${pct(
-                                              best.precision
-                                          )}, recall ${pct(best.recall)}.`
-                                        : "Precision and recall across thresholds."}
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="flex items-end gap-1 h-32">
-                                    {sweep.map((point) => (
-                                        <div
-                                            key={point.threshold}
-                                            className="flex-1 flex flex-col justify-end h-full group relative"
-                                            title={`conf ${point.threshold} · P ${pct(
-                                                point.precision
-                                            )} · R ${pct(point.recall)} · F1 ${pct(point.f1)}`}
-                                        >
-                                            <div
-                                                className={`w-full transition-colors ${
-                                                    best && point.threshold === best.threshold
-                                                        ? "bg-primary"
-                                                        : "bg-primary/40 group-hover:bg-primary/70"
-                                                }`}
-                                                style={{
-                                                    height: `${((point.f1 || 0) / maxSweepF1) * 100}%`,
-                                                }}
-                                            />
-                                        </div>
-                                    ))}
-                                </div>
-                                <div className="flex justify-between text-xs text-muted-foreground mt-2">
-                                    <span>{sweep[0]?.threshold}</span>
-                                    <span>F1 by confidence threshold</span>
-                                    <span>{sweep[sweep.length - 1]?.threshold}</span>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    )}
-
-                    {/* Class confusion */}
-                    {confusion.length > 0 && (
-                        <Card className="rounded-xl">
-                            <CardHeader>
-                                <CardTitle className="text-base">
-                                    Classes it actually confuses
-                                </CardTitle>
-                                <CardDescription>
-                                    Only pairs that genuinely collide, named in both
-                                    directions.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-1">
-                                {confusion.slice(0, 8).map((row) => (
-                                    <div
-                                        key={`${row.actual}->${row.predicted}`}
-                                        className="flex items-center justify-between text-sm border-b border-border py-1.5 last:border-0"
-                                    >
-                                        <span>
-                                            <span className="text-foreground">{row.actual}</span>
-                                            <span className="text-muted-foreground"> called </span>
-                                            <span className="text-orange-700">{row.predicted}</span>
-                                        </span>
-                                        <span className="text-muted-foreground">
-                                            {row.count}×
-                                        </span>
-                                    </div>
-                                ))}
-                            </CardContent>
-                        </Card>
-                    )}
-
-                    {/* Full confusion matrix */}
-                    {matrix.length > 0 && (
-                        <Card className="rounded-xl">
-                            <CardHeader>
-                                <CardTitle className="text-base">
-                                    Confusion matrix
-                                </CardTitle>
-                                <CardDescription>
-                                    The whole picture, including what was missed outright
-                                    versus invented. Rows sum to the labelled boxes per
-                                    class, columns to the predictions.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <label className="mb-3 flex items-center gap-2 text-sm">
-                                    <input type="checkbox" checked={normalized} className="accent-primary"
-                                        onChange={event => setNormalized(event.target.checked)} />
-                                    Show percentages within each actual class
-                                </label>
-                                <p className="mb-3 text-sm text-muted-foreground" role="status">
-                                    {selected ? selected.description : "Select a cell to inspect the count and share."}
-                                </p>
-                                <div className="overflow-x-auto">
-                                    <table className="text-xs font-mono border-collapse">
-                                        <thead>
-                                            <tr>
-                                                <th className="p-1.5 text-right font-normal text-muted-foreground">
-                                                    actual ↓ / predicted →
-                                                </th>
-                                                {matrixLabels.map((label) => (
-                                                    <th
-                                                        key={label}
-                                                        className="p-1.5 font-normal text-muted-foreground whitespace-nowrap"
-                                                    >
-                                                        {label}
-                                                    </th>
-                                                ))}
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {matrix.map((row, rowIndex) => (
-                                                <tr key={matrixLabels[rowIndex] || rowIndex}>
-                                                    <th className="p-1.5 text-right font-normal text-muted-foreground whitespace-nowrap">
-                                                        {matrixLabels[rowIndex]}
-                                                    </th>
-                                                    {row.map((value, colIndex) => (
-                                                        <td
-                                                            key={colIndex}
-                                                            title={`${matrixLabels[rowIndex]} predicted as ${matrixLabels[colIndex]}: ${value}`}
-                                                            className={`p-1.5 text-center border border-background min-w-[44px] ${
-                                                                rowIndex === colIndex
-                                                                    ? "ring-1 ring-inset ring-foreground/20"
-                                                                    : ""
-                                                            }`}
-                                                            style={{
-                                                                // One hue, intensity by magnitude. The
-                                                                // count is printed in every cell, so the
-                                                                // reading never rests on colour alone.
-                                                                background: value
-                                                                    ? `rgba(139, 92, 246, ${
-                                                                          0.12 + (value / (normalized ? totals[rowIndex] : matrixMax)) * 0.68
-                                                                      })`
-                                                                    : "transparent",
-                                                            }}
-                                                        >
-                                                            <button
-                                                                className="min-h-8 w-full rounded hover:bg-muted aria-pressed:ring-2 aria-pressed:ring-primary"
-                                                                aria-label={matrixLabels[rowIndex] + " predicted as " + matrixLabels[colIndex] + ", " + value}
-                                                                aria-pressed={selected?.row === rowIndex && selected?.column === colIndex}
-                                                                onClick={() => setCell({
-                                                                    evaluation: evaluation.id, row: rowIndex, column: colIndex,
-                                                                    description: matrixLabels[rowIndex] + " → " + matrixLabels[colIndex] +
-                                                                        " · " + value + " of " + totals[rowIndex] +
-                                                                        (totals[rowIndex] ? " (" + (100 * value / totals[rowIndex]).toFixed(1) + "%)" : ""),
-                                                                })}>
-                                                                {normalized ? (totals[rowIndex] ? (100 * value / totals[rowIndex]).toFixed(1) + "%" : "—") : value}
-                                                            </button>
-                                                        </td>
-                                                    ))}
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                                <p className="text-xs text-muted-foreground mt-2">
-                                    Boxes are paired ignoring their label here, so a dog
-                                    called a cat lands at dog → cat rather than as a missed
-                                    dog plus an invented cat.
-                                </p>
-                            </CardContent>
-                        </Card>
-                    )}
-
-                    {/* Per-class table */}
-                    {perClass.length > 0 && (
-                        <Card className="rounded-xl">
-                            <CardHeader>
-                                <CardTitle className="text-base">Per class</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-sm">
-                                        <thead>
-                                            <tr className="text-left text-muted-foreground border-b border-border">
-                                                <th className="py-2 pr-4 font-medium">Class</th>
-                                                <th className="py-2 pr-4 font-medium">mAP@50</th>
-                                                <th className="py-2 pr-4 font-medium">Precision</th>
-                                                <th className="py-2 font-medium">Recall</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {[...perClass]
-                                                .sort((a, b) => (a.mAP50 || 0) - (b.mAP50 || 0))
-                                                .map((row) => (
-                                                    <tr
-                                                        key={row.class_name}
-                                                        className="border-b border-border last:border-0"
-                                                    >
-                                                        <td className="py-2 pr-4">{row.class_name}</td>
-                                                        <td className="py-2 pr-4">{pct(row.mAP50)}</td>
-                                                        <td className="py-2 pr-4">{pct(row.precision)}</td>
-                                                        <td className="py-2">{pct(row.recall)}</td>
-                                                    </tr>
-                                                ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                                <p className="text-xs text-muted-foreground mt-2">
-                                    Weakest class first — that is where the next batch of
-                                    labels pays off most.
-                                </p>
-                            </CardContent>
-                        </Card>
-                    )}
-
-                    {/* Error browser */}
-                    <Card className="rounded-xl">
-                        <CardHeader>
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div>
-                                    <CardTitle className="text-base">
-                                        Images, worst first
-                                    </CardTitle>
-                                    <CardDescription>
-                                        {imagesTotal} image(s) match
-                                        {kind
-                                            ? ` the "${
-                                                  ERROR_KINDS.find((e) => e.id === kind)?.label
-                                              }" filter`
-                                            : ""}
-                                        .
-                                    </CardDescription>
-                                </div>
-                                <select
-                                    value={sort}
-                                    onChange={(e) => setSort(e.target.value)}
-                                    className="text-sm bg-background border border-input rounded-xl px-2 py-1"
-                                >
-                                    {SORTS.map((option) => (
-                                        <option key={option.id} value={option.id}>
-                                            {option.label}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        </CardHeader>
-                        <CardContent>
-                            {images.length === 0 ? (
-                                <p className="text-sm text-muted-foreground">
-                                    Nothing matches this filter.
-                                </p>
-                            ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-sm">
-                                        <thead>
-                                            <tr className="text-left text-muted-foreground border-b border-border">
-                                                <th className="py-2 pr-4 font-medium">Image</th>
-                                                <th className="py-2 pr-4 font-medium">Hits</th>
-                                                <th className="py-2 pr-4 font-medium">False +</th>
-                                                <th className="py-2 pr-4 font-medium">Missed</th>
-                                                <th className="py-2 pr-4 font-medium">Precision</th>
-                                                <th className="py-2 font-medium">Recall</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {images.map((row) => (
-                                                <tr
-                                                    key={row.image_id}
-                                                    className="border-b border-border last:border-0"
-                                                >
-                                                    <td className="py-2 pr-4 truncate max-w-[16rem]">
-                                                        {row.filename}
-                                                    </td>
-                                                    <td className="py-2 pr-4">{row.tp}</td>
-                                                    <td className="py-2 pr-4 text-orange-700">
-                                                        {row.fp}
-                                                    </td>
-                                                    <td className="py-2 pr-4 text-red-700">
-                                                        {row.fn}
-                                                    </td>
-                                                    <td className="py-2 pr-4">
-                                                        {pct(row.precision_score)}
-                                                    </td>
-                                                    <td className="py-2">{pct(row.recall_score)}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
-
-                    {/* Compare runs */}
-                    {history.length > 1 && (
-                        <Card className="rounded-xl">
-                            <CardHeader>
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                    <div>
-                                        <CardTitle className="text-base">
-                                            Compare with an earlier evaluation
-                                        </CardTitle>
-                                        <CardDescription>
-                                            Per-class deltas, worst regression first.
-                                        </CardDescription>
-                                    </div>
-                                    <select
-                                        value={compareWith}
-                                        onChange={(e) => runComparison(e.target.value)}
-                                        className="text-sm bg-background border border-input rounded-xl px-2 py-1"
-                                    >
-                                        <option value="">Pick a baseline…</option>
-                                        {history
-                                            .filter((row) => row.id !== evaluation.id)
-                                            .map((row) => (
-                                                <option key={row.id} value={row.id}>
-                                                    {row.split} · {row.id.slice(0, 8)}
-                                                </option>
-                                            ))}
-                                    </select>
-                                </div>
-                            </CardHeader>
-                            {comparison && (
-                                <CardContent>
-                                    {comparison.summary?.worst_regression ? (
-                                        <Alert className="bg-red-950/20 border-red-900/50 mb-4">
-                                            <TrendingDown className="h-4 w-4 text-red-700" />
-                                            <AlertTitle className="text-red-700">
-                                                Worst regression
-                                            </AlertTitle>
-                                            <AlertDescription className="text-red-700">
-                                                {comparison.summary.worst_regression.class_name} lost{" "}
-                                                {Math.abs(
-                                                    comparison.summary.worst_regression.delta * 100
-                                                ).toFixed(1)}{" "}
-                                                points of {comparison.metric}, while overall mAP@50
-                                                went from {pct(comparison.a.metrics?.map50)} to{" "}
-                                                {pct(comparison.b.metrics?.map50)}.
-                                            </AlertDescription>
-                                        </Alert>
-                                    ) : (
-                                        <Alert className="bg-emerald-950/20 border-emerald-900/50 mb-4">
-                                            <TrendingUp className="h-4 w-4 text-emerald-700" />
-                                            <AlertTitle className="text-emerald-700">
-                                                No class regressed
-                                            </AlertTitle>
-                                            <AlertDescription className="text-emerald-700">
-                                                {comparison.summary?.improved || 0} class(es)
-                                                improved.
-                                            </AlertDescription>
-                                        </Alert>
-                                    )}
-
-                                    <div className="space-y-1">
-                                        {(comparison.per_class || []).map((row) => (
-                                            <div
-                                                key={row.class_name}
-                                                className="flex items-center justify-between text-sm border-b border-border py-1.5 last:border-0"
-                                            >
-                                                <span>{row.class_name}</span>
-                                                <span className="flex items-center gap-3">
-                                                    <span className="text-muted-foreground">
-                                                        {pct(row.a)} → {pct(row.b)}
-                                                    </span>
-                                                    <span
-                                                        className={
-                                                            row.delta === null
-                                                                ? "text-muted-foreground"
-                                                                : row.delta < 0
-                                                                  ? "text-red-700"
-                                                                  : row.delta > 0
-                                                                    ? "text-emerald-700"
-                                                                    : "text-muted-foreground"
-                                                        }
-                                                    >
-                                                        {row.delta === null
-                                                            ? row.status
-                                                            : `${row.delta > 0 ? "+" : ""}${(
-                                                                  row.delta * 100
-                                                              ).toFixed(1)}`}
-                                                    </span>
-                                                </span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </CardContent>
-                            )}
-                        </Card>
-                    )}
-                </>
-            )}
+      {runningId && (
+        <div role="status" className="mb-10 border-y border-input py-5">
+          <p className="font-medium">{progress?.total ? `${progress.progress ?? 0} of ${progress.total} images scored` : "Loading the model and the images…"}</p>
+          <Progress className="mt-4" aria-label="Images scored" value={progress?.total ? 100 * (progress.progress ?? 0) / progress.total : 0} />
         </div>
-    );
+      )}
+
+      {!evaluation && !loading && !runningId && (
+        <EmptyState title="This run has not been evaluated">
+          Training reports a single mAP number. An evaluation shows which objects
+          were missed, which boxes were invented and where to set the confidence threshold.
+        </EmptyState>
+      )}
+
+      {evaluation && (
+        <>
+          <Stats items={[
+            ["mAP@50", pct(metrics.map50)],
+            ["mAP@50-95", pct(metrics["map50-95"])],
+            ["Precision", pct(metrics.precision)],
+            ["Recall", pct(metrics.recall)],
+          ]} />
+          <p className="mt-7 max-w-[75ch] text-[15px] leading-relaxed text-muted-foreground">
+            Scored on {evaluation.images_evaluated} images from the {evaluation.split} split,
+            at IoU {evaluation.iou_threshold} and confidence {evaluation.conf_threshold},
+            against {evaluation.version_id ? "the labels in a frozen version" : "the current labels"}.
+            {evaluation.split === "all-annotated" && (
+              <span className="text-amber-700">
+                {" "}This project has no test or validation split, so these numbers
+                include images the model trained on. Treat them as optimistic.
+              </span>
+            )}
+          </p>
+
+          <section className="mt-16">
+            <h3 className="section-heading">How it fails</h3>
+            <p className="mt-2 text-[15px] text-muted-foreground">Every mistake, sorted by the kind of fix it needs. Choose one to filter the images below.</p>
+            <div className="mt-5 grid border-t border-input sm:grid-cols-5">
+              {ERROR_KINDS.map((entry) => {
+                const isActive = kind === entry.id;
+                return (
+                  <button key={entry.id} type="button" aria-pressed={isActive} onClick={() => setKind(isActive ? "" : entry.id)}
+                    className={cn("flex items-baseline justify-between gap-3 border-b px-4 py-4 text-left sm:block sm:border-l sm:py-5 sm:first:border-l-0",
+                      isActive ? "bg-primary text-white" : "hover:bg-muted")}>
+                    <span className="block text-[clamp(30px,3.4vw,48px)] font-semibold leading-none tracking-[-.05em] tabular-nums">{errorKinds[entry.id] || 0}</span>
+                    <span className="block text-[15px] sm:mt-2">{entry.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p role="status" className="mt-4 min-h-6 text-[15px]">{ERROR_KINDS.find((e) => e.id === kind)?.hint}</p>
+          </section>
+
+          <div className="mt-14 grid gap-x-16 gap-y-14 lg:grid-cols-2">
+            {sweep.length > 0 && (
+              <section className="min-w-0">
+                <h3 className="section-heading">Where to set the threshold</h3>
+                <p className="mb-6 mt-2 text-[15px] leading-relaxed text-muted-foreground">
+                  {best ? `F1 peaks at ${best.threshold}, with precision ${pct(best.precision)} and recall ${pct(best.recall)}.` : "Precision and recall across thresholds."}
+                </p>
+                <Columns caption="F1 by confidence threshold" start={sweep[0]?.threshold} end={sweep[sweep.length - 1]?.threshold}
+                  items={sweep.map((point) => ({
+                    value: (point.f1 || 0) / maxSweepF1, strong: best && point.threshold === best.threshold,
+                    label: `${point.threshold}: precision ${pct(point.precision)}, recall ${pct(point.recall)}, F1 ${pct(point.f1)}`,
+                  }))} />
+              </section>
+            )}
+            {confusion.length > 0 && (
+              <section className="min-w-0">
+                <h3 className="section-heading">Classes it mixes up</h3>
+                <p className="mb-4 mt-2 text-[15px] text-muted-foreground">Only pairs that collided at least once.</p>
+                <ul className="border-t border-input">
+                  {confusion.slice(0, 8).map((row) => (
+                    <li key={`${row.actual}->${row.predicted}`} className="flex items-baseline justify-between gap-4 border-b py-3.5">
+                      <span><span className="font-medium">{row.actual}</span><span className="text-muted-foreground"> called </span><span className="font-medium">{row.predicted}</span></span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">{row.count} {row.count === 1 ? "time" : "times"}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+
+          {matrix.length > 0 && (
+            <section className="mt-16">
+              <h3 className="section-heading">Confusion matrix</h3>
+              <p className="mt-2 max-w-[70ch] text-[15px] leading-relaxed text-muted-foreground">
+                Rows are what each object really was, columns are what the model called it.
+                Boxes are paired whatever their label, so a mislabeled object shows up as a mix-up
+                and not as one miss plus one invention.
+              </p>
+              <div className="mb-4 mt-5 flex flex-wrap items-center justify-between gap-x-8 gap-y-2">
+                <p role="status" className="text-[15px] font-medium">{selected ? selected.description : "Select a cell to see its count and share."}</p>
+                <label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-[15px]">
+                  <input type="checkbox" className="h-4 w-4" checked={normalized} onChange={event => setNormalized(event.target.checked)} />
+                  Show percentages within each actual class
+                </label>
+              </div>
+              <div className="overflow-x-auto" role="group" aria-label="Scrollable table" tabIndex={0}>
+                <table className="w-full min-w-max border-separate border-spacing-0.5 text-[15px]">
+                  <thead>
+                    <tr>
+                      <th className="p-2 text-left text-sm font-normal text-muted-foreground">Actual ↓ Predicted →</th>
+                      {matrixLabels.map((label) => <th key={label} scope="col" className="p-2 text-center text-sm font-medium">{label}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {matrix.map((row, rowIndex) => (
+                      <tr key={matrixLabels[rowIndex] || rowIndex}>
+                        <th scope="row" className="p-2 pr-5 text-left font-medium">{matrixLabels[rowIndex]}</th>
+                        {row.map((value, colIndex) => {
+                          const share = value / ((normalized ? totals[rowIndex] : matrixMax) || 1);
+                          const isSelected = selected?.row === rowIndex && selected?.column === colIndex;
+                          return (
+                            <td key={colIndex} className="p-0" style={{ background: !value ? "#f5f8ff" : share > 0.5 ? `color-mix(in srgb, #1537b5 ${(share - 0.5) * 200}%, #2254ed)` : `rgb(34 84 237 / ${0.08 + share * 0.7})` }}>
+                              <button type="button"
+                                className={cn("h-14 w-full min-w-20 px-2 text-center tabular-nums hover:outline hover:outline-2 hover:outline-[#0a1743]",
+                                  share > 0.5 ? "text-white" : value ? "text-navy" : "text-muted-foreground", isSelected && "outline outline-2 outline-[#0a1743]")}
+                                aria-label={matrixLabels[rowIndex] + " predicted as " + matrixLabels[colIndex] + ", " + value}
+                                aria-pressed={isSelected}
+                                onClick={() => setCell({
+                                  evaluation: evaluation.id, row: rowIndex, column: colIndex,
+                                  description: matrixLabels[rowIndex] + " → " + matrixLabels[colIndex] +
+                                    " · " + value + " of " + totals[rowIndex] +
+                                    (totals[rowIndex] ? " (" + (100 * value / totals[rowIndex]).toFixed(1) + "%)" : ""),
+                                })}>
+                                {normalized ? (totals[rowIndex] ? (100 * value / totals[rowIndex]).toFixed(1) + "%" : "—") : value}
+                              </button>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {perClass.length > 0 && (
+            <section className="mt-16">
+              <h3 className="section-heading">Results by class</h3>
+              <p className="mb-1 mt-2 text-[15px] text-muted-foreground">Weakest first. That is where new labels help most.</p>
+              <div className="overflow-x-auto" role="group" aria-label="Scrollable table" tabIndex={0}>
+                <table className="data-table">
+                  <thead><tr>{["Class", "mAP@50", "Precision", "Recall"].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
+                  <tbody>
+                    {[...perClass].sort((a, b) => (a.mAP50 || 0) - (b.mAP50 || 0)).map((row) => (
+                      <tr key={row.class_name}><td className="font-medium">{row.class_name}</td><td>{pct(row.mAP50)}</td><td>{pct(row.precision)}</td><td>{pct(row.recall)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          <section className="mt-16">
+            <div className="mb-2 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h3 className="section-heading">Images, worst first</h3>
+                <p className="mt-2 text-[15px] text-muted-foreground">{imagesTotal} {imagesTotal === 1 ? "image" : "images"}{kind ? ` with “${ERROR_KINDS.find((e) => e.id === kind)?.label}” mistakes` : ""}</p>
+              </div>
+              <select aria-label="Sort images" className={select} value={sort} onChange={(e) => setSort(e.target.value)}>
+                {SORTS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+              </select>
+            </div>
+            {images.length === 0 ? <p className="border-t border-input py-6 text-muted-foreground">Nothing matches this filter.</p> : (
+              <div className="overflow-x-auto" role="group" aria-label="Scrollable table" tabIndex={0}>
+                <table className="data-table">
+                  <thead><tr>{["Image", "Correct", "Invented", "Missed", "Precision", "Recall"].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
+                  <tbody>
+                    {images.map((row) => (
+                      <tr key={row.image_id}>
+                        <td className="max-w-[260px] truncate font-medium" title={row.filename}>{row.filename}</td>
+                        <td>{row.tp}</td>
+                        <td className={cn(row.fp > 0 && "font-medium text-amber-700")}>{row.fp}</td>
+                        <td className={cn(row.fn > 0 && "font-medium text-destructive")}>{row.fn}</td>
+                        <td>{pct(row.precision_score)}</td>
+                        <td>{pct(row.recall_score)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {history.length > 1 && (
+            <section className="mt-16">
+              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-input pb-4">
+                <div>
+                  <h3 className="section-heading">Compare with an earlier evaluation</h3>
+                  <p className="mt-2 text-[15px] text-muted-foreground">Change per class, largest drop first.</p>
+                </div>
+                <select aria-label="Evaluation to compare with" className={select} value={compareWith} onChange={(e) => runComparison(e.target.value)}>
+                  <option value="">Choose an evaluation</option>
+                  {history.filter((row) => row.id !== evaluation.id).map((row) => <option key={row.id} value={row.id}>{row.split} · {row.id.slice(0, 8)}</option>)}
+                </select>
+              </div>
+              {comparison && <>
+                {regression ? (
+                  <Notice tone="error" title={`${regression.class_name} lost ${Math.abs(regression.delta * 100).toFixed(1)} points of ${comparison.metric}`}>
+                    Overall mAP@50 went from {pct(comparison.a.metrics?.map50)} to {pct(comparison.b.metrics?.map50)}.
+                  </Notice>
+                ) : (
+                  <Notice tone="info" title="No class got worse">{comparison.summary?.improved || 0} improved.</Notice>
+                )}
+                <div className="overflow-x-auto" role="group" aria-label="Scrollable table" tabIndex={0}>
+                  <table className="data-table">
+                    <thead><tr>{["Class", "Before", "After", "Change"].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
+                    <tbody>
+                      {(comparison.per_class || []).map((row) => (
+                        <tr key={row.class_name}>
+                          <td className="font-medium">{row.class_name}</td><td>{pct(row.a)}</td><td>{pct(row.b)}</td>
+                          <td className={cn("font-medium", row.delta < 0 ? "text-destructive" : row.delta > 0 ? "text-emerald-700" : "text-muted-foreground")}>
+                            {row.delta === null ? row.status : `${row.delta > 0 ? "+" : ""}${(row.delta * 100).toFixed(1)}`}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>}
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
 }
