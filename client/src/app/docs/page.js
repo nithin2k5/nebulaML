@@ -53,8 +53,8 @@ const content = {
     <p>A project holds your images, their labels and every model trained on them. This is the shortest way from photos to predictions.</p>
     <Steps>
       <li><A href="/register">Create an account</A>. There is no password: each time you sign in, we email you a code.</li>
-      <li>Under <b>Projects</b>, choose <b>New project</b>. Name it and list the objects you want to find, separated by commas. These are your classes.</li>
-      <li>In <b>Upload</b>, add your images.</li>
+      <li>Choose <A href="/project/new">New project</A> and add your images. A folder or a video works too.</li>
+      <li>Name the project and list the objects you want to find. These are your classes.</li>
       <li>In <b>Annotate</b>, draw a box around every object and choose its class.</li>
       <li>In <b>Version</b>, split the images into training, validation and test sets, then generate a version.</li>
       <li>In <b>Train</b>, choose the version and the <b>Balanced</b> preset, then start the run. You can close the page while it trains.</li>
@@ -80,13 +80,14 @@ const content = {
   </>,
 
   "add-images": <>
-    <p>Everything goes in through <b>Upload</b>.</p>
+    <p>Add images when you create a project, or later in <b>Upload</b>. You can drop a whole folder.</p>
     <Rows items={[
       ["Images", "JPG, PNG, GIF, BMP or WebP, up to 50 MB each."],
       ["Video", "MP4, MOV, AVI, MKV or WebM. One frame is kept from every 30 unless you change the gap, up to 500 frames per video."],
       ["Labeled dataset", "A ZIP with images and YOLO or COCO labels. Needs the admin role."],
     ]} />
-    <p>Before you import a dataset, create its classes in the project. COCO labels are matched by class name, spelled exactly the same. YOLO files only hold class numbers, so your classes must be in the same order. Labels that match no class are left out.</p>
+    <p>YOLO and COCO are recognized for you. A new project takes its classes from the ZIP: from <C>data.yaml</C>, <C>classes.txt</C> or <C>obj.names</C> for YOLO, and from the categories in use for COCO. If a YOLO ZIP has no names, you are asked for them.</p>
+    <p>In a project that already has classes, labels are matched by class name. If a YOLO ZIP has no names, or has one the project doesn’t, its class numbers are used, so your classes must be in the same order. Labels that match no class are left out, and you see how many.</p>
   </>,
 
   "label-images": <>

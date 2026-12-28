@@ -1,14 +1,17 @@
 import json
+import math
 import shutil
 import tempfile
 import uuid
 import zipfile
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, Iterator, List, Optional, Tuple
 
+import yaml
 from PIL import Image as PILImage
 
 from app.core import plans
+from app.services import class_manager
 from app.services.database import DatasetService
 
 # An uploaded archive is attacker-controlled, and extractall() will happily
@@ -23,6 +26,10 @@ MAX_COMPRESSION_RATIO = 200                        # flags the classic flat bomb
 
 class ZipTooLarge(ValueError):
     """The archive declares more output than we are willing to extract."""
+
+
+class ClassesNeeded(ValueError):
+    """The project has no classes yet, and the archive does not name any."""
 
 
 def _assert_archive_is_sane(zip_ref: zipfile.ZipFile) -> None:
@@ -50,6 +57,111 @@ def _assert_archive_is_sane(zip_ref: zipfile.ZipFile) -> None:
             )
 
 
+def _read_coco(root: Path) -> List[Dict]:
+    """Every COCO file in the archive. There is often one for each split."""
+    found = []
+    for path in sorted(root.rglob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and "images" in data and "annotations" in data:
+            found.append(data)
+    return found
+
+
+def _coco_names(files: List[Dict]) -> List[str]:
+    """The categories that label something. Exports often add an unused parent category."""
+    names = {}
+    for data in files:
+        used = {a.get("category_id") for a in data["annotations"]}
+        for category in sorted(data.get("categories", []), key=lambda c: c["id"]):
+            if category["id"] in used:
+                names[str(category["name"])] = True
+    return list(names)
+
+
+def _yolo_names(root: Path) -> List[str]:
+    """Class names in the order of their numbers, from data.yaml, classes.txt or obj.names."""
+    for path in sorted((*root.rglob("*.yaml"), *root.rglob("*.yml")), key=lambda p: len(p.parts)):
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, yaml.YAMLError):
+            continue
+        names = data.get("names") if isinstance(data, dict) else None
+        if isinstance(names, dict):
+            try:
+                numbered = {int(k): v for k, v in names.items()}
+            except (TypeError, ValueError):
+                continue
+            # A gap in the numbers would shift every class after it.
+            names = [numbered.get(i, f"class {i}") for i in range(max(numbered) + 1)] if 0 <= max(numbered, default=-1) < 10_000 else None
+        if isinstance(names, list) and names:
+            return [str(name).strip() for name in names]
+    for path in sorted((*root.rglob("classes.txt"), *root.rglob("*.names")), key=lambda p: len(p.parts)):
+        names = [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines()]
+        while names and not names[-1]:
+            names.pop()
+        if names:
+            return names
+    return []
+
+
+def _yolo_labels(root: Path) -> Dict:
+    """Label files by path, and by file name for archives with a layout of their own."""
+    paths = [p for p in root.rglob("*.txt") if p.name != "classes.txt"]
+    return {"paths": set(paths), "stems": {p.stem: p for p in paths}}
+
+
+def _label_file(image: Path, labels: Dict) -> Optional[Path]:
+    # images/train/a.jpg goes with labels/train/a.txt. The same file name can
+    # appear in several splits, so the exact place comes before the name alone.
+    parts = list(image.with_suffix(".txt").parts)
+    folders = [i for i, part in enumerate(parts[:-1]) if part.lower() == "images"]
+    if folders:
+        parts[folders[-1]] = "labels"
+        if Path(*parts) in labels["paths"]:
+            return Path(*parts)
+    beside = image.with_suffix(".txt")
+    return beside if beside in labels["paths"] else labels["stems"].get(image.stem)
+
+
+def _yolo_lines(path: Optional[Path]) -> Iterator[Tuple[int, List[float]]]:
+    """The class number and coordinates on each line that has them."""
+    if path is None:
+        return
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            number, *values = [float(part) for part in line.split()]
+        except ValueError:
+            continue
+        if len(values) >= 4 and number >= 0 and number.is_integer() and all(map(math.isfinite, values)):
+            yield int(number), values
+
+
+def _yolo_shape(values: List[float], width: int, height: int) -> Optional[Dict]:
+    """A box from `cx cy w h`, or a polygon from `x1 y1 x2 y2 x3 y3 …`, in pixels."""
+    if len(values) >= 6 and len(values) % 2 == 0:
+        points = [{"x": x * width, "y": y * height} for x, y in zip(values[::2], values[1::2])]
+        xs, ys = [p["x"] for p in points], [p["y"] for p in points]
+        # Detection versions read the box, segmentation versions the points.
+        shape = {"type": "polygon", "points": points, "x": min(xs), "y": min(ys),
+                 "width": max(xs) - min(xs), "height": max(ys) - min(ys)}
+    else:
+        # A fifth number is the confidence of a predicted box.
+        cx, cy, w, h = values[:4]
+        shape = {"x": (cx - w / 2) * width, "y": (cy - h / 2) * height, "width": w * width, "height": h * height}
+    return shape if shape["width"] > 0 and shape["height"] > 0 else None
+
+
+def _clean_names(names: List[str]) -> List[str]:
+    """Class names from an archive, checked like the ones people type."""
+    try:
+        return class_manager.clean_list(names)
+    except class_manager.ClassOperationError as exc:
+        raise ValueError(f"The class names in this ZIP can’t be used. {exc}.") from exc
+
+
 class DatasetImporter:
     """Service to import COCO/YOLO format datasets from a zip file."""
 
@@ -57,15 +169,16 @@ class DatasetImporter:
     def import_zip(dataset_id: str, zip_path: str, format_type: str) -> Dict:
         """
         Extracts zip, parses annotations, saves images, and writes to database.
-        format_type must be 'yolo' or 'coco'
+        format_type is 'yolo', 'coco' or 'auto', which looks at the files.
+
+        A project without classes takes them from the archive.
         """
         db_dataset = DatasetService.get_metadata(dataset_id)
         if not db_dataset:
             raise ValueError("Dataset not found")
 
-        classes = db_dataset.get("classes", [])
-        if not classes:
-            raise ValueError("Dataset must have classes defined before importing")
+        classes = db_dataset.get("classes") or []
+        fmt = format_type.lower()
 
         dataset_dir = Path(f"datasets/{dataset_id}/images")
         dataset_dir.mkdir(parents=True, exist_ok=True)
@@ -92,37 +205,43 @@ class DatasetImporter:
             if not all_images:
                 return {"success": False, "detail": "No valid images found in the zip file"}
 
-            if format_type.lower() == 'coco':
-                results = DatasetImporter._import_coco(dataset_id, dataset_dir, all_images, tmp_path, classes)
-            elif format_type.lower() == 'yolo':
-                results = DatasetImporter._import_yolo(dataset_id, dataset_dir, all_images, tmp_path, classes)
-            else:
+            if fmt not in ("yolo", "coco", "auto"):
                 return {"success": False, "detail": f"Unsupported format type: {format_type}"}
+            coco = _read_coco(tmp_path) if fmt != "yolo" else []
+            if fmt == "coco" and not coco:
+                return {"success": False, "detail": "No COCO annotation file was found in the ZIP file"}
 
-            return results
+            names = _coco_names(coco) if coco else _yolo_names(tmp_path)
+            adopted = not classes
+            if adopted:
+                if not names:
+                    numbers = {n for p in _yolo_labels(tmp_path)["paths"] for n, _ in _yolo_lines(p)}
+                    raise ClassesNeeded(
+                        f"This ZIP has labels for {max(numbers) + 1} {'class' if max(numbers) == 0 else 'classes'}, but not their names."
+                        if numbers else "This ZIP has no labels and no class names.")
+                classes = _clean_names(names)
+                if not DatasetService.update_dataset(dataset_id, classes=classes):
+                    raise RuntimeError("The classes could not be saved")
+            try:
+                if coco:
+                    results = DatasetImporter._import_coco(dataset_id, dataset_dir, all_images, coco, classes)
+                else:
+                    # Names are safer than numbers, if the project has all of them.
+                    known = {name.casefold(): i for i, name in enumerate(classes)}
+                    named = names and all(name.casefold() in known for name in names)
+                    results = DatasetImporter._import_yolo(
+                        dataset_id, dataset_dir, all_images, tmp_path, classes,
+                        {i: known[name.casefold()] for i, name in enumerate(names)} if named else None)
+            except Exception:
+                if adopted:  # another archive may name different ones
+                    DatasetService.update_dataset(dataset_id, classes=[])
+                raise
+            return {**results, "classes": classes}
 
     @staticmethod
-    def _import_coco(dataset_id: str, dest_dir: Path, images: List[Path], root_dir: Path, dataset_classes: List[str]) -> Dict:
-        # Find COCO json files
-        json_files = list(root_dir.rglob('*.json'))
-        if not json_files:
-            return {"success": False, "detail": "COCO format selected but no JSON files found in zip"}
-
-        # Parse all jsons (often there's one per split like _annotations.coco.json, train.json, etc)
-        coco_data_list = []
-        for jf in json_files:
-            try:
-                with open(jf, 'r') as f:
-                    data = json.load(f)
-                    if 'images' in data and 'annotations' in data:
-                        coco_data_list.append(data)
-            except Exception:
-                pass
-
-        if not coco_data_list:
-            return {"success": False, "detail": "Found JSON files, but none were valid COCO annotation formats"}
-
-        rows = []
+    def _import_coco(dataset_id: str, dest_dir: Path, images: List[Path], coco_data_list: List[Dict], dataset_classes: List[str]) -> Dict:
+        rows, skipped = [], 0
+        known = {name.casefold(): i for i, name in enumerate(dataset_classes)}
 
         # Build map of filename to image path
         img_name_to_path = {img.name: img for img in images}
@@ -131,13 +250,9 @@ class DatasetImporter:
             categories = {cat['id']: cat['name'] for cat in coco_data.get('categories', [])}
 
             # Map COCO categories to Dataset classes
-            # If COCO category name matches exactly, use that class_id, else assign to 0 or drop.
             cat_to_class_id = {}
             for cat_id, cat_name in categories.items():
-                if cat_name in dataset_classes:
-                    cat_to_class_id[cat_id] = dataset_classes.index(cat_name)
-                else:
-                    cat_to_class_id[cat_id] = -1 # Unmapped
+                cat_to_class_id[cat_id] = known.get(str(cat_name).strip().casefold(), -1)  # -1: not in the project
 
             # Group annotations by image_id
             ann_by_image = {}
@@ -168,7 +283,8 @@ class DatasetImporter:
                     cat_id = ann.get('category_id')
                     class_id = cat_to_class_id.get(cat_id, -1)
                     if class_id == -1:
-                        continue # Skip unmapped classes
+                        skipped += 1
+                        continue
 
                     bbox = ann.get('bbox') # [x_min, y_min, width, height]
                     if not bbox or len(bbox) != 4:
@@ -188,65 +304,37 @@ class DatasetImporter:
                     "width": img_w, "height": img_h, "boxes": boxes,
                 })
 
-        return DatasetImporter._store(dataset_id, dest_dir, rows)
+        return DatasetImporter._store(dataset_id, dest_dir, rows, skipped)
 
     @staticmethod
-    def _import_yolo(dataset_id: str, dest_dir: Path, images: List[Path], root_dir: Path, dataset_classes: List[str]) -> Dict:
-        # Find YOLO txt files
-        txt_files = {p.stem: p for p in root_dir.rglob('*.txt') if p.name != 'classes.txt'}
-
-        rows = []
-
+    def _import_yolo(dataset_id: str, dest_dir: Path, images: List[Path], root_dir: Path, dataset_classes: List[str],
+                     mapping: Optional[Dict[int, int]] = None) -> Dict:
+        """*mapping* turns the archive's class numbers into the project's. Without it they are the same."""
+        labels = _yolo_labels(root_dir)
+        rows, skipped = [], 0
         for src_path in images:
-            stem = src_path.stem
-
             try:
                 with PILImage.open(src_path) as pil_img:
                     img_w, img_h = pil_img.size
             except Exception:
                 continue
-
             boxes = []
-            if stem in txt_files:
-                txt_path = txt_files[stem]
-                try:
-                    with open(txt_path, 'r') as f:
-                        for line in f:
-                            parts = line.strip().split()
-                            if len(parts) >= 5:
-                                class_id = int(parts[0])
-                                # Standard YOLO: x_center, y_center, width, height (normalized)
-                                cx, cy, w, h = map(float, parts[1:5])
-
-                                if class_id >= len(dataset_classes):
-                                    continue # Skip if class ID doesn't exist in our project
-
-                                # Convert normalized YOLO back to absolute (x_min, y_min)
-                                abs_w = w * img_w
-                                abs_h = h * img_h
-                                abs_x = (cx * img_w) - (abs_w / 2)
-                                abs_y = (cy * img_h) - (abs_h / 2)
-
-                                boxes.append({
-                                    "x": float(abs_x),
-                                    "y": float(abs_y),
-                                    "width": float(abs_w),
-                                    "height": float(abs_h),
-                                    "class_id": class_id,
-                                    "class_name": dataset_classes[class_id]
-                                })
-                except Exception:
-                    pass
-
+            for number, values in _yolo_lines(_label_file(src_path, labels)):
+                class_id = number if mapping is None else mapping.get(number, -1)
+                shape = _yolo_shape(values, img_w, img_h)
+                if shape is None or not 0 <= class_id < len(dataset_classes):
+                    skipped += 1
+                    continue
+                boxes.append({**shape, "class_id": class_id, "class_name": dataset_classes[class_id]})
             rows.append({
                 "source": src_path, "original_name": src_path.name,
                 "width": img_w, "height": img_h, "boxes": boxes,
             })
 
-        return DatasetImporter._store(dataset_id, dest_dir, rows)
+        return DatasetImporter._store(dataset_id, dest_dir, rows, skipped)
 
     @staticmethod
-    def _store(dataset_id, dest_dir, rows):
+    def _store(dataset_id, dest_dir, rows, skipped):
         plans.require_image_room(dataset_id, len(rows))
         staged = []
         try:
@@ -266,4 +354,5 @@ class DatasetImporter:
             "success": True,
             "images_imported": len(rows),
             "annotations_imported": sum(len(row["boxes"]) for row in rows),
+            "annotations_skipped": skipped,
         }

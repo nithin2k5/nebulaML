@@ -54,6 +54,17 @@ def normalise_name(name: str) -> str:
     return cleaned
 
 
+def clean_list(names: Sequence[str]) -> List[str]:
+    """Validate the whole class list of a new project."""
+    cleaned: List[str] = []
+    for name in names:
+        name = normalise_name(name)
+        if any(name.casefold() == other.casefold() for other in cleaned):
+            raise ClassOperationError(f"'{name}' is on the list twice")
+        cleaned.append(name)
+    return cleaned
+
+
 def _require_index(classes: Sequence[str], index: int, label: str = "index") -> int:
     if not isinstance(index, int) or isinstance(index, bool):
         raise ClassOperationError(f"{label} must be an integer")

@@ -104,7 +104,7 @@ def test_the_endpoint_validates_the_format():
     from app.api.v1.endpoints.annotations import import_dataset
 
     source = inspect.getsource(import_dataset)
-    assert '("yolo", "coco")' in source
+    assert '("yolo", "coco", "auto")' in source
 
 def test_the_endpoint_always_removes_its_temp_file():
     import inspect
@@ -120,10 +120,10 @@ def test_the_client_url_resolves():
     from pathlib import Path
 
     config = Path("client/src/lib/config.js").read_text(encoding="utf-8")
-    component = Path("client/src/components/project/ProjectUpload.js").read_text(encoding="utf-8")
+    component = Path("client/src/lib/addFiles.js").read_text(encoding="utf-8")
 
     assert "IMPORT: (id) =>" in config
-    assert "API_ENDPOINTS.DATASETS.IMPORT(dataset.id)" in component
+    assert "API_ENDPOINTS.DATASETS.IMPORT(id)" in component
     assert "API_ENDPOINTS.BASE_URL" not in component, "undefined key still referenced"
     assert "DATASETS.BASE " not in component
 
@@ -154,7 +154,8 @@ def test_labeled_import(tmp_path, monkeypatch, fmt):
     rows = []
     monkeypatch.setattr(service, "insert_images", lambda ds, images: rows.extend(images))
     result = dataset_importer.DatasetImporter.import_zip("ds", path, fmt)
-    assert result == {"success": True, "images_imported": 1, "annotations_imported": 1}
+    assert result == {"success": True, "images_imported": 1, "annotations_imported": 1,
+                      "annotations_skipped": 0, "classes": ["car"]}
     assert rows[0]["boxes"][0]["x"] == 40
     assert rows[0]["boxes"][0]["class_name"] == "car"
 
@@ -182,3 +183,128 @@ def test_bulk_insert_one_transaction(monkeypatch):
     cursor = context.return_value.__enter__.return_value
     assert cursor.execute.call_args.args[1] == (101, 1, "ds")
     assert [len(call.args[1]) for call in cursor.executemany.call_args_list] == [100, 1, 1]
+
+
+# ── Classes from the archive ─────────────────────────────────────────────────
+
+def _png(size=(100, 100)):
+    import io
+
+    from PIL import Image
+
+    data = io.BytesIO()
+    Image.new("RGB", size).save(data, format="PNG")
+    return data.getvalue()
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A project held in memory. `load` imports files into it."""
+    class Project:
+        classes, rows, broken = [], [], False
+
+        def load(self, files, fmt="auto"):
+            return dataset_importer.DatasetImporter.import_zip("ds", _archive(files, tmp_path / "input.zip"), fmt)
+
+    state = Project()
+    state.classes, state.rows = [], []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dataset_importer.plans.settings, "enforce_plan_limits", False)
+    service = dataset_importer.DatasetService
+
+    def insert(ds, images):
+        if state.broken:
+            raise RuntimeError("no room")
+        state.rows.extend(images)
+
+    def update(ds, classes):
+        state.classes = classes
+        return True
+
+    monkeypatch.setattr(service, "get_metadata", lambda ds: {"classes": state.classes})
+    monkeypatch.setattr(service, "insert_images", insert)
+    monkeypatch.setattr(service, "update_dataset", update)
+    return state
+
+
+@pytest.mark.parametrize("name, text", [
+    ("data.yaml", "names: [car, 'stop sign']\nnc: 2"),
+    ("set/data.yml", "train: images\nnames:\n  0: car\n  1: stop sign\n"),
+    ("classes.txt", "car\r\nstop sign\r\n\r\n"),
+    ("obj.names", "car\nstop sign"),
+])
+def test_yolo_names_become_the_project_classes(project, name, text):
+    result = project.load({"images/a.png": _png(), "labels/a.txt": "1 0.5 0.5 0.2 0.2", name: text})
+    assert result["classes"] == project.classes == ["car", "stop sign"]
+    assert project.rows[0]["boxes"] == [
+        {"x": 40, "y": 40, "width": 20, "height": 20, "class_id": 1, "class_name": "stop sign"}]
+
+
+def test_a_missing_class_number_does_not_shift_the_others(project):
+    project.load({"a.png": _png(), "a.txt": "2 .5 .5 .2 .2", "data.yaml": "names: {0: car, 2: bus}"})
+    assert project.rows[0]["boxes"][0]["class_name"] == "bus" and project.classes == ["car", "class 1", "bus"]
+
+
+def test_coco_is_recognized_and_unused_categories_are_left_out(project):
+    import json
+
+    result = project.load({"train/a.png": _png(), "train/_annotations.coco.json": json.dumps({
+        "images": [{"id": 1, "file_name": "a.png"}],
+        "annotations": [{"image_id": 1, "category_id": 2, "bbox": [1, 2, 3, 4]}],
+        "categories": [{"id": 2, "name": "bus"}, {"id": 0, "name": "vehicles"}]})})
+    assert result["classes"] == ["bus"] and result["annotations_imported"] == 1
+
+
+def test_labels_without_names_ask_for_them(project):
+    files = {"a.png": _png(), "a.txt": "2 .5 .5 .2 .2"}
+    with pytest.raises(dataset_importer.ClassesNeeded, match="labels for 3 classes"):
+        project.load(files)
+    with pytest.raises(dataset_importer.ClassesNeeded, match="no labels"):
+        project.load({"a.png": _png()})
+    assert not project.rows
+    project.classes = ["car", "bus"]
+    result = project.load({**files, "a.txt": "2 .5 .5 .2 .2\n1 .5 .5 .2 .2"})
+    assert (result["annotations_imported"], result["annotations_skipped"]) == (1, 1)
+
+
+def test_names_decide_when_the_project_has_them_all(project):
+    files = {"a.png": _png(), "a.txt": "0 .5 .5 .2 .2", "data.yaml": "names: [bus, car]"}
+    project.classes = ["Car", "Bus", "van"]
+    project.load(files)
+    project.classes = ["sedan", "coach"]  # renamed here, so the numbers are all there is
+    project.load(files)
+    assert [row["boxes"][0]["class_name"] for row in project.rows] == ["Bus", "sedan"]
+
+
+def test_unusable_names_and_failed_imports_leave_no_classes(project):
+    files = {"a.png": _png(), "a.txt": "0 .5 .5 .2 .2"}
+    with pytest.raises(ValueError, match="twice"):
+        project.load({**files, "classes.txt": "car\nCar"})
+    project.broken = True
+    with pytest.raises(RuntimeError):
+        project.load({**files, "classes.txt": "car"})
+    assert project.classes == []
+
+
+def test_outlines_and_repeated_file_names(project):
+    project.load({
+        "train/images/1.png": _png(), "train/labels/1.txt": "0 .1 .1 .5 .1 .5 .4",
+        "valid/images/1.png": _png((200, 100)), "valid/labels/1.txt": "0 .5 .5 .1 .2 .93",
+        "data.yaml": "names: [car]"})
+    first, second = sorted(project.rows, key=lambda row: row["width"])
+    (outline,), (box,) = first["boxes"], second["boxes"]
+    assert outline["type"] == "polygon" and len(outline["points"]) == 3
+    assert (outline["x"], outline["y"], outline["width"], round(outline["height"])) == (10, 10, 40, 30)
+    assert "points" not in box and (round(box["width"]), round(box["height"])) == (20, 20)
+
+
+def test_a_new_project_checks_its_classes():
+    from pydantic import ValidationError
+
+    from app.api.v1.endpoints.annotations import Dataset
+
+    assert Dataset(name="A", classes=[" car ", "bus"]).classes == ["car", "bus"]
+    assert Dataset(name="A", classes=[]).classes == []
+    for classes in (["car", "CAR"], ["car", " "], ["x" * 101]):
+        with pytest.raises(ValidationError):
+            Dataset(name="A", classes=classes)

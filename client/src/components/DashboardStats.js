@@ -57,7 +57,7 @@ export default function DashboardStats({ onNavigate }) {
           Welcome back, <span className="block text-primary [overflow-wrap:anywhere]">{user?.username}</span>
         </h1>
         <p className="mt-5 max-w-[24em] text-lg leading-relaxed text-muted-foreground" role="status">{!projects ? (failed ? "Projects unavailable" : "Loading your workspace…") : summary}</p>
-        {canCreate && <Button size="lg" className="mt-7 gap-6" onClick={() => onNavigate("datasets", true)}>New project <Plus /></Button>}
+        {canCreate && <Button asChild size="lg" className="mt-7 gap-6"><Link href="/project/new">New project <Plus /></Link></Button>}
       </section>
       <Stats items={[["Images", totals?.total], ["Labeled", totals?.labeled], ["Reviewed", totals?.reviewed], ["Models", models?.length]]
         .map(([label, value]) => [label, value?.toLocaleString()])} />

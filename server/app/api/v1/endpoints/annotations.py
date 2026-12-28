@@ -38,7 +38,7 @@ from app.services.class_manager import ClassOperationError
 # Add parent directory to path for imports
 # sys.path.append(str(Path(__file__).parent.parent.parent))
 from app.services.database import AnnotationService, DatasetService
-from app.services.dataset_importer import DatasetImporter
+from app.services.dataset_importer import ClassesNeeded, DatasetImporter
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -152,12 +152,17 @@ def _validate_project_name(v: str) -> str:
 class Dataset(BaseModel):
     name: str
     description: Optional[str] = ""
-    classes: List[str]
+    classes: List[str] = Field(max_length=10_000)  # empty: taken from the first imported ZIP
 
     @field_validator("name")
     @classmethod
     def validate_name(cls, v: str) -> str:
         return _validate_project_name(v)
+
+    @field_validator("classes")
+    @classmethod
+    def validate_classes(cls, v: List[str]) -> List[str]:
+        return class_manager.clean_list(v)
 
 class ExportRequest(BaseModel):
     split_ratio: float = 0.8
@@ -1114,6 +1119,9 @@ async def import_dataset(
     """
     Import a COCO or YOLO dataset from a zip archive.
 
+    A project without classes takes them from the archive, or answers 422 if
+    the archive does not name them.
+
     DatasetImporter has been able to do this all along; it simply had no route
     in front of it, so the Upload tab's import control called a URL that did
     not exist.
@@ -1125,9 +1133,9 @@ async def import_dataset(
     require_role(dataset_id, current_user["id"], db_dataset["user_id"], "admin")
 
     fmt = (format_type or "").strip().lower()
-    if fmt not in ("yolo", "coco"):
+    if fmt not in ("yolo", "coco", "auto"):
         raise HTTPException(
-            status_code=400, detail="format_type must be either 'yolo' or 'coco'"
+            status_code=400, detail="format_type must be 'yolo', 'coco' or 'auto'"
         )
 
     if not (file.filename or "").lower().endswith(".zip"):
@@ -1157,8 +1165,10 @@ async def import_dataset(
         result = await asyncio.to_thread(DatasetImporter.import_zip, dataset_id, tmp_name, fmt)
     except HTTPException:
         raise
+    except ClassesNeeded as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except ValueError as e:
-        # The importer raises this for "dataset has no classes" and similar.
+        # The importer raises this for class names it cannot use.
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("Dataset import failed for %s", dataset_id)
