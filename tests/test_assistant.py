@@ -349,7 +349,7 @@ def test_project_context_is_appended_to_the_system_prompt(monkeypatch):
     assert "PROJECT CONTEXT" in captured["system"]
     assert "Health score: 61.5" in captured["system"]
     # The platform description must survive alongside it.
-    assert "NebulaML" in captured["system"]
+    assert "Seefold" in captured["system"]
 
 
 def test_without_context_the_system_prompt_makes_no_project_claims(monkeypatch):
@@ -360,7 +360,7 @@ def test_without_context_the_system_prompt_makes_no_project_claims(monkeypatch):
     assistant.answer([{"role": "user", "content": "what is mAP"}])
     assert "PROJECT CONTEXT" not in captured["system"]
     assert "no data about any specific project" in captured["system"]
-    assert "NebulaML" in captured["system"]
+    assert "Seefold" in captured["system"]
 
 
 def test_a_refusal_does_not_become_an_empty_answer(monkeypatch):

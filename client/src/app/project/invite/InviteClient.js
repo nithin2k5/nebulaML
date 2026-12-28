@@ -46,7 +46,7 @@ export default function InviteClient() {
   return (
     <StatusPage title="Join a project" icon={Users}
       action={<Button size="lg" onClick={accept} disabled={pending}>{pending ? "Joining…" : "Accept invitation"}</Button>}>
-      You’ve been invited to collaborate on a NebulaML project.
+      You’ve been invited to collaborate on a Seefold project.
       {error && <p className="mt-3 text-destructive" role="alert">{error}</p>}
     </StatusPage>
   );

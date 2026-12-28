@@ -54,7 +54,7 @@ jobs:
       - name: Database tests
         run: pytest -v -m integration
         env:
-          NEBULA_TEST_MYSQL_HOST: 127.0.0.1
+          SEEFOLD_TEST_MYSQL_HOST: 127.0.0.1
 
   frontend:
     name: Frontend (lint + build)

@@ -63,7 +63,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("socket")
     args = parser.parse_args()
-    db = "nebula_benchmark_" + uuid.uuid4().hex
+    db = "seefold_benchmark_" + uuid.uuid4().hex
     options = {"unix_socket": args.socket, "user": "root"}
     with mysql.connector.connect(**options, autocommit=True) as connection, connection.cursor() as cursor:
         cursor.execute(f"CREATE DATABASE {db}")

@@ -13,12 +13,12 @@ import Contents from "./Contents";
 import { event, install, predict, readText, verify } from "./samples";
 import { groups } from "./sections";
 
-const description = "How to label images, train a model, call it from your code and run NebulaML on your own server.";
+const description = "How to label images, train a model, call it from your code and run Seefold on your own server.";
 
 export const metadata = {
-  title: "Docs · NebulaML",
+  title: "Docs · Seefold",
   description,
-  openGraph: { title: "NebulaML docs", description, type: "website", siteName: "NebulaML" },
+  openGraph: { title: "Seefold docs", description, type: "website", siteName: "Seefold" },
 };
 
 const link = "font-medium text-primary underline underline-offset-4 hover:text-deep";
@@ -162,7 +162,7 @@ const content = {
   </>,
 
   "safe-upgrades": <>
-    <p>A higher score doesn’t always mean a better model for you: it can improve on average and still get worse at the one class you care about. So when a run finishes and the project has a live model, NebulaML compares the two and emails the result to whoever started the run. You can also start a comparison in <b>Deploy</b>.</p>
+    <p>A higher score doesn’t always mean a better model for you: it can improve on average and still get worse at the one class you care about. So when a run finishes and the project has a live model, Seefold compares the two and emails the result to whoever started the run. You can also start a comparison in <b>Deploy</b>.</p>
     <p>Both models look at the same test images, up to 500, with today’s labels. Images that either model has trained on are left out, because a model always does better on those.</p>
     <Rows items={[
       ["Better", "At least one class, or all of them together, clearly improved, and none got clearly worse."],
@@ -237,7 +237,7 @@ const content = {
     ]} />
     <Code label="webhook event" samples={event} />
     <Heading>Check that a request is genuine</Heading>
-    <p>Each webhook has a secret, shown once when you create it. Every request is signed with it in the <C>X-NebulaML-Signature</C> header. Check the signature against the body exactly as it arrived, before you parse it.</p>
+    <p>Each webhook has a secret, shown once when you create it. Every request is signed with it in the <C>X-Seefold-Signature</C> header. Check the signature against the body exactly as it arrived, before you parse it.</p>
     <Code label="signature check" samples={verify} />
     <p>Answer with a 2xx status within 10 seconds. If your server is unreachable, too slow or answers with a 5xx status, the request is sent up to three times. A webhook that fails five events in a row is switched off until you turn it on again. A retry has the same <C>delivery_id</C>, so you can ignore repeats.</p>
   </>,
@@ -248,7 +248,7 @@ const content = {
   </>,
 
   install: <>
-    <p>NebulaML is open source under the MIT license. You need Python 3.9 or newer, Node.js 18 or newer, and a running MySQL 8 server. An NVIDIA GPU makes training much faster but is not required.</p>
+    <p>Seefold is open source under the MIT license. You need Python 3.9 or newer, Node.js 18 or newer, and a running MySQL 8 server. An NVIDIA GPU makes training much faster but is not required.</p>
     <Code label="install commands" samples={install} />
     <Steps>
       <li>Set <C>DB_USER</C> and <C>DB_PASSWORD</C> to your MySQL account. The database and its tables are created for you.</li>

@@ -18,7 +18,7 @@ import pytest
 MIN_PYTHON = (3, 9)
 if sys.version_info < MIN_PYTHON:
     raise RuntimeError(
-        f"NebulaML needs Python {'.'.join(map(str, MIN_PYTHON))}+, "
+        f"Seefold needs Python {'.'.join(map(str, MIN_PYTHON))}+, "
         f"got {sys.version.split()[0]}. Rebuild server/venv with a newer interpreter."
     )
 
@@ -49,16 +49,16 @@ def isolated_mysql(monkeypatch, tmp_path):
     from app.db import session
 
     monkeypatch.chdir(tmp_path)
-    socket = os.getenv("NEBULA_TEST_MYSQL_SOCKET")
-    host = os.getenv("NEBULA_TEST_MYSQL_HOST")
+    socket = os.getenv("SEEFOLD_TEST_MYSQL_SOCKET")
+    host = os.getenv("SEEFOLD_TEST_MYSQL_HOST")
     if not socket and not host:
-        pytest.skip("Set NEBULA_TEST_MYSQL_SOCKET or NEBULA_TEST_MYSQL_HOST to an isolated MySQL")
-    db = "nebula_test_" + uuid.uuid4().hex
+        pytest.skip("Set SEEFOLD_TEST_MYSQL_SOCKET or SEEFOLD_TEST_MYSQL_HOST to an isolated MySQL")
+    db = "seefold_test_" + uuid.uuid4().hex[:16]  # MySQL pool names, which include this, stop at 64
     where = {"unix_socket": socket} if socket else {
-        "host": host, "port": int(os.getenv("NEBULA_TEST_MYSQL_PORT", "3306"))
+        "host": host, "port": int(os.getenv("SEEFOLD_TEST_MYSQL_PORT", "3306"))
     }
     options = {**where, "user": "root"}
-    if password := os.getenv("NEBULA_TEST_MYSQL_PASSWORD"):
+    if password := os.getenv("SEEFOLD_TEST_MYSQL_PASSWORD"):
         options["password"] = password
     with mysql.connector.connect(**options, autocommit=True) as conn, conn.cursor() as cursor:
         cursor.execute(f"CREATE DATABASE {db}")

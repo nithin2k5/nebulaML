@@ -57,7 +57,7 @@ def _assert_single_worker() -> None:
         return
     if count > 1 and not settings.training_queue:
         raise RuntimeError(
-            f"NebulaML is configured for {count} workers, but training job state "
+            f"Seefold is configured for {count} workers, but training job state "
             "is per-process: the concurrency limit, cancellation and status polling "
             "all break across workers. Run a single worker, or move job state to the "
             "database before scaling out."

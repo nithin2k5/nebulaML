@@ -16,7 +16,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def mock_dataset(request):
-    if os.getenv("NEBULA_TEST_MYSQL_SOCKET") or os.getenv("NEBULA_TEST_MYSQL_HOST"):
+    if os.getenv("SEEFOLD_TEST_MYSQL_SOCKET") or os.getenv("SEEFOLD_TEST_MYSQL_HOST"):
         request.getfixturevalue("isolated_mysql")
     dataset_id = str(uuid.uuid4())
     img1_id = str(uuid.uuid4())

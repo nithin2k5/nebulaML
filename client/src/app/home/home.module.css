@@ -1,4 +1,4 @@
-/* NebulaML homepage design tokens and shared elements.
+/* Seefold homepage design tokens and shared elements.
    Breakpoints: 640 (large phone), 1024 (laptop), 1280 (desktop). */
 .home {
   /* Colour. Blue and ink come from the application theme. */
@@ -74,7 +74,7 @@
 .header[data-raised] { background: white; box-shadow: 0 1px 0 var(--line); }
 .header > div { height: 100%; display: flex; align-items: center; gap: 28px; }
 .header .brand { font-size: 21px; font-weight: 600; letter-spacing: -.045em; }
-.header .brand svg { width: 30px; height: 30px; }
+.header .brand svg { width: auto; height: 30px; }
 .nav { position: relative; display: none; margin-left: clamp(12px, 3vw, 56px); }
 .nav > a, .nav > div > button { display: inline-flex; align-items: center; gap: 5px; height: var(--header); padding: 0 14px; font-size: 15px; font-weight: 450; color: #3b465c; }
 .nav > a:hover, .nav > div > button:hover, .nav [aria-current], .nav [aria-expanded=true] { color: var(--blue); }

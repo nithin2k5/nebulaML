@@ -1,7 +1,7 @@
 import { LockKeyhole } from "lucide-react";
 import StatusPage from "@/components/StatusPage";
 
-export const metadata = { title: "Access restricted · NebulaML" };
+export const metadata = { title: "Access restricted · Seefold" };
 
 export default function UnauthorizedPage() {
   return (

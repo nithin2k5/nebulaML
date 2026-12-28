@@ -184,7 +184,7 @@ export default function ProjectWebhooks({ dataset }) {
           <h3 className="section-heading">Copy your signing secret</h3>
           <p className="mt-2 max-w-[70ch] text-[15px] leading-relaxed text-muted-foreground">
             This is the only time it is shown. To verify a delivery, compute an HMAC-SHA256 of the raw request
-            body with this key and compare it with the <code className="font-mono text-sm text-foreground">X-NebulaML-Signature</code> header.
+            body with this key and compare it with the <code className="font-mono text-sm text-foreground">X-Seefold-Signature</code> header.
           </p>
           <code className="mt-5 block break-all border-y border-input py-4 font-mono text-sm">{newSecret}</code>
           <div className="mt-5 flex gap-2.5">
@@ -230,7 +230,7 @@ export default function ProjectWebhooks({ dataset }) {
       <Section title="Add a webhook" summary="The address must use https and be reachable from the public internet." className="mt-14">
         <form onSubmit={handleCreate}>
           <Label htmlFor="webhook-url">Endpoint URL</Label>
-          <Input id="webhook-url" className="mt-2" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/hooks/nebulaml" />
+          <Input id="webhook-url" className="mt-2" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/hooks/seefold" />
           <fieldset className="mt-6">
             <legend className="text-sm font-medium">Send when</legend>
             <div className="mt-2 grid border-t sm:grid-cols-2 sm:gap-x-8">

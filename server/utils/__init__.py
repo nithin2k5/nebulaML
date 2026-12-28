@@ -1,5 +1,5 @@
 """
-Utility functions for the YOLO Generator platform
+Utility functions for Seefold
 """
 
 import os

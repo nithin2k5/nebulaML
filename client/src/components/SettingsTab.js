@@ -34,7 +34,7 @@ export default function SettingsTab({ onNavigate }) {
   usePolling(check, { intervalMs: 30000 });
   return (
     <div>
-      <PageHeader as="h1" title="Settings">Check the connection to your NebulaML server and manage your account.</PageHeader>
+      <PageHeader as="h1" title="Settings">Check the connection to your Seefold server and manage your account.</PageHeader>
       <section className="grid gap-x-16 gap-y-6 border-t border-input py-8 lg:grid-cols-[280px_minmax(0,1fr)]">
         <h2 className="section-heading">API connection</h2>
         <div>

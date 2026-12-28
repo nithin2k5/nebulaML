@@ -69,7 +69,7 @@ function Workspace() {
 
   useEffect(() => {
     if (activeTab !== "datasets") setCreate(false);
-    document.title = title + " · NebulaML";
+    document.title = title + " · Seefold";
   }, [activeTab, title]);
 
   useEffect(() => {

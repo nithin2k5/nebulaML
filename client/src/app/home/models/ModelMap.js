@@ -79,7 +79,7 @@ export default function ModelMap() {
             <div><dt>Licence</dt><dd>{model.licence === "Unspecified" ? "Not declared" : model.licence}</dd></div>
             <div><dt>Commercial-safe projects</dt><dd>{/AGPL|Unspecified/.test(model.licence) ? "Blocked" : "Allowed"}</dd></div>
           </dl>
-          <p>{yolo ? "Exports to ONNX, TensorRT, Core ML, OpenVINO, TorchScript, TFLite, Paddle and NCNN." : "Runs on your NebulaML server. File export covers YOLO runs only."}</p>
+          <p>{yolo ? "Exports to ONNX, TensorRT, Core ML, OpenVINO, TorchScript, TFLite, Paddle and NCNN." : "Runs on your Seefold server. File export covers YOLO runs only."}</p>
         </div>
       </div>
       <ol className={s.flow} key={model.family.backend + model.family.task}>

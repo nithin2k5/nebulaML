@@ -66,17 +66,17 @@ async def housekeeping():
 async def lifespan(app: FastAPI):
     """Lifespan event handler for startup and shutdown"""
     # Startup
-    logger.info("🚀 Starting NebulaML API...")
+    logger.info("🚀 Starting Seefold API...")
     initialize_database()
     tasks = [asyncio.create_task(housekeeping()), asyncio.create_task(upgrades.run_forever())]
     yield
     for task in tasks:
         task.cancel()
-    logger.info("👋 Shutting down NebulaML API...")
+    logger.info("👋 Shutting down Seefold API...")
 
 
 app = FastAPI(
-    title="NebulaML API",
+    title="Seefold API",
     description="ML Model Training and Inference Platform",
     version="1.0.0",
     lifespan=lifespan
@@ -132,7 +132,7 @@ app.include_router(publishing.public_router, prefix="/api/public", tags=["Public
 @app.get("/")
 async def root():
     return {
-        "message": "NebulaML API",
+        "message": "Seefold API",
         "status": "running",
         "docs": "/docs"
     }

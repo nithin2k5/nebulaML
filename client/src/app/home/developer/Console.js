@@ -10,7 +10,7 @@ import s from "./developer.module.css";
 const url = API_ENDPOINTS.INFERENCE.PREDICT;
 const examples = {
   cURL: c => `curl "${url}" \\
-  -H "X-API-Key: $NEBULA_API_KEY" \\
+  -H "X-API-Key: $SEEFOLD_API_KEY" \\
   -F "job_id=$JOB_ID" \\
   -F "confidence=${c}" \\
   -F "file=@race.jpg"`,
@@ -20,7 +20,7 @@ import requests
 with open("race.jpg", "rb") as image:
     response = requests.post(
         "${url}",
-        headers={"X-API-Key": os.environ["NEBULA_API_KEY"]},
+        headers={"X-API-Key": os.environ["SEEFOLD_API_KEY"]},
         data={"job_id": os.environ["JOB_ID"], "confidence": ${c}},
         files={"file": image},
         timeout=60,
@@ -38,7 +38,7 @@ form.append("confidence", "${c}");
 
 const response = await fetch("${url}", {
   method: "POST",
-  headers: { "X-API-Key": process.env.NEBULA_API_KEY },
+  headers: { "X-API-Key": process.env.SEEFOLD_API_KEY },
   body: form,
 });
 

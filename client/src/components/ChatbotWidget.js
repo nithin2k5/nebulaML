@@ -29,7 +29,7 @@ export default function ChatbotWidget({ launcher }) {
     <Dialog open={open} onOpenChange={setOpen}>
       {createPortal(trigger, launcher)}
       <DialogContent className="flex h-[min(640px,90dvh)] flex-col" aria-describedby={undefined}>
-        <DialogTitle>Nebula AI</DialogTitle>
+        <DialogTitle>Seefold AI</DialogTitle>
         <ChatbotTab compact projectId={projectId} />
       </DialogContent>
     </Dialog>

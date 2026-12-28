@@ -115,7 +115,7 @@ export default function Header({ home = true }) {
           <i ref={marker} className={s.marker} style={{ opacity: 0 }} aria-hidden="true" />
         </nav>
         <div className={s.access}>
-          <a href={REPOSITORY} target="_blank" rel="noreferrer" className={s.wide} aria-label="NebulaML on GitHub"><SiGithub size={19} aria-hidden="true" /></a>
+          <a href={REPOSITORY} target="_blank" rel="noreferrer" className={s.wide} aria-label="Seefold on GitHub"><SiGithub size={19} aria-hidden="true" /></a>
           {!user && <Link href="/login" className={s.wide}>Sign in</Link>}
           <StartLink />
           <button className={s.burger} aria-label="Open menu" aria-haspopup="dialog" onClick={() => sheet.current.showModal()}><Menu size={23} aria-hidden="true" /></button>

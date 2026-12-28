@@ -11,9 +11,9 @@ import { cn } from "@/lib/utils";
 const description = "Compare the Free, Pro and Team plans: projects, images, training runs and teammates.";
 
 export const metadata = {
-  title: "Pricing · NebulaML",
+  title: "Pricing · Seefold",
   description,
-  openGraph: { title: "NebulaML pricing", description, type: "website", siteName: "NebulaML" },
+  openGraph: { title: "Seefold pricing", description, type: "website", siteName: "Seefold" },
 };
 
 const link = "font-medium text-primary underline underline-offset-4 hover:text-deep";
@@ -22,7 +22,7 @@ const questions = [
   ["Whose plan counts on a shared project?", "The owner’s. Images a teammate uploads and runs they start use the owner’s allowance, so teammates can stay on Free."],
   ["How are training runs counted?", "Each run counts when it starts, including automatic retraining. Deleting a run does not give it back. The count resets on the 1st of each month, UTC."],
   ["How do I pay?", <>There is no online payment yet. Write to <a key="mail" className={link} href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> with your username and the plan you want.</>],
-  ["Can I run NebulaML myself?", <>Yes. The <a key="code" className={link} href={REPOSITORY} target="_blank" rel="noreferrer">code</a> is MIT licensed, and a server you run can switch plan limits off.</>],
+  ["Can I run Seefold myself?", <>Yes. The <a key="code" className={link} href={REPOSITORY} target="_blank" rel="noreferrer">code</a> is MIT licensed, and a server you run can switch plan limits off.</>],
   ["Do some features cost extra?", `No. Every plan has all ${modelCount} models, labeling, evaluation, exports and the prediction API.`],
 ];
 

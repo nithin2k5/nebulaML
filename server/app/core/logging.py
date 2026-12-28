@@ -42,4 +42,4 @@ def setup_logger(name: str) -> logging.Logger:
     return logger
 
 # Create a default logger instance to be imported
-logger = setup_logger("nebula")
+logger = setup_logger("seefold")

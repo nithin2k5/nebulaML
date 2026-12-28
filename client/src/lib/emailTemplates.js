@@ -1,5 +1,5 @@
 /**
- * NebulaML Email Templates
+ * Seefold Email Templates
  *
  * These HTML templates are designed to match the premium dark theme of the website.
  * Theme tokens used:
@@ -17,7 +17,7 @@ export const generateConfirmationEmail = (userName) => `
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Inquiry Received - NebulaML</title>
+    <title>Inquiry Received - Seefold</title>
     <style>
         body {
             margin: 0;
@@ -91,7 +91,7 @@ export const generateConfirmationEmail = (userName) => `
 <body>
     <div class="container">
         <div class="card">
-            <div class="logo">Nebula<span class="logo-accent">ML</span></div>
+            <div class="logo">Seefold</div>
             
             <div class="greeting">Hi ${userName},</div>
             
@@ -100,12 +100,12 @@ export const generateConfirmationEmail = (userName) => `
                 We usually respond within 24-48 hours. In the meantime, feel free to explore our platform.
             </div>
             
-            <a href="https://nebulaml.com/dashboard" class="action-button button">Go to Dashboard</a>
+            <a href="https://seefold.ai/dashboard" class="action-button button">Go to Dashboard</a>
             
             <div class="divider"></div>
             
             <div class="footer">
-                &copy; ${new Date().getFullYear()} NebulaML. All rights reserved.<br>
+                &copy; ${new Date().getFullYear()} Seefold. All rights reserved.<br>
                 If you have any urgent questions, simply reply to this email.
             </div>
         </div>
@@ -120,7 +120,7 @@ export const generateInquiryEmail = (userName, userEmail, message) => `
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>New Contact Inquiry - NebulaML</title>
+    <title>New Contact Inquiry - Seefold</title>
     <style>
         body {
             margin: 0;
@@ -200,7 +200,7 @@ export const generateInquiryEmail = (userName, userEmail, message) => `
 <body>
     <div class="container">
         <div class="card">
-            <div class="logo">Nebula<span class="logo-accent">ML</span> <span style="font-size: 14px; color: #a1a1aa; font-weight: 400; margin-left: 8px;">Admin Alert</span></div>
+            <div class="logo">Seefold <span style="font-size: 14px; color: #a1a1aa; font-weight: 400; margin-left: 8px;">Admin Alert</span></div>
             
             <div class="header">New Contact Form Submission</div>
             
@@ -222,7 +222,7 @@ export const generateInquiryEmail = (userName, userEmail, message) => `
             </div>
             
             <div class="footer">
-                This is an automated message from the NebulaML website contact form.
+                This is an automated message from the Seefold website contact form.
             </div>
         </div>
     </div>

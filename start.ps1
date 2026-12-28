@@ -1,7 +1,7 @@
-# NebulaML Startup Script for Windows
+# Seefold Startup Script for Windows
 # This script starts both the FastAPI backend and the Next.js frontend.
 
-Write-Host "🚀 Starting NebulaML..." -ForegroundColor Cyan
+Write-Host "🚀 Starting Seefold..." -ForegroundColor Cyan
 
 # Start Backend
 Write-Host "📂 Starting Backend (FastAPI)..." -ForegroundColor Yellow
@@ -14,7 +14,7 @@ Start-Sleep -Seconds 3
 Write-Host "💻 Starting Frontend (Next.js)..." -ForegroundColor Yellow
 $frontendProcess = Start-Process -NoNewWindow -PassThru -FilePath "powershell.exe" -ArgumentList "-Command", "cd client; npm run dev"
 
-Write-Host "✨ NebulaML is running!" -ForegroundColor Green
+Write-Host "✨ Seefold is running!" -ForegroundColor Green
 Write-Host "🔗 Frontend: http://localhost:3000" -ForegroundColor White
 Write-Host "🔗 Backend API: http://localhost:8000" -ForegroundColor White
 Write-Host "Press Ctrl+C in this terminal to stop." -ForegroundColor Gray

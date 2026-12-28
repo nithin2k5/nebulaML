@@ -332,7 +332,7 @@ export default function ProjectDeploy({ dataset, jobs, onNavigate }) {
 import requests
 
 url = ${JSON.stringify(live?.job_id ? API_ENDPOINTS.LIVE.PREDICT(dataset.id) : API_ENDPOINTS.INFERENCE.PREDICT)}
-headers = {"X-API-Key": os.environ["NEBULAML_API_KEY"]}
+headers = {"X-API-Key": os.environ["SEEFOLD_API_KEY"]}
 data = {${live?.job_id ? "" : `"job_id": ${JSON.stringify(selectedJob || "JOB_ID")}, `}"confidence": ${Number(confidence)}}
 
 with open("image.jpg", "rb") as image:
@@ -447,7 +447,7 @@ cv2.destroyAllWindows()`;
             <div className="mt-16">
                 <LiveModel dataset={dataset} jobs={jobs} selectedJob={selectedJob} live={live} onChange={setLive} onRetry={fetchLive} onNavigate={onNavigate} onCopy={copyText} />
 
-                <Section title="Call it over the API" summary="Create a key, keep it in an environment variable called NEBULAML_API_KEY and put image.jpg next to the script.">
+                <Section title="Call it over the API" summary="Create a key, keep it in an environment variable called SEEFOLD_API_KEY and put image.jpg next to the script.">
                     <CodeBlock label="Python" action={copyButton(example, "Python example", !selectedJob)}>{example}</CodeBlock>
                 </Section>
 

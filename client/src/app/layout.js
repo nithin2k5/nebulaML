@@ -6,11 +6,11 @@ const sans = Geist({ subsets: ["latin"], variable: "--font-geist" });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", preload: false });
 
 export const metadata = {
-  title: "NebulaML - ML Model Training Platform",
+  title: "Seefold - ML Model Training Platform",
   description: "Train and deploy models with ease",
   icons: {
-    icon: '/nebula.svg',
-    apple: '/nebula.svg',
+    icon: '/seefold.svg',
+    apple: '/seefold.svg',
   },
 };
 

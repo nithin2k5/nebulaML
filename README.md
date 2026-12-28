@@ -1,4 +1,4 @@
-# NebulaML Platform
+# Seefold
 
 A self-hosted platform for the full object-detection lifecycle: upload, annotate,
 version, train, evaluate, deploy and monitor — with YOLO, Hugging Face transformer
@@ -204,7 +204,7 @@ pipeline left to right. Each is also reachable directly via `?tab=<name>`.
 15. **Team** — invite collaborators as admin, annotator or viewer
 16. **Webhooks** — subscribe an endpoint to project events. Each delivery is
     signed with HMAC-SHA256 over the exact body sent, in
-    `X-NebulaML-Signature`; the secret is shown once at creation because
+    `X-Seefold-Signature`; the secret is shown once at creation because
     signing needs the original key. Admin only, https and public addresses
     only — the server fetches whatever URL is registered, so a private or
     link-local target is refused
@@ -340,7 +340,7 @@ no limits.
 
 ## ✉️ Email alerts
 
-NebulaML emails whoever started a training run when it finishes or fails (with
+Seefold emails whoever started a training run when it finishes or fails (with
 the comparison, if the project has a live model), and
 a project owner when 80% of a plan limit is used. Alerts use the same `SMTP_*`
 settings as sign-in codes, and link to `FRONTEND_URL`. Without `SMTP_HOST` they
@@ -427,9 +427,9 @@ a common `SECRET_KEY` for those processes. Other background work including
 exports and embedding builds still keeps process-local state, so keep one API
 process for those workflows. Training workers scale independently.
 
-For integration tests, point `NEBULA_TEST_MYSQL_SOCKET` at an isolated MySQL
-test socket with local root access, or set `NEBULA_TEST_MYSQL_HOST` and
-`NEBULA_TEST_MYSQL_PORT`. Set `NEBULA_TEST_MYSQL_PASSWORD` if the
+For integration tests, point `SEEFOLD_TEST_MYSQL_SOCKET` at an isolated MySQL
+test socket with local root access, or set `SEEFOLD_TEST_MYSQL_HOST` and
+`SEEFOLD_TEST_MYSQL_PORT`. Set `SEEFOLD_TEST_MYSQL_PASSWORD` if the
 test account requires a password. Run `pytest -m integration` at the repository
 root. Each database fixture creates and removes its own schema.
 

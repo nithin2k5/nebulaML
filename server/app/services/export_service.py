@@ -32,7 +32,7 @@ class ExportService:
         """
         coco = {
             "info": {
-                "description": f"Dataset {dataset_id} exported from NebulaML",
+                "description": f"Dataset {dataset_id} exported from Seefold",
                 "version": "1.0",
                 "year": 2026
             },

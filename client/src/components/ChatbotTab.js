@@ -76,7 +76,7 @@ export default function ChatbotTab({ compact = false, projectId }) {
         <div role="log" aria-label="Conversation" className="space-y-7 text-base leading-relaxed">
           {messages.map(({ role, content }, i) => (
             <div key={i} className={role === "user" ? "ml-auto w-fit max-w-[85%] rounded bg-primary px-4 py-3 text-white" : "max-w-[68ch]"}>
-              <p className={role === "user" ? "sr-only" : "mb-1.5 text-sm font-medium text-primary"}>{role === "user" ? "You" : "Nebula AI"}</p>
+              <p className={role === "user" ? "sr-only" : "mb-1.5 text-sm font-medium text-primary"}>{role === "user" ? "You" : "Seefold AI"}</p>
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{content}</p>
             </div>
           ))}
@@ -87,7 +87,7 @@ export default function ChatbotTab({ compact = false, projectId }) {
       <form className="mt-2 flex items-end gap-2 rounded border border-input p-2 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
         onSubmit={event => { event.preventDefault(); send(input); }}>
         <textarea value={input} onChange={e => setInput(e.target.value)} maxLength={8000} rows={2} readOnly={pending}
-          aria-label="Message the assistant" placeholder="Ask Nebula AI…" className="flex-1 resize-none p-2 text-[15px] outline-none"
+          aria-label="Message the assistant" placeholder="Ask Seefold AI…" className="flex-1 resize-none p-2 text-[15px] outline-none"
           onKeyDown={event => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();

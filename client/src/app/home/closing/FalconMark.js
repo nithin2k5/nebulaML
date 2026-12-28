@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import s from "./closing.module.css";
 
-// The hero's falcon, reassembled as the NebulaML mark while the page ends.
+// The hero's falcon, reassembled as the Seefold mark while the page ends.
 export default function FalconMark() {
   const image = useRef(null);
   const canvas = useRef(null);
@@ -31,7 +31,7 @@ export default function FalconMark() {
     <div className={s.art} data-live={live} aria-hidden="true">
       <Image ref={image} src="/falcon.webp" alt="" width={1536} height={1024} sizes="640px" />
       <svg viewBox="0 0 36 36">
-        <path d="M2 11 11 6v19l-9 5zM25 11l9-5v19l-9 5z" opacity=".6" /><path d="M2 11 11 6l23 19-9 5z" />
+        <path d="M11 2h19l-5 9H6zM11 25h19l-5 9H6z" opacity=".6" /><path d="M11 2 6 11l19 23 5-9z" />
       </svg>
       <canvas ref={canvas} />
     </div>

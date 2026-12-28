@@ -16,7 +16,7 @@ export function allowances(plan) {
   ];
 }
 
-export const contactAbout = plan => `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`NebulaML ${plan.name} plan`)}`;
+export const contactAbout = plan => `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Seefold ${plan.name} plan`)}`;
 
 /** Show a failed request. The server answers 402 when a plan limit stopped it. */
 export function toastError(status, message) {

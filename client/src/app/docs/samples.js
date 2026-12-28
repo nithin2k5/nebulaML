@@ -5,7 +5,7 @@ const live = API_BASE_URL + "/api/live/PROJECT_ID/predict";
 
 export const predict = {
   cURL: `curl "${live}" \\
-  -H "X-API-Key: $NEBULAML_API_KEY" \\
+  -H "X-API-Key: $SEEFOLD_API_KEY" \\
   -F "confidence=0.4" \\
   -F "file=@image.jpg"`,
   Python: `import os
@@ -14,7 +14,7 @@ import requests
 with open("image.jpg", "rb") as image:
     response = requests.post(
         "${live}",
-        headers={"X-API-Key": os.environ["NEBULAML_API_KEY"]},
+        headers={"X-API-Key": os.environ["SEEFOLD_API_KEY"]},
         data={"confidence": 0.4},
         files={"file": image},
         timeout=60,
@@ -31,7 +31,7 @@ form.append("confidence", "0.4");
 
 const response = await fetch("${live}", {
   method: "POST",
-  headers: { "X-API-Key": process.env.NEBULAML_API_KEY },
+  headers: { "X-API-Key": process.env.SEEFOLD_API_KEY },
   body: form,
 });
 
@@ -41,7 +41,7 @@ console.log(detections);`,
 };
 
 export const readText = { cURL: `curl "${API_BASE_URL}/api/inference/read" \\
-  -H "X-API-Key: $NEBULAML_API_KEY" \\
+  -H "X-API-Key: $SEEFOLD_API_KEY" \\
   -F "recognizer_job_id=OCR_RUN_ID" \\
   -F "detector_job_id=DETECTOR_RUN_ID" \\
   -F "expected=C24-1187,C24-1188" \\

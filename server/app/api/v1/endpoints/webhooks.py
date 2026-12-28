@@ -150,7 +150,7 @@ async def test_webhook(webhook_id: str, current_user: dict = Depends(get_current
         "training.completed",
         {
             "test": True,
-            "note": "Test delivery from NebulaML. Shaped like a real training.completed event.",
+            "note": "Test delivery from Seefold. Shaped like a real training.completed event.",
             "job_id": "00000000-0000-0000-0000-000000000000",
             "model_name": "yolov8s.pt",
             "metrics": {"map50": 0.0, "map50-95": 0.0, "precision": 0.0, "recall": 0.0},

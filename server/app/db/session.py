@@ -1,5 +1,5 @@
 """
-Database configuration and initialization for YOLO Generator
+Database configuration and initialization for Seefold
 Creates MySQL database and tables if they don't exist
 """
 
@@ -33,7 +33,7 @@ def _get_pool() -> MySQLConnectionPool:
         with _pool_lock:
             if _pool is None:
                 _pool = MySQLConnectionPool(
-                    pool_name="nebulaml",
+                    pool_name="seefold",
                     pool_size=settings.db_pool_size,
                     # Reset session state between checkouts so one caller's
                     # temp tables / session vars can't leak into the next.

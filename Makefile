@@ -1,11 +1,11 @@
-# NebulaML Makefile
+# Seefold Makefile
 # Shortcuts for common development tasks
 
 .PHONY: help install dev start-backend start-frontend test test-integration lint format clean check
 
 # Default target
 help:
-	@echo "NebulaML Development Commands:"
+	@echo "Seefold Development Commands:"
 	@echo "  make install       - Install required dependencies for both frontend and backend"
 	@echo "  make dev           - Start both backend and frontend servers for development"
 	@echo "  make start-backend - Start only the FastAPI backend server"

@@ -20,13 +20,13 @@ const Workspace = dynamic(() => import("./workspace/Workspace"), { loading: Pend
 const ModelMap = dynamic(() => import("./models/ModelMap"), { loading: Pending });
 const Console = dynamic(() => import("./developer/Console"), { loading: Pending });
 
-const description = "NebulaML is an open-source computer vision platform. Manage datasets, annotate images, train and evaluate models, and serve predictions from your own server.";
+const description = "Seefold is an open-source computer vision platform. Manage datasets, annotate images, train and evaluate models, and serve predictions from your own server.";
 
 export const metadata = {
-  title: "NebulaML: open-source computer vision, from images to API",
+  title: "Seefold: open-source computer vision, from images to API",
   description,
-  openGraph: { title: "NebulaML: teach machines what to see", description, type: "website", siteName: "NebulaML" },
-  twitter: { card: "summary", title: "NebulaML: teach machines what to see", description },
+  openGraph: { title: "Seefold: teach machines what to see", description, type: "website", siteName: "Seefold" },
+  twitter: { card: "summary", title: "Seefold: teach machines what to see", description },
 };
 
 export default function HomePage() {
@@ -39,7 +39,7 @@ export default function HomePage() {
           <div className={s.wrap + " " + hero.copy}>
             <div>
               <h1><span>Teach</span> <span>machines</span> <span>what to see.</span></h1>
-              <p><strong>NebulaML is an open-source computer vision platform.</strong> Label images, train models, measure them and serve predictions from your own server.</p>
+              <p><strong>Seefold is an open-source computer vision platform.</strong> Label images, train models, measure them and serve predictions from your own server.</p>
               <div className={hero.actions}>
                 <StartLink />
                 <a href={REPOSITORY} target="_blank" rel="noreferrer" className={s.link}><SiGithub size={18} aria-hidden="true" /> Explore on GitHub</a>

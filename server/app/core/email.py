@@ -17,7 +17,7 @@ SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")
 _pwd = os.getenv("SMTP_PASSWORD", "")
 SMTP_PASSWORD = _pwd.replace(" ", "") if _pwd else ""
-SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", os.getenv("SMTP_FROM", SMTP_USERNAME or "noreply@yologenerator.com"))
+SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", os.getenv("SMTP_FROM", SMTP_USERNAME or "noreply@seefold.ai"))
 
 THEME_BG = "#09090b"
 THEME_CARD = "#101013"
@@ -29,7 +29,7 @@ THEME_ACCENT_SOFT = "rgba(107, 78, 255, 0.12)"
 THEME_FONT = "-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
 
-def _nebula_email_shell(inner_html: str, page_title: str = "NebulaML") -> str:
+def _email_shell(inner_html: str, page_title: str = "Seefold") -> str:
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -48,7 +48,7 @@ def _nebula_email_shell(inner_html: str, page_title: str = "NebulaML") -> str:
                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                                 <tr>
                                     <td>
-                                        <span style="font-weight:800;font-size:22px;letter-spacing:-0.04em;color:{THEME_TEXT};">Nebula<span style="color:{THEME_ACCENT};">ML</span></span>
+                                        <span style="font-weight:800;font-size:22px;letter-spacing:-0.04em;color:{THEME_TEXT};">Seefold</span>
                                     </td>
                                     <td align="right" style="font-size:11px;color:{THEME_MUTED};text-transform:uppercase;letter-spacing:0.12em;">Vision AI</td>
                                 </tr>
@@ -63,7 +63,7 @@ def _nebula_email_shell(inner_html: str, page_title: str = "NebulaML") -> str:
                     <tr>
                         <td style="padding:20px 40px 28px 40px;border-top:1px solid {THEME_BORDER};background-color:rgba(0,0,0,0.25);">
                             <p style="margin:0;font-size:12px;color:{THEME_MUTED};text-align:center;line-height:1.5;">
-                                &copy; NebulaML &mdash; Dataset versioning, training &amp; deployment in one flow.<br/>
+                                &copy; Seefold &mdash; Dataset versioning, training &amp; deployment in one flow.<br/>
                                 <span style="opacity:0.85;">You received this because of an action on your account.</span>
                             </p>
                         </td>
@@ -81,7 +81,7 @@ def send_otp_email(to_email: EmailStr, otp: str):
     Sends an OTP email to the user.
     If SMTP credentials are not configured, it simulates sending by logging the OTP.
     """
-    subject = "Your NebulaML verification code"
+    subject = "Your Seefold verification code"
     safe_otp = html.escape(otp.strip())
     inner = f"""
             <p style="margin:0 0 8px 0;font-size:13px;font-weight:600;color:{THEME_ACCENT};text-transform:uppercase;letter-spacing:0.08em;">Security</p>
@@ -98,7 +98,7 @@ def send_otp_email(to_email: EmailStr, otp: str):
                 If you didn&apos;t request this email, you can safely ignore it. Your account stays protected.
             </p>
     """
-    body = _nebula_email_shell(inner, "Verify your email — NebulaML")
+    body = _email_shell(inner, "Verify your email — Seefold")
 
     if not SMTP_HOST:
         logger.info("==== MOCK EMAIL SENT ====")
@@ -132,9 +132,9 @@ def send_otp_email(to_email: EmailStr, otp: str):
 
 def send_project_invite_email(to_email: EmailStr, inviter_name: str, project_name: str, role: str, invite_link: str):
     """
-    Sends an invitation email to collaborate on a NebulaML project.
+    Sends an invitation email to collaborate on a Seefold project.
     """
-    subject = f"You've been invited — {project_name} · NebulaML"
+    subject = f"You've been invited — {project_name} · Seefold"
     inv = html.escape(inviter_name or "A teammate")
     proj = html.escape(project_name or "a project")
     role_safe = html.escape((role or "member").title())
@@ -145,7 +145,7 @@ def send_project_invite_email(to_email: EmailStr, inviter_name: str, project_nam
             <p style="margin:0 0 8px 0;font-size:13px;font-weight:600;color:{THEME_ACCENT};text-transform:uppercase;letter-spacing:0.08em;">Collaboration</p>
             <h1 style="margin:0 0 16px 0;font-size:22px;font-weight:600;color:{THEME_TEXT};letter-spacing:-0.02em;">You&apos;re invited to a project</h1>
             <p style="margin:0 0 24px 0;font-size:15px;color:{THEME_MUTED};">
-                <strong style="color:{THEME_TEXT};">{inv}</strong> invited you to work on <strong style="color:{THEME_TEXT};">{proj}</strong> on NebulaML.
+                <strong style="color:{THEME_TEXT};">{inv}</strong> invited you to work on <strong style="color:{THEME_TEXT};">{proj}</strong> on Seefold.
             </p>
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:28px;background-color:{THEME_BG};border:1px solid {THEME_BORDER};border-radius:10px;">
                 <tr>
@@ -166,7 +166,7 @@ def send_project_invite_email(to_email: EmailStr, inviter_name: str, project_nam
                 Or paste: <span style="color:{THEME_ACCENT};">{link_display}</span>
             </p>
     """
-    body = _nebula_email_shell(inner, f"Invite — {project_name}")
+    body = _email_shell(inner, f"Invite — {project_name}")
 
     if not SMTP_HOST:
         logger.info("==== MOCK INVITE EMAIL SENT ====")
@@ -223,7 +223,7 @@ def send_alert_email(
 <body style="margin:0;padding:0;background:#f4f7fe;font-family:{THEME_FONT};color:#0a1743;font-size:16px;line-height:1.55;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #d5dff3;border-radius:4px;"><tr><td style="padding:32px;">
-<p style="margin:0 0 28px;font-size:18px;font-weight:600;color:#2254ed;">NebulaML</p>
+<p style="margin:0 0 28px;font-size:18px;font-weight:600;color:#2254ed;">Seefold</p>
 <h1 style="margin:0 0 12px;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-0.03em;">{esc(heading)}</h1>
 <p style="margin:0 0 24px;color:#51607c;">{esc(text)}</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:28px;border-bottom:1px solid #d5dff3;font-size:15px;">{rows}</table>

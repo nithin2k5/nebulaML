@@ -19,7 +19,7 @@ import { PageHeader } from "@/components/ui/page";
 
 const FAQ_ITEMS = [
   {
-    question: "What models does NebulaML support?",
+    question: "What models does Seefold support?",
     answer:
       "For detection: YOLOv8 to YOLO11, RT-DETR, D-FINE, the DETR family, YOLOS, Faster R-CNN, FCOS, RetinaNet and SSD. YOLOv8 and YOLO11 also train segmentation, and TrOCR reads text.",
   },
@@ -93,7 +93,7 @@ export default function HelpContactTab({ onNavigate }) {
     setSubmitting(true);
     const subject =
       form.subject.trim() ||
-      `[NebulaML] ${form.category.replace(/_/g, " ")} inquiry`;
+      `[Seefold] ${form.category.replace(/_/g, " ")} inquiry`;
     const body = [
       `Name: ${form.name.trim()}`,
       `Email: ${form.email.trim()}`,

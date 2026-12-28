@@ -47,9 +47,9 @@ EVENTS = (
     "model.checked",
 )
 
-SIGNATURE_HEADER = "X-NebulaML-Signature"
-EVENT_HEADER = "X-NebulaML-Event"
-DELIVERY_HEADER = "X-NebulaML-Delivery"
+SIGNATURE_HEADER = "X-Seefold-Signature"
+EVENT_HEADER = "X-Seefold-Event"
+DELIVERY_HEADER = "X-Seefold-Delivery"
 
 REQUEST_TIMEOUT = 10  # seconds; a receiver slower than this is treated as down
 MAX_ATTEMPTS = 3
@@ -300,7 +300,7 @@ def deliver(webhook: Dict, event: str, payload: Dict, delivery_id: str) -> bool:
         EVENT_HEADER: event,
         DELIVERY_HEADER: delivery_id,
         SIGNATURE_HEADER: f"sha256={sign(webhook['secret'], body)}",
-        "User-Agent": "NebulaML-Webhook/1",
+        "User-Agent": "Seefold-Webhook/1",
     }
 
     status: Optional[int] = None

@@ -45,7 +45,7 @@ MAX_TOKENS = 4096
 # tokens without adding much.
 MAX_HISTORY_TURNS = 12
 
-SYSTEM_PROMPT = """You are the assistant built into NebulaML, a self-hosted \
+SYSTEM_PROMPT = """You are the assistant built into Seefold, a self-hosted \
 platform for the object-detection lifecycle: upload, annotate, version, train, \
 evaluate, deploy, monitor.
 
