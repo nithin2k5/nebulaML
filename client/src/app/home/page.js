@@ -120,7 +120,7 @@ export default function HomePage() {
               <h2><span>Turn your</span> <span>images into</span> <span>intelligence.</span></h2>
               <div className={closing.actions}>
                 <StartLink className="" />
-                <a href={DOCS} target="_blank" rel="noreferrer">Read the docs</a>
+                <Link href={DOCS}>Read the docs</Link>
                 <a href={REPOSITORY} target="_blank" rel="noreferrer"><SiGithub size={18} aria-hidden="true" /> View on GitHub</a>
               </div>
             </div>

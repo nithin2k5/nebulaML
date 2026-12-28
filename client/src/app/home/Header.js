@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ArrowDown, ArrowRight, ChevronDown, Menu, X } from "lucide-react";
 import { SiGithub } from "react-icons/si";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -18,6 +19,7 @@ const stages = [
 ];
 // Section links point back to the homepage from any other page.
 const links = [["Workspace", "#workspace"], ["Models", "#models"], ["API", "#api"]];
+const pages = [["Pricing", "/pricing"], ["Docs", DOCS]];
 
 function Section({ home, href, ...props }) {
   return home ? <a href={href} {...props} /> : <Link href={"/" + href} {...props} />;
@@ -63,6 +65,7 @@ function ProductMenu({ current, home }) {
 
 export default function Header({ home = true }) {
   const { user } = useAuth();
+  const path = usePathname();
   const [section, setSection] = useState(null);
   const header = useRef(null);
   const nav = useRef(null);
@@ -108,8 +111,7 @@ export default function Header({ home = true }) {
           {links.map(([name, href]) => (
             <Section key={href} home={home} href={href} data-section={href.slice(1)} aria-current={section === href.slice(1) ? "location" : undefined}>{name}</Section>
           ))}
-          <Link href="/pricing" aria-current={home ? undefined : "page"}>Pricing</Link>
-          <a href={DOCS} target="_blank" rel="noreferrer">Docs</a>
+          {pages.map(([name, href]) => <Link key={href} href={href} aria-current={path === href ? "page" : undefined}>{name}</Link>)}
           <i ref={marker} className={s.marker} style={{ opacity: 0 }} aria-hidden="true" />
         </nav>
         <div className={s.access}>
@@ -128,8 +130,7 @@ export default function Header({ home = true }) {
           <nav aria-label="Mobile" onClick={event => { if (event.target.closest("a")) close(); }}>
             <Section home={home} href="#product">Product</Section>
             {links.map(([name, href]) => <Section key={href} home={home} href={href}>{name}</Section>)}
-            <Link href="/pricing">Pricing</Link>
-            <a href={DOCS} target="_blank" rel="noreferrer">Docs</a>
+            {pages.map(([name, href]) => <Link key={href} href={href} aria-current={path === href ? "page" : undefined}>{name}</Link>)}
             <a href={REPOSITORY} target="_blank" rel="noreferrer">GitHub</a>
           </nav>
           <footer>

@@ -5,7 +5,7 @@ import s from "./home.module.css";
 
 const columns = [
   ["Product", [["Workspace demo", "/#workspace"], ["Model catalogue", "/#models"], ["Prediction API", "/#api"], ["Pricing", "/pricing"]]],
-  ["Documentation", [["Getting started", DOCS], ["API reference", API_REFERENCE], ["Text recognition guide", REPOSITORY + "/blob/HEAD/docs/heat-number-ocr.md"]]],
+  ["Documentation", [["Getting started", DOCS + "#quick-start"], ["Prediction API guide", DOCS + "#prediction-api"], ["API reference", API_REFERENCE], ["Text recognition guide", REPOSITORY + "/blob/HEAD/docs/heat-number-ocr.md"]]],
   ["Open source", [["GitHub", REPOSITORY], ["Issues", REPOSITORY + "/issues"], ["MIT licence", REPOSITORY + "/blob/HEAD/LICENSE"]]],
 ];
 

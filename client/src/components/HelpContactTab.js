@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { API_BASE_URL, SUPPORT_EMAIL } from "@/lib/config";
+import { SUPPORT_EMAIL } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { ArrowRight, Plus } from "lucide-react";
@@ -62,9 +62,9 @@ export default function HelpContactTab({ onNavigate }) {
 
   const quickLinks = [
     {
-      title: "API documentation",
-      description: "Explore REST endpoints and integration examples.",
-      action: () => window.open(`${API_BASE_URL}/docs`, "_blank", "noopener,noreferrer"),
+      title: "Documentation",
+      description: "Guides for labeling, training and calling a model from your code.",
+      action: () => window.open("/docs", "_blank", "noopener,noreferrer"),
     },
     {
       title: "AI assistant",

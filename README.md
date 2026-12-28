@@ -147,6 +147,9 @@ The client will run on `http://localhost:3000`
 
 ## 📖 Usage
 
+The website has a guide at `/docs`. Its text is in `client/src/app/docs/page.js`;
+update it when a limit, a role or the prediction API changes.
+
 Sign-in is passwordless: enter your email and the server sends a one-time code.
 
 Work happens inside a **project** (`/project/<id>`), whose tabs follow the
