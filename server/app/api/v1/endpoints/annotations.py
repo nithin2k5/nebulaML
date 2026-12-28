@@ -1737,10 +1737,16 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
 
 
 @router.get("/datasets/{dataset_id}/auto-label-status/{job_id}")
-async def get_auto_label_status(dataset_id: str, job_id: str):
-    if job_id not in auto_label_jobs:
+async def get_auto_label_status(dataset_id: str, job_id: str, current_user: dict = Depends(get_current_user)):
+    db_dataset = DatasetService.get_metadata(dataset_id)
+    if not db_dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    require_role(dataset_id, current_user["id"], db_dataset["user_id"], "annotator")
+
+    job = auto_label_jobs.get(job_id)
+    if not job or job["dataset_id"] != dataset_id:
         raise HTTPException(status_code=404, detail="Job not found")
-    return auto_label_jobs[job_id]
+    return job
 
 
 @router.post("/auto-label")
@@ -1777,6 +1783,7 @@ async def auto_label_images(
     task_job_id = str(uuid.uuid4())
     _prune_finished_jobs(auto_label_jobs)
     auto_label_jobs[task_job_id] = {
+        "dataset_id": dataset_id,
         "status": "pending",
         "progress": 0,
         "total": len(target_images)
