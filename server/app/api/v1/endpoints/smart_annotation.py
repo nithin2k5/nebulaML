@@ -9,6 +9,7 @@ import numpy as np
 from fastapi import APIRouter, Depends, Form, HTTPException
 
 from app.api.v1.endpoints.auth import get_current_user
+from app.core.access import require_role
 from app.services.database import DatasetService
 from app.services.zero_shot import zero_shot_predict
 
@@ -258,6 +259,14 @@ def _segment_grabcut(img_path, orig_w, orig_h, box_norm,
 
 # ── Endpoint ──────────────────────────────────────────────────────────────────
 
+def _require_annotator(dataset_id: str, user: dict) -> None:
+    """These routes read a project's image and answer with what is in it."""
+    dataset = DatasetService.get_metadata(dataset_id)
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    require_role(dataset_id, user["id"], dataset["user_id"], "annotator")
+
+
 @router.post("/segment")
 async def segment_object(
     dataset_id: str       = Form(...),
@@ -269,6 +278,7 @@ async def segment_object(
     bg_points:  Optional[str] = Form(None),
     current_user: dict    = Depends(get_current_user)
 ):
+    _require_annotator(dataset_id, current_user)
     try:
         images   = DatasetService.get_dataset_images(dataset_id)
         img_data = next((i for i in images if str(i["id"]) == str(image_id)), None)
@@ -432,6 +442,7 @@ async def zero_shot_annotation(
     Zero-shot text-prompt object detection.
     Pass in a text prompt like 'cars' or 'person in red shirt' and it returns bounding boxes.
     """
+    _require_annotator(dataset_id, current_user)
     try:
         images = DatasetService.get_dataset_images(dataset_id)
         img_data = next((i for i in images if str(i["id"]) == str(image_id)), None)
