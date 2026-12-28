@@ -70,6 +70,7 @@ const content = {
       ["Annotator", "Uploads images and videos, labels them, checks dataset health and reviews uncertain predictions."],
       ["Viewer", "Opens the project and calls its live model."],
     ]} />
+    <p>An invitation works once and for seven days. You can cancel it in <b>Team</b> until it is used, and removing someone also ends any invitation they still have.</p>
     <p>An API key acts as the account that made it, with the same role in each project.</p>
   </>,
 

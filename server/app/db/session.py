@@ -747,6 +747,22 @@ def create_tables():
         """)
         logger.info("✓ Table 'project_members' ready")
 
+        # Open invitations. A link works only while its row exists, so using,
+        # cancelling or replacing an invitation is deleting the row.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS project_invitations (
+                id CHAR(36) PRIMARY KEY,
+                dataset_id VARCHAR(255) NOT NULL,
+                email VARCHAR(255) NOT NULL,
+                role ENUM('admin', 'annotator', 'viewer') NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                expires_at DATETIME NOT NULL,
+                FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE,
+                UNIQUE KEY unique_invitation (dataset_id, email)
+            )
+        """)
+        logger.info("✓ Table 'project_invitations' ready")
+
         # Activity logs table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS activity_logs (

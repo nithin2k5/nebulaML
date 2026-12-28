@@ -36,6 +36,7 @@ export default function ProjectTeam({ dataset }) {
     const { token } = useAuth();
     const canInvite = ["owner", "admin"].includes(dataset.your_role);
     const [members, setMembers] = useState([]);
+    const [invitations, setInvitations] = useState([]);
     const [activities, setActivities] = useState([]);
     const [loading, setLoading] = useState(true);
     
@@ -53,6 +54,7 @@ export default function ProjectTeam({ dataset }) {
             if (memRes.ok) {
                 const md = await memRes.json();
                 setMembers(md.members || []);
+                setInvitations(md.invitations || []);
             }
             if (actRes.ok) {
                 const ad = await actRes.json();
@@ -100,35 +102,50 @@ export default function ProjectTeam({ dataset }) {
         }
     };
 
-    const handleRemoveMember = async (userId) => {
-        if (!(await confirm({
-          title: "Remove member",
-          description: "They lose access to this project immediately.",
-          confirmLabel: "Remove",
-        }))) return;
+    const remove = async (url, question, done) => {
+        if (!(await confirm(question))) return;
 
         try {
-            const res = await fetch(API_ENDPOINTS.DATASETS.MEMBER_REMOVE(dataset.id, userId), {
+            const res = await fetch(url, {
                 method: "DELETE",
                 headers: { "Authorization": `Bearer ${token}` }
             });
 
             if (res.ok) {
-                toast.success("Member removed");
-                fetchData();
+                toast.success(done);
             } else {
                 const err = await res.json();
-                toast.error(err.detail || "Failed to remove member");
+                toast.error(err.detail || "That did not work. Try again.");
             }
+            fetchData();
         } catch (e) {
             toast.error("Error: " + e.message);
         }
     };
 
+    const handleRemoveMember = (userId) => remove(API_ENDPOINTS.DATASETS.MEMBER_REMOVE(dataset.id, userId), {
+        title: "Remove member",
+        description: "They lose access to this project immediately.",
+        confirmLabel: "Remove",
+    }, "Member removed");
+
+    const handleCancelInvitation = (invitation) => remove(API_ENDPOINTS.DATASETS.INVITATION(dataset.id, invitation.id), {
+        title: "Cancel invitation",
+        description: `The link sent to ${invitation.email} stops working.`,
+        cancelLabel: "Keep it",
+        confirmLabel: "Cancel invitation",
+    }, "Invitation cancelled");
+
     const formatAction = (log) => {
         switch (log.action) {
             case 'member_added':
                 return `Added ${log.details?.target_email} as ${log.details?.role}`;
+            case 'invite_sent':
+                return `Invited ${log.details?.target_email} as ${log.details?.role}`;
+            case 'invite_cancelled':
+                return `Cancelled the invitation for ${log.details?.target_email}`;
+            case 'member_joined':
+                return `Joined the project as ${log.details?.role}`;
             case 'member_removed':
                 return `Removed user ${log.details?.target_user_id} from the project`;
             case 'class_added':
@@ -192,6 +209,21 @@ export default function ProjectTeam({ dataset }) {
                         ))}
                         {members.length === 0 && <li className="py-5 text-muted-foreground">No team members found.</li>}
                     </ul>
+                    {invitations.length > 0 && <>
+                        <h3 className="section-heading mt-12 border-b border-input pb-4">Waiting for an answer</h3>
+                        <ul>
+                            {invitations.map(invitation => (
+                                <li key={invitation.id} className="flex min-h-[76px] items-center gap-5 border-b py-3">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate text-[17px] font-medium">{invitation.email}</p>
+                                        <p className="text-[15px] text-muted-foreground">Expires {formatDistanceToNow(invitation.expires_at)}</p>
+                                    </div>
+                                    <span className="text-[15px] capitalize">{invitation.role}</span>
+                                    <Button variant="ghost" size="icon" className="hover:text-destructive" aria-label={"Cancel the invitation for " + invitation.email} onClick={() => handleCancelInvitation(invitation)}><Trash2 /></Button>
+                                </li>
+                            ))}
+                        </ul>
+                    </>}
                 </section>
                 <section className="min-w-0">
                     <h3 className="section-heading border-b border-input pb-4">Activity</h3>

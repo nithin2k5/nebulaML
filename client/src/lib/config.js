@@ -35,6 +35,7 @@ export const API_ENDPOINTS = {
         DOWNLOAD_FORMAT: (id, format) => `${API_BASE_URL}/api/annotations/datasets/${id}/download-format?format=${format}`,
         MEMBERS: (id) => `${API_BASE_URL}/api/datasets/${id}/members`,
         MEMBER_REMOVE: (id, userId) => `${API_BASE_URL}/api/datasets/${id}/members/${userId}`,
+        INVITATION: (id, invitationId) => `${API_BASE_URL}/api/datasets/${id}/invitations/${invitationId}`,
         ACTIVITY: (id) => `${API_BASE_URL}/api/datasets/${id}/activity`,
         ACCEPT_INVITE: `${API_BASE_URL}/api/datasets/invites/accept`,
     },
