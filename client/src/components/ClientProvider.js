@@ -15,7 +15,6 @@ export default function ClientProvider({ children }) {
   const pathname = usePathname();
   const project = pathname.startsWith("/project/") && pathname !== "/project/invite";
   const [launcher, setLauncher] = useState(null);
-  // ConfirmProvider wraps AuthProvider so the session-expiry prompt can use it too.
   return (
     <ConfirmProvider>
       <AuthProvider>

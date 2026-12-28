@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 
 const AuthContext = createContext({});
@@ -8,59 +9,17 @@ const AuthContext = createContext({});
 export const useAuth = () => useContext(AuthContext);
 
 import { API_BASE_URL } from "@/lib/config";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import * as session from "@/lib/session";
+
+const SignInAgain = dynamic(() => import("@/components/SignInAgain"), { ssr: false });
+
+// Before any page sends a request.
+session.connect(API_BASE_URL);
 
 const extractError = (detail) => {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) return detail.map((d) => d.msg).join(", ");
   return null;
-};
-
-const getJwtExpSeconds = (jwt) => {
-  try {
-    const parts = jwt.split(".");
-    if (parts.length !== 3) return null;
-    const payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const decoded = JSON.parse(atob(payload.padEnd(payload.length + (4 - (payload.length % 4)) % 4, "=")));
-    if (!decoded || typeof decoded.exp !== "number") return null;
-    return decoded.exp;
-  } catch {
-    return null;
-  }
-};
-
-// Access and refresh tokens are stored together so a single place decides
-// what is persisted. The access token is now short-lived (an hour), and the
-// refresh token is rotated on every use — replaying an old one server-side
-// revokes the whole family.
-//
-// Every localStorage access goes through these helpers. Touching
-// localStorage *throws* — it does not return null — in Safari Private
-// Browsing and wherever site data is blocked. An unguarded read at the top
-// of checkAuth was enough to abort the whole auth check and leave the app on
-// its loading spinner forever for those users.
-const readStored = (key) => {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
-
-const writeStored = (key, value) => {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Session still works for this tab; it just will not survive a reload.
-  }
-};
-
-const removeStored = (key) => {
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    /* nothing to clean up */
-  }
 };
 
 // fetch() has no timeout of its own: if the server accepts the connection
@@ -78,77 +37,47 @@ const fetchWithTimeout = async (url, options = {}, timeoutMs = 10000) => {
 };
 
 export function AuthProvider({ children }) {
-  const confirm = useConfirm();
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
-  const promptRef = useRef(0);
+  const [expired, setExpired] = useState(false);
 
-  const storeTokens = useCallback((accessToken, refreshToken) => {
-    if (accessToken) {
-      writeStored("token", accessToken);
-      setToken(accessToken);
-    }
-    if (refreshToken) writeStored("refresh_token", refreshToken);
-    else removeStored("refresh_token");
+  // The token given to pages stays the same while the same account is signed
+  // in. lib/session.js puts the newest one in every request, so renewing it
+  // never makes a page load its data again.
+  const signIn = useCallback((data) => {
+    session.startSession(data);
+    setToken(now => now && session.sameUser(now, data.access_token) ? now : data.access_token);
+    setUser(now => now?.id === data.user.id ? now : data.user);
   }, []);
 
-  const clearTokens = useCallback(() => {
-    setUser(null);
-    removeStored("token");
-    removeStored("refresh_token");
+  const signOut = useCallback((everywhere) => {
+    session.endSession({ everywhere });
+    setExpired(false);
     setToken(null);
+    setUser(null);
   }, []);
 
-  // Exchange the refresh token for a new pair. Returns the new access token,
-  // or null when the session is genuinely over and the user must sign in.
-  const refreshSession = useCallback(async () => {
-    const refreshToken = readStored("refresh_token");
-    if (!refreshToken) return null;
-    try {
-      const response = await fetchWithTimeout(`${API_BASE_URL}/api/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: refreshToken }),
-      });
-      if (!response.ok) {
-        // 401 means rotated, revoked or expired — none of it recoverable here.
-        if (response.status === 401) clearTokens();
-        return null;
-      }
-      const data = await response.json();
-      storeTokens(data.access_token, data.refresh_token);
-      setUser(data.user || null);
-      return data.access_token || null;
-    } catch {
-      return null;
-    }
-  }, [storeTokens, clearTokens]);
+  useEffect(() => session.listen({
+    onRenew: next => setUser(now => now && next && now.role !== next.role ? { ...now, ...next } : now),
+    onExpire: () => setExpired(true),
+    onResume: () => setExpired(false),
+    onSignOut: () => signOut(false),
+  }), [signOut]);
 
-  const extendSession = useCallback(async () => {
-    if (!token) return { success: false, error: "No token" };
-    try {
-      const response = await fetchWithTimeout(`${API_BASE_URL}/api/auth/extend-session`, {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${token}`
-        }
-      });
-
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(extractError(err.detail) || "Failed to extend session");
-      }
-
-      const data = await response.json();
-      storeTokens(data.access_token, data.refresh_token);
-      setUser(data.user || null);
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error.message };
-    }
-  }, [token, storeTokens]);
+  useEffect(() => {
+    session.setActive(!!user);
+    if (!user) return;
+    const renew = () => { if (!document.hidden) void session.keepAlive(); };
+    const interval = setInterval(renew, 30000);
+    // A laptop that was asleep wakes up with an old token.
+    document.addEventListener("visibilitychange", renew);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", renew);
+    };
+  }, [user]);
 
   // Resolving this is what takes the app off its loading screen, so every path
   // through it — including a thrown storage error or a request that never
@@ -157,37 +86,38 @@ export function AuthProvider({ children }) {
   // the app could sit on the spinner indefinitely.
   const checkAuth = useCallback(async () => {
     try {
-      const defaultToken = readStored("token");
-      if (!defaultToken) {
+      const saved = session.savedToken();
+      if (!saved) {
         setToken(null);
         setUser(null);
         return;
       }
 
+      // An old access token is renewed on the way.
       const response = await fetchWithTimeout(`${API_BASE_URL}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${defaultToken}` },
+        headers: { Authorization: `Bearer ${saved}` },
       });
 
       if (response.ok) {
         const account = await response.json();
-        setToken(defaultToken);
+        setToken(now => now || session.freshToken(saved));
         setUser(account);
+      } else if (session.isActive()) {
+        return; // a later check, for a page that is already open
+      } else if (response.status === 401 && !session.canRenew()) {
+        signOut(false);
       } else {
-        // The access token is stale. It is short-lived now, so this is the
-        // normal path on any page load more than an hour after sign-in —
-        // try the refresh token before bouncing the user to /login.
-        const renewed = await refreshSession();
-        if (!renewed) clearTokens();
+        setUser(null); // the server has a problem: the saved session may still be good
       }
     } catch (error) {
       // AbortError (the timeout) lands here too, and is the common case when
       // the backend is down or still starting.
       console.error("Auth check failed:", error);
-      clearTokens();
+      if (!session.isActive()) setUser(null);
     } finally {
       setLoading(false);
     }
-  }, [refreshSession, clearTokens]);
+  }, [signOut]);
 
   const authCheckStarted = useRef(false);
 
@@ -198,48 +128,6 @@ export function AuthProvider({ children }) {
     authCheckStarted.current = true;
     checkAuth();
   }, [checkAuth]);
-
-  useEffect(() => {
-    if (!token) return;
-    if (loading) return;
-
-    const thresholdSeconds = Number(process.env.NEXT_PUBLIC_SESSION_EXTEND_THRESHOLD_SECONDS || (5 * 60));
-    const pollMs = 30000;
-    const interval = setInterval(async () => {
-      const exp = getJwtExpSeconds(token);
-      if (!exp) return;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const remaining = exp - nowSec;
-      if (remaining > thresholdSeconds) return;
-      if (Date.now() - promptRef.current < pollMs) return;
-      promptRef.current = Date.now();
-
-      // Access tokens now expire hourly rather than weekly, so prompting on
-      // every expiry would nag. Renew silently while the refresh token is
-      // still good; only fall back to the prompt when it is not.
-      const renewed = await refreshSession();
-      if (renewed) return;
-
-      if (remaining <= 0) {
-        clearTokens();
-        setUser(null);
-        return;
-      }
-      const ok = await confirm({
-        title: "Session expiring",
-        description: "Your session expires shortly. Extend it to stay signed in.",
-        confirmLabel: "Extend session",
-        cancelLabel: "Sign out",
-        variant: "default",
-      });
-      if (!ok || !(await extendSession()).success) {
-        clearTokens();
-        setUser(null);
-      }
-    }, pollMs);
-
-    return () => clearInterval(interval);
-  }, [token, loading, router, confirm, clearTokens, extendSession, refreshSession]);
 
   const login = async (email) => {
     try {
@@ -259,9 +147,7 @@ export function AuthProvider({ children }) {
       const data = await response.json();
       
       if (data.access_token) {
-        storeTokens(data.access_token, data.refresh_token);
-
-        setUser(data.user);
+        signIn(data);
         return { success: true, isFastPass: true };
       }
 
@@ -308,9 +194,7 @@ export function AuthProvider({ children }) {
       }
 
       const data = await response.json();
-      storeTokens(data.access_token, data.refresh_token);
-
-      setUser(data.user);
+      signIn(data);
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -341,8 +225,10 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     // Revoke the refresh token server-side; without this it stays usable for
     // its full lifetime even after the client forgets it.
-    const refreshToken = readStored("refresh_token");
-    const accessToken = readStored("token");
+    // The refresh token that is given up has to be the newest one.
+    await session.keepAlive();
+    const { access: accessToken, refresh: refreshToken } = session.current();
+    session.setActive(false);
     if (accessToken) {
       try {
         await fetchWithTimeout(`${API_BASE_URL}/api/auth/logout`, {
@@ -357,8 +243,7 @@ export function AuthProvider({ children }) {
         // Sign the user out locally regardless of whether the call lands.
       }
     }
-    clearTokens();
-    setUser(null);
+    signOut(true);
     router.push("/login");
   };
 
@@ -379,8 +264,6 @@ export function AuthProvider({ children }) {
     register,
     verifyOtp,
     resendOtp,
-    extendSession,
-    refreshSession,
     logout,
     hasPermission,
     isAdmin,
@@ -390,6 +273,7 @@ export function AuthProvider({ children }) {
   return (
     <AuthContext.Provider value={value}>
       {children}
+      {expired && user && <SignInAgain />}
     </AuthContext.Provider>
   );
 }

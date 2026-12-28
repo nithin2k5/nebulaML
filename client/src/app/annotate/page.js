@@ -205,6 +205,10 @@ function AnnotationToolContent() {
       });
   }, [images, filterStatus]);
 
+  // Only another image changes this: a renewed token must not load the same one again.
+  const shownFile = images[currentImageIndex]?.filename;
+  const imageUrl = useMemo(() => shownFile && API_ENDPOINTS.ANNOTATIONS.GET_IMAGE(datasetId, shownFile, token), [datasetId, shownFile, token]);
+
   const currentFilteredIndex = useMemo(() =>
     filteredImages.findIndex(img => img.originalIndex === currentImageIndex),
     [filteredImages, currentImageIndex]);
@@ -2354,7 +2358,7 @@ function AnnotationToolContent() {
                   <WorkspaceImage
                     ref={imageRef}
                     loading="eager"
-                    src={API_ENDPOINTS.ANNOTATIONS.GET_IMAGE(datasetId, currentImage.filename, token)}
+                    src={imageUrl}
                     alt="Annotate"
                     className="hidden"
                     onLoad={(e) => {
