@@ -1072,7 +1072,10 @@ def delete_user(
     user_id: int,
     current_user: dict = Depends(require_permission(Permission.MANAGE_USERS))
 ):
-    """Delete a user, their projects and every file those hold (Admin only)"""
+    """Delete a user, their projects and every file those hold (Admin only).
+
+    Models they trained in somebody else's project go to that project's owner.
+    """
     if user_id == current_user["id"]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1099,9 +1102,23 @@ def delete_user(
                 detail="Training is still running for this account. Cancel it first."
             )
         with db_cursor(commit=True) as cursor:
+            # Runs trained in someone else's project stay with that project.
+            # Deleting the user would delete them and lose the owner the models.
+            cursor.execute("""
+                SELECT j.id, d.user_id FROM training_jobs j JOIN datasets d ON d.id = j.dataset_id
+                WHERE j.user_id = %s AND NOT (d.user_id <=> %s) FOR UPDATE
+            """, (user_id, user_id))
+            kept = dict(cursor.fetchall())
+            for job_id, owner_id in kept.items():
+                cursor.execute("UPDATE training_jobs SET user_id = %s WHERE id = %s", (owner_id, job_id))
             cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
             if not cursor.rowcount:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        for job_id, job in list(training.training_jobs.items()):
+            if job_id in kept:
+                job["user_id"] = kept[job_id]
+            elif job.get("user_id") == user_id:
+                training.training_jobs.pop(job_id, None)
     except HTTPException:
         raise
     except Exception as e:

@@ -61,11 +61,19 @@ def files(isolated_mysql, monkeypatch, tmp_path):
 
 @pytest.mark.integration
 def test_deleting_an_account_removes_only_its_files(files, isolated_mysql):
+    training.training_jobs.update({
+        "d1": {"user_id": 1, "dataset_id": "d", "status": "completed"},
+        "e1": {"user_id": 1, "dataset_id": "e", "status": "completed"},
+    })
     assert auth.delete_user(1, ADMIN) == {"message": "User deleted successfully"}
     # d2 is the other user's run, and e1 was trained on the other user's images.
     assert files() == ["e", "job_d2", "job_e1", "job_e2", "se", "ve"]
     isolated_mysql.execute("SELECT id FROM datasets")
     assert isolated_mysql.fetchall() == [("e",)]
+    # e1 now belongs to the project's owner, in the database and in memory.
+    isolated_mysql.execute("SELECT id, user_id FROM training_jobs ORDER BY id")
+    assert isolated_mysql.fetchall() == [("d2", 2), ("e1", 2), ("e2", 2)]
+    assert training.training_jobs == {"e1": {"user_id": 2, "dataset_id": "e", "status": "completed"}}
 
 
 @pytest.mark.integration
