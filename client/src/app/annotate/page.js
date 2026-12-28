@@ -21,6 +21,8 @@ import {
 import { Choice } from "@/components/ui/page";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
+import { colorOfClass, labelsFromText } from "@/lib/boxes";
+
 // --- Real-time annotation validation ---
 const BOX_VALIDATION = {
   MIN_SIZE_PX: 10,
@@ -117,6 +119,7 @@ function AnnotationToolContent() {
   // Signature of the annotation state the server last accepted, or null before
   // anything has loaded. Auto-save runs only when the current state differs.
   const savedSnapshotRef = useRef(null);
+  const openImageRef = useRef(null);
   const requestNumber = useRef(0);
   const saving = useRef(false);
   const retryStatus = useRef(null);
@@ -566,6 +569,7 @@ function AnnotationToolContent() {
     setReviewStatus('unlabeled');
 
     const img = images[index];
+    openImageRef.current = img.id;
     const request = ++requestNumber.current;
     setLoadFailed(false);
     setSaveStatus(null);
@@ -865,6 +869,11 @@ function AnnotationToolContent() {
     }
     if (!images[currentImageIndex] || !dataset) return;
 
+    if (!dataset.classes?.length) {
+      toast.warning("Add a class to this project first.");
+      return;
+    }
+
     setIsZeroShotLoading(true);
     try {
       const img = images[currentImageIndex];
@@ -879,31 +888,20 @@ function AnnotationToolContent() {
         body: form,
       });
 
-      if (!res.ok) throw new Error("Zero-shot annotation failed");
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error("The search did not work. Try again.");
+      // The answer is about the image that was open when it was asked for.
+      if (openImageRef.current !== img.id) return;
 
-      if (data.success && data.detections) {
-        const newBoxes = data.detections.map(det => {
-          let className = dataset?.classes?.[selectedClass] || "object";
-          return {
-            x: det.bbox[0],
-            y: det.bbox[1],
-            width: det.box_width,
-            height: det.box_height,
-            class_name: className,
-            type: 'box',
-            algo_version: 'florence-2'
-          };
-        });
-
-        if (newBoxes.length > 0) {
-          boxesRef.current = [...boxesRef.current, ...newBoxes];
-          setBoxes(boxesRef.current);
-          drawCanvas();
-          toast.success(`Found ${newBoxes.length} object${newBoxes.length === 1 ? "" : "s"} for "${zeroShotPrompt}"`);
-        } else {
-          toast.info(`No objects found for "${zeroShotPrompt}"`);
-        }
+      const newBoxes = labelsFromText(data.detections, zeroShotPrompt, dataset.classes, selectedClass);
+      if (newBoxes.length > 0) {
+        setBoxHistory(prev => [...prev, boxesRef.current]);
+        boxesRef.current = [...boxesRef.current, ...newBoxes];
+        setBoxes(boxesRef.current);
+        drawCanvas();
+        toast.success(`Added ${newBoxes.length} label${newBoxes.length === 1 ? "" : "s"} as "${newBoxes[0].class_name}"`);
+      } else {
+        toast.info(`No objects found for "${zeroShotPrompt}"`);
       }
     } catch (err) {
       toast.error(err.message || 'Search failed');
@@ -1473,23 +1471,6 @@ function AnnotationToolContent() {
     }
   };
 
-  // Color palette for classes
-  const getClassColor = useCallback((classId) => {
-    const colors = [
-      { stroke: '#6366f1', fill: 'rgba(99,102,241,0.35)' },    // indigo
-      { stroke: '#f43f5e', fill: 'rgba(244,63,94,0.35)' },     // rose
-      { stroke: '#10b981', fill: 'rgba(16,185,129,0.35)' },    // emerald
-      { stroke: '#f59e0b', fill: 'rgba(245,158,11,0.35)' },    // amber
-      { stroke: '#8b5cf6', fill: 'rgba(139,92,246,0.35)' },    // violet
-      { stroke: '#06b6d4', fill: 'rgba(6,182,212,0.35)' },     // cyan
-      { stroke: '#ec4899', fill: 'rgba(236,72,153,0.35)' },    // pink
-      { stroke: '#84cc16', fill: 'rgba(132,204,22,0.35)' },    // lime
-      { stroke: '#ef4444', fill: 'rgba(239,68,68,0.35)' },     // red
-      { stroke: '#3b82f6', fill: 'rgba(59,130,246,0.35)' },    // blue
-    ];
-    return colors[classId % colors.length];
-  }, []);
-
   const drawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     const img = imageRef.current;
@@ -1521,7 +1502,7 @@ function AnnotationToolContent() {
 
       // Draw existing boxes with colored fills using the latest ref state
       boxesRef.current.forEach((box, index) => {
-        const color = getClassColor(box.class_id);
+        const color = colorOfClass(box.class_id);
         const isSelected = index === selectedBoxIndex;
         const isHovered = index === hoveredBoxIndex;
 
@@ -1611,7 +1592,7 @@ function AnnotationToolContent() {
       // Draw current polygon being drawn (read ref so paint matches clicks before React re-renders)
       const livePoly = currentPointsRef.current;
       if (activeTool === 'polygon' && livePoly.length > 0) {
-        const color = getClassColor(selectedClass) || { stroke: '#8b5cf6', fill: 'rgba(139, 92, 246, 0.3)' };
+        const color = colorOfClass(selectedClass);
         ctx.strokeStyle = color.stroke;
         ctx.lineWidth = 2 * scale;
         ctx.fillStyle = color.fill;
@@ -1795,7 +1776,7 @@ function AnnotationToolContent() {
     } catch (error) {
       console.error("Error drawing canvas:", error);
     }
-  }, [currentBox, isDrawing, getClassColor]);
+  }, [currentBox, isDrawing]);
 
   useEffect(() => {
     if (canvasRef.current && imageRef.current?.complete) drawCanvas();
@@ -2279,6 +2260,7 @@ function AnnotationToolContent() {
                 <label htmlFor="find-prompt" className={groupTitle + " block"}>Find by text</label>
                 <Input id="find-prompt" value={zeroShotPrompt} onChange={e => setZeroShotPrompt(e.target.value)} placeholder="Such as red shirt" />
                 <Button type="submit" size="sm" className="mt-2 w-full" disabled={isZeroShotLoading}>{isZeroShotLoading ? "Searching…" : "Find objects"}</Button>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">What it finds gets the class with that name, or the class chosen below.</p>
               </form>
             ) : (
               <p className={group + " text-sm leading-relaxed text-muted-foreground"}>
@@ -2294,7 +2276,7 @@ function AnnotationToolContent() {
               <h2 className={groupTitle}>{annotationType === 'classification' ? 'Labels for this image' : 'Classes'}</h2>
               <div className="-mx-2">
                 {dataset?.classes?.map((cls, idx) => {
-                  const color = getClassColor(idx);
+                  const color = colorOfClass(idx);
                   const isAssigned = annotationType === 'classification' && boxes.some(b => b.class_name === cls);
                   const isCurrent = annotationType === 'classification' ? isAssigned : selectedClass === idx;
 
@@ -2549,7 +2531,7 @@ function AnnotationToolContent() {
                 <ul className="mt-2 border-t">
                   {boxes.map((box, index) => (
                     <li key={index} className="flex items-start gap-3 border-b py-3">
-                      <span aria-hidden="true" className="mt-1.5 h-3 w-3 shrink-0" style={{ backgroundColor: getClassColor(box.class_id).stroke }} />
+                      <span aria-hidden="true" className="mt-1.5 h-3 w-3 shrink-0" style={{ backgroundColor: colorOfClass(box.class_id).stroke }} />
                       <div className="min-w-0 flex-1">
                         <p className="flex items-baseline justify-between gap-2">
                           <span className="truncate text-[15px] font-medium">{box.class_name}</span>
