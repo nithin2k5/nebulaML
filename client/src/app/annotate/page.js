@@ -21,15 +21,7 @@ import {
 import { Choice } from "@/components/ui/page";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-import { colorOfClass, labelsFromText } from "@/lib/boxes";
-
-// --- Real-time annotation validation ---
-const BOX_VALIDATION = {
-  MIN_SIZE_PX: 10,
-  MIN_ASPECT_RATIO: 0.05,  // prevents extreme slivers
-  MAX_ASPECT_RATIO: 20.0,
-  MIN_RELATIVE_SIZE: 0.001, // box must be >= 0.1% of image area
-};
+import { colorOfClass, fitBox, labelsFromText, labelsToSave } from "@/lib/boxes";
 
 // Filmstrip geometry. Thumbnails are a fixed 48px wide with a 4px gap, so the
 // virtualised window can be computed exactly: spacers stand in for what is
@@ -43,33 +35,6 @@ const THUMB_OVERSCAN = 8;
 // compares against this rather than trying to infer intent from saveStatus.
 const annotationSignature = (boxList, status, split, type) =>
   JSON.stringify({ status, boxes: boxList, split: split || null, type });
-
-function validateBox(box, imageWidth, imageHeight) {
-  const errors = [];
-  const { x, y, width, height } = box;
-  if (imageWidth > 0 && imageHeight > 0) {
-    // Clamp coordinates to image boundaries rather than failing
-    box.x = Math.max(0, Math.min(x, imageWidth));
-    box.y = Math.max(0, Math.min(y, imageHeight));
-    box.width = Math.min(width, imageWidth - box.x);
-    box.height = Math.min(height, imageHeight - box.y);
-    
-    const relSize = (box.width * box.height) / (imageWidth * imageHeight);
-    if (relSize < BOX_VALIDATION.MIN_RELATIVE_SIZE) {
-      errors.push("Box is too small (< 0.1% of image area).");
-    }
-  }
-  if (width < BOX_VALIDATION.MIN_SIZE_PX || height < BOX_VALIDATION.MIN_SIZE_PX) {
-    errors.push(`Box is too small (minimum ${BOX_VALIDATION.MIN_SIZE_PX}px per side).`);
-  }
-  if (width > 0 && height > 0) {
-    const ar = width / height;
-    if (ar < BOX_VALIDATION.MIN_ASPECT_RATIO || ar > BOX_VALIDATION.MAX_ASPECT_RATIO) {
-      errors.push("Extreme proportions, probably an accidental stroke.");
-    }
-  }
-  return errors;
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1250,7 +1215,13 @@ function AnnotationToolContent() {
         };
       } else if (dragOffset.type === 'move') {
         if (!box.type || box.type === 'box' || box.type === 'joint') {
-          newBoxes[boxIdx] = { ...box, x: x - dragOffset.dx, y: y - dragOffset.dy };
+          // Kept on the image, since saving cuts off what sticks out.
+          const { width, height } = canvasRef.current;
+          newBoxes[boxIdx] = {
+            ...box,
+            x: Math.max(0, Math.min(x - dragOffset.dx, width - box.width)),
+            y: Math.max(0, Math.min(y - dragOffset.dy, height - box.height)),
+          };
         } else if ((box.type === 'polygon' || box.type === 'line') && dragOffset.x !== undefined) {
           const dx = x - dragOffset.x;
           const dy = y - dragOffset.y;
@@ -1402,35 +1373,25 @@ function AnnotationToolContent() {
     const width = x - startPos.x;
     const height = y - startPos.y;
 
-    if (Math.abs(width) > 5 && Math.abs(height) > 5) {
-      const className = (dataset.classes && dataset.classes[selectedClass]) ? dataset.classes[selectedClass] : `class_${selectedClass}`;
-      const candidateBox = {
-        type: 'box',
-        x: width < 0 ? startPos.x + width : startPos.x,
-        y: height < 0 ? startPos.y + height : startPos.y,
-        width: Math.abs(width),
-        height: Math.abs(height),
-        class_id: selectedClass,
-        class_name: className,
-      };
+    // Shorter than this on the screen is a click that slipped. Any other size
+    // is allowed, because small objects need labels too.
+    const slip = Math.max(2, 4 * canvasRef.current.width / canvasRef.current.getBoundingClientRect().width);
+    const drawn = Math.abs(width) >= slip && Math.abs(height) >= slip && fitBox({
+      type: 'box',
+      x: Math.min(startPos.x, x),
+      y: Math.min(startPos.y, y),
+      width: Math.abs(width),
+      height: Math.abs(height),
+      class_id: selectedClass,
+      class_name: dataset.classes?.[selectedClass] || `class_${selectedClass}`,
+    }, canvasRef.current.width, canvasRef.current.height);
 
-      const validationErrors = validateBox(
-        candidateBox,
-        imageRef.current?.naturalWidth || 0,
-        imageRef.current?.naturalHeight || 0
-      );
-
-      if (validationErrors.length > 0) {
-        validationErrors.slice(0, 2).forEach(err => toast.error(err));
-        setCurrentBox(null);
-        drawCanvas();
-      } else {
-        setBoxHistory(prev => [...prev, boxesRef.current]);
-        const newBoxes = [...boxesRef.current, candidateBox];
-        boxesRef.current = newBoxes;
-        setBoxes(newBoxes);
-        setTimeout(() => { setCurrentBox(null); drawCanvas(); }, 0);
-      }
+    if (drawn) {
+      setBoxHistory(prev => [...prev, boxesRef.current]);
+      const newBoxes = [...boxesRef.current, drawn];
+      boxesRef.current = newBoxes;
+      setBoxes(newBoxes);
+      setTimeout(() => { setCurrentBox(null); drawCanvas(); }, 0);
     } else {
       setCurrentBox(null);
       drawCanvas();
@@ -1805,17 +1766,11 @@ function AnnotationToolContent() {
 
     const img = images[currentImageIndex];
 
-    // Pre-save validation: filter out any invalid boxes and warn the user
     const allBoxes = boxesRef.current;
-    const validBoxes = allBoxes.filter(b => {
-      if (b.type === 'polygon' || b.type === 'line' || b.type === 'joint') return true;
-      return validateBox(b, naturalWidth, naturalHeight).length === 0;
-    });
-    if (validBoxes.length < allBoxes.length) {
-      const skipped = allBoxes.length - validBoxes.length;
-      toast.warning(`${skipped} invalid box${skipped !== 1 ? "es" : ""} were not saved.`);
-      boxesRef.current = validBoxes;
-      setBoxes(validBoxes);
+    const fitted = labelsToSave(allBoxes, annotationType, naturalWidth, naturalHeight);
+    if (fitted.length !== allBoxes.length || fitted.some((box, i) => box !== allBoxes[i])) {
+      boxesRef.current = fitted;
+      setBoxes(fitted);
     }
 
     // Determine status: if override provided use it, otherwise keep current status unless it was 'predicted'/'unlabeled' then promote to 'annotated'

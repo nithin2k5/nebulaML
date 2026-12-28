@@ -18,3 +18,17 @@ export function labelsFromText(detections, text, classes, selected) {
     class_id: classId, class_name: classes[classId], algo_version: "florence-2",
   }));
 }
+
+/** The part of a box that is on the image, or null if nothing of it is. The size never matters. */
+export function fitBox(box, imageWidth, imageHeight) {
+  const left = Math.max(0, box.x), top = Math.max(0, box.y);
+  const width = Math.min(box.x + box.width, imageWidth) - left;
+  const height = Math.min(box.y + box.height, imageHeight) - top;
+  if (!(width > 0 && height > 0)) return null;
+  const inside = left === box.x && top === box.y && box.x + box.width <= imageWidth && box.y + box.height <= imageHeight;
+  return inside ? box : { ...box, x: left, y: top, width, height };
+}
+
+/** What to save: plain boxes cut to the image, everything else as it is. */
+export const labelsToSave = (labels, type, width, height) => type === "classification" ? labels
+  : labels.map(label => !label.type || label.type === "box" ? fitBox(label, width, height) : label).filter(Boolean);
