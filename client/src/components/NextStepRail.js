@@ -34,7 +34,7 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate, role }
         } catch { /* nothing to persist to; the toggle still works this session */ }
     };
 
-    if (!stepStates) return null;
+    if (!stepStates || role === "viewer") return null;
 
     const steps = visibleSteps(role);
     const next = nextStep(stepStates, steps);
@@ -51,32 +51,32 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate, role }
     const headline = next
         ? onNextStep
             ? next.label
-            : `Next: ${next.label}`
+            : "Next step"
         : "Nothing waiting on you";
     const detail = next
         ? stepStates[next.id]?.reason || next.blurb
         : "Every step that can be done has been.";
 
     return (
-        <div className="px-3 sm:px-6 py-2 bg-violet-500/10 border-b border-violet-500/30">
+        <div className="px-3 sm:px-6 py-2 bg-accent border-b border-primary/10">
             <div className="max-w-7xl mx-auto flex items-center gap-2 sm:gap-4">
 
                 <div className="flex items-center gap-2 shrink-0">
                     <StateIcon
-                        className={`w-4 h-4 text-violet-400 ${stepStates[next?.id]?.state === STATE.ACTIVE ? "animate-spin" : ""}`}
+                        className={`w-4 h-4 text-primary ${stepStates[next?.id]?.state === STATE.ACTIVE ? "animate-spin" : ""}`}
                     />
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-violet-400 hidden lg:inline">
+                    <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-primary hidden lg:inline">
                         Guide
                     </span>
                 </div>
 
                 <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                    <p className="text-sm text-white">
-                        <span className="font-semibold">{headline}</span>
-                        {detail && !collapsed && <span className="hidden md:inline text-gray-300"> — {detail}</span>}
+                    <p className="text-sm text-foreground">
+                        <span className="font-semibold">{headline}{next && !onNextStep && <span className="hidden md:inline"> · {next.label}</span>}</span>
+                        {detail && !collapsed && <span className="hidden md:inline text-foreground"> — {detail}</span>}
                     </p>
                     {!collapsed && (
-                        <div className="flex items-center gap-x-3 gap-y-1 flex-wrap pt-1">
+                        <div className="hidden md:flex items-center gap-x-3 gap-y-1 flex-wrap pt-1">
                             {PIPELINE_PHASES.map((phase) => {
                                 const inPhase = steps.filter((s) => s.phase === phase.id);
                                 if (!inPhase.length) return null;
@@ -94,19 +94,19 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate, role }
                                         title={phase.blurb}
                                     >
                                         {complete ? (
-                                            <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                                            <Check className="w-3 h-3 text-emerald-700 shrink-0" />
                                         ) : blocked ? (
-                                            <Lock className="w-3 h-3 text-gray-600 shrink-0" />
+                                            <Lock className="w-3 h-3 text-muted-foreground shrink-0" />
                                         ) : (
-                                            <span className="w-2 h-2 bg-violet-400 shrink-0" />
+                                            <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
                                         )}
                                         <span
                                             className={
                                                 complete
-                                                    ? "text-emerald-400"
+                                                    ? "text-emerald-700"
                                                     : blocked
-                                                      ? "text-gray-600"
-                                                      : "text-gray-300"
+                                                      ? "text-muted-foreground"
+                                                      : "text-foreground"
                                             }
                                         >
                                             {phase.label} {done}/{inPhase.length}
@@ -120,7 +120,7 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate, role }
 
                 {next && !onNextStep && (
                     <Button size="sm" className="shrink-0" onClick={() => onNavigate?.(next.id)}>
-                        Go to {next.label}
+                        {next.label} <ArrowRight aria-hidden="true" />
                     </Button>
                 )}
 
@@ -129,7 +129,7 @@ export default function NextStepRail({ stepStates, activeTab, onNavigate, role }
                     size="icon"
                     aria-label={collapsed ? "Expand the guide" : "Collapse the guide"}
                     aria-expanded={!collapsed}
-                    className="w-7 h-7 shrink-0 rounded-none border border-transparent hover:border-violet-500"
+                    className="hidden md:inline-flex w-8 h-8 shrink-0 rounded-lg border border-transparent hover:border-primary"
                     onClick={toggle}
                 >
                     {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}

@@ -1,4 +1,6 @@
 "use client";
+import ProtectedRoute from "@/components/ProtectedRoute";
+import StatusPage from "@/components/StatusPage";
 import WorkspaceImage from "@/components/WorkspaceImage";
 import AnnotationControls from "@/components/AnnotationControls";
 
@@ -519,10 +521,13 @@ function AnnotationToolContent() {
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
+  const [datasetFailed, setDatasetFailed] = useState(false);
   const fetchDataset = useCallback(async () => {
     if (!datasetId || !token) return;
     try {
+      setDatasetFailed(false);
       const response = await fetch(API_ENDPOINTS.DATASETS.GET(datasetId), {
+        signal: AbortSignal.timeout(15000),
         headers: { "Authorization": `Bearer ${token}` }
       });
       if (!response.ok) throw new Error(`Failed to fetch dataset: ${response.status}`);
@@ -535,9 +540,10 @@ function AnnotationToolContent() {
       if (first >= 0) setCurrentImageIndex(first);
     } catch (error) {
       console.error("Error fetching dataset:", error);
-      showToast("Error loading dataset. Make sure backend is running.", 'error');
+      setDatasetFailed(true);
+      toast.error("Could not load the project.");
     }
-  }, [datasetId, token, showToast, initialFilter]);
+  }, [datasetId, token, initialFilter]);
 
   useEffect(() => {
     if (datasetId) {
@@ -2041,9 +2047,19 @@ function AnnotationToolContent() {
     return acc;
   }, { all: 0, unlabeled: 0, predicted: 0, annotated: 0, reviewed: 0 }), [images]);
 
+  if (!datasetId || (!dataset && datasetFailed)) {
+    return (
+      <StatusPage icon={AlertTriangle} title={datasetId ? "Project unavailable" : "Choose a project"}
+        href="/dashboard?tab=datasets" label="Open projects"
+        action={datasetId && <Button onClick={fetchDataset}>Try again</Button>}>
+        {datasetId ? "Check your connection or ask the owner to confirm your access." : "Open a project to start labeling its images."}
+      </StatusPage>
+    );
+  }
+
   if (!dataset) {
     return (
-      <div className="min-h-screen bg-black text-foreground flex items-center justify-center">
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
         <div className="text-center">
           <div className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4" />
           <p className="text-muted-foreground">Loading dataset...</p>
@@ -2054,7 +2070,7 @@ function AnnotationToolContent() {
 
   if (!dataset.classes || dataset.classes.length === 0) {
     return (
-      <div className="min-h-screen bg-black text-foreground flex items-center justify-center">
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
         <div className="text-center">
           <p className="text-muted-foreground mb-4">Error: Dataset has no classes defined</p>
           <Button onClick={() => router.push('/dashboard')} className="bg-primary hover:bg-primary/90">
@@ -2068,19 +2084,19 @@ function AnnotationToolContent() {
   const currentImage = images[currentImageIndex];
 
   return (
-    <div className="h-[100dvh] bg-black text-foreground overflow-hidden flex flex-col">
+    <div className="h-[100dvh] bg-background text-foreground overflow-hidden flex flex-col">
       {/* Toast Notification */}
       {toastMessage && (
         <div className={`fixed top-4 right-4 z-[100] px-4 py-3 rounded-xl shadow-2xl text-sm font-medium animate-slide-up backdrop-blur-xl border ${toastMessage.type === 'error'
-          ? 'bg-red-500/20 border-red-500/30 text-red-200'
-          : 'bg-emerald-500/20 border-emerald-500/30 text-emerald-200'
+          ? 'bg-red-500/20 border-red-500/30 text-red-700'
+          : 'bg-emerald-500/20 border-emerald-500/30 text-emerald-700'
           }`}>
           {toastMessage.message}
         </div>
       )}
 
       {/* Header */}
-      <header className="border-b border-white/5 bg-zinc-950/90 backdrop-blur-xl shrink-0 z-40 py-2">
+      <header className="border-b border-border bg-card backdrop-blur-xl shrink-0 z-40 py-2">
         <div className="px-4 h-full">
           <div className="flex flex-wrap gap-2 items-center justify-between h-full">
             <div className="flex items-center gap-3">
@@ -2092,19 +2108,19 @@ function AnnotationToolContent() {
                 }}
                 variant="ghost"
                 size="sm"
-                className="text-gray-400 hover:text-white"
+                className="text-muted-foreground hover:text-primary"
               >
                 <ChevronLeft className="mr-1" />
                 Back
               </Button>
-              <div className="h-6 w-px bg-white/10" />
+              <div className="h-6 w-px bg-muted" />
               <div>
                 <h1 className="max-w-44 truncate text-sm font-semibold">{dataset?.name || 'Loading...'}</h1>
                 <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-                  <span className={filterStatus !== 'all' ? 'text-indigo-400 font-medium' : ''}>
+                  <span className={filterStatus !== 'all' ? 'text-primary font-medium' : ''}>
                     {currentFilteredIndex + 1} / {filteredImages.length}
                   </span>
-                  {filterStatus !== 'all' && <span className="text-gray-600 text-[10px] uppercase">({filterStatus})</span>}
+                  {filterStatus !== 'all' && <span className="text-muted-foreground text-[11px] uppercase">({filterStatus})</span>}
                   {selectedSplit && <span className="ml-1">• <span className="capitalize">{selectedSplit}</span></span>}
                 </p>
               </div>
@@ -2118,16 +2134,16 @@ function AnnotationToolContent() {
                   Retry save
                 </Button>
               ) : saveStatus && (
-                <span role="status" className="text-xs text-zinc-300">{saveStatus === "saving" ? "Saving…" : "Saved"}</span>
+                <span role="status" className="text-xs text-foreground">{saveStatus === "saving" ? "Saving…" : "Saved"}</span>
               )}
-              {stats && <span className="hidden text-xs text-zinc-400 lg:inline">{stats.annotated_images}/{stats.total_images} done</span>}
+              {stats && <span className="hidden text-xs text-muted-foreground lg:inline">{stats.annotated_images}/{stats.total_images} done</span>}
             </div>
           </div>
         </div>
       </header>
       <main className="relative flex-1 min-h-0 overflow-hidden">
         {loadFailed && (
-          <div role="alert" className="absolute inset-0 z-30 grid place-content-center gap-4 bg-zinc-950/90">
+          <div role="alert" className="absolute inset-0 z-30 grid place-content-center gap-4 bg-card">
             Could not load annotations.
             <Button onClick={() => loadImage(currentImageIndex)}>Retry loading</Button>
             <Button variant="outline" onClick={() => handleNavigation("next")}>Skip image</Button>
@@ -2137,14 +2153,14 @@ function AnnotationToolContent() {
         <div className={focus ? "grid grid-rows-1 h-full" : "grid grid-rows-1 h-full lg:grid-cols-[268px_minmax(0,1fr)_268px]"}>
           {/* Left Sidebar - Filters & Classes */}
           <div className={(panel === "tools" ? "flex" : "hidden") + (focus ? "" : " lg:flex") +
-            " absolute lg:relative inset-y-0 left-0 z-20 w-[268px] flex-col overflow-y-auto border-r bg-zinc-950"}>
+            " absolute lg:relative inset-y-0 left-0 z-20 w-[268px] flex-col overflow-y-auto border-r bg-card"}>
 
             {/* Filter Section */}
-            <div className="p-5 border-b border-white/10 space-y-4">
+            <div className="p-5 border-b border-border space-y-4">
               <div>
-                <h3 className="font-medium text-xs text-gray-500 uppercase tracking-wider mb-2 px-1">Filter Images</h3>
+                <h3 className="font-medium text-xs text-muted-foreground uppercase tracking-wider mb-2 px-1">Filter Images</h3>
                 <Select value={filterStatus} onValueChange={setFilterStatus}>
-                  <SelectTrigger className="w-full h-8 text-xs bg-white/5 border-white/10">
+                  <SelectTrigger className="w-full h-8 text-xs bg-muted border-border">
                     <SelectValue placeholder="Filter status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -2162,13 +2178,13 @@ function AnnotationToolContent() {
                     </SelectItem>
                     <SelectItem value="predicted">
                       <div className="flex items-center justify-between w-full min-w-[140px]">
-                        <span className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-purple-500" /> Predicted</span>
+                        <span className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-primary" /> Predicted</span>
                         <span className="text-xs text-muted-foreground ml-2">{counts.predicted}</span>
                       </div>
                     </SelectItem>
                     <SelectItem value="annotated">
                       <div className="flex items-center justify-between w-full min-w-[140px]">
-                        <span className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-indigo-500" /> Annotated</span>
+                        <span className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-primary" /> Annotated</span>
                         <span className="text-xs text-muted-foreground ml-2">{counts.annotated}</span>
                       </div>
                     </SelectItem>
@@ -2187,7 +2203,7 @@ function AnnotationToolContent() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="w-full h-8 text-xs border-dashed border-white/20 hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-400 mb-2"
+                  className="w-full h-8 text-xs border-dashed border-border hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-700 mb-2"
                   onClick={async () => {
                     if (!datasetId) return;
                     const toastId = toast.loading("Starting micro-training...");
@@ -2233,7 +2249,7 @@ function AnnotationToolContent() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="w-full h-8 text-xs border-dashed border-white/20 hover:border-indigo-500/50 hover:bg-indigo-500/10 hover:text-indigo-400"
+                  className="w-full h-8 text-xs border-dashed border-border hover:border-primary/50 hover:bg-accent hover:text-primary"
                   onClick={async () => {
                     if (!datasetId) return;
                     const toastId = toast.loading("Analyzing dataset uncertainty...");
@@ -2281,10 +2297,10 @@ function AnnotationToolContent() {
                 </Button>
               </div>
 
-              <div className="pt-2 border-t border-white/5 space-y-2">
+              <div className="pt-2 border-t border-border space-y-2">
                 {activeTool === 'ai' ? (
                   <div className="space-y-3" key={aiStateVersion}>
-                    <p className="text-[10px] text-purple-400 font-semibold uppercase tracking-wider px-1">Smart Selection</p>
+                    <p className="text-[11px] text-primary font-semibold uppercase tracking-wider px-1">Smart Selection</p>
 
                     <div className="grid grid-cols-4 gap-1.5">
                       {[
@@ -2297,48 +2313,48 @@ function AnnotationToolContent() {
                           key={t.id}
                           onClick={() => setAiSubTool(t.id)}
                           className={`relative flex flex-col items-center justify-center p-2 rounded-lg border text-center transition-all ${aiSubTool === t.id
-                            ? t.id === 'fg' ? 'bg-emerald-600/30 border-emerald-500/60 text-emerald-300'
-                              : t.id === 'bg' ? 'bg-red-600/30 border-red-500/60 text-red-300'
-                                : 'bg-orange-600/30 border-orange-500/60 text-orange-300'
-                            : 'bg-black/30 border-white/5 text-gray-500 hover:text-gray-300 hover:bg-white/5'}`}
+                            ? t.id === 'fg' ? 'bg-emerald-600/30 border-emerald-500/60 text-emerald-700'
+                              : t.id === 'bg' ? 'bg-red-600/30 border-red-500/60 text-red-700'
+                                : 'bg-orange-600/30 border-orange-500/60 text-orange-700'
+                            : 'bg-muted border-border text-muted-foreground hover:text-foreground hover:bg-muted'}`}
                         >
                           <span className="text-sm font-bold leading-none mb-0.5">{t.icon}</span>
-                          <span className="text-[9px] font-medium">{t.label}</span>
+                          <span className="text-[11px] font-medium">{t.label}</span>
                           <span className="absolute top-0.5 right-1 text-[8px] opacity-40 font-mono">{t.key}</span>
                         </button>
                       ))}
                     </div>
 
                     <div className={`px-1 py-1.5 rounded-lg border text-center transition-colors ${
-                      aiProcessing ? 'bg-purple-500/10 border-purple-500/20' :
+                      aiProcessing ? 'bg-accent border-primary/20' :
                       aiMaskPolygonRef.current ? 'bg-emerald-500/10 border-emerald-500/30' :
                       aiRoughBoxRef.current ? 'bg-orange-500/10 border-orange-500/20' :
-                      'bg-black/30 border-white/5'
+                      'bg-muted border-border'
                     }`}>
                       {aiProcessing ? (
-                        <span className="text-[10px] text-purple-400 animate-pulse">Analyzing selection…</span>
+                        <span className="text-[11px] text-primary animate-pulse">Analyzing selection…</span>
                       ) : aiMaskPolygonRef.current ? (
-                        <span className="text-[10px] text-emerald-400 font-medium">✓ Ready — F/B to refine, Enter to confirm</span>
+                        <span className="text-[11px] text-emerald-700 font-medium">✓ Ready — F/B to refine, Enter to confirm</span>
                       ) : aiRoughBoxRef.current ? (
-                        <span className="text-[10px] text-orange-300">Box drawn — click foreground points to refine</span>
+                        <span className="text-[11px] text-orange-700">Box drawn — click foreground points to refine</span>
                       ) : (
-                        <span className="text-[10px] text-gray-500">
+                        <span className="text-[11px] text-muted-foreground">
                           {aiSubTool === 'box' ? 'Drag a region, or switch to fg and click directly' : aiSubTool === 'polygon' ? 'Click points to draw a polygon around the object' : aiSubTool === 'fg' ? 'Left-click: foreground · Right-click: background' : 'Click outside the object to exclude'}
                         </span>
                       )}
                     </div>
 
                     {(aiPointsRef.current.length > 0 || aiRoughBoxRef.current) && (
-                      <div className="flex gap-1 flex-wrap text-[9px] text-gray-500 px-1">
-                        {aiRoughBoxRef.current && <span className="px-1.5 py-0.5 bg-orange-500/10 border border-orange-500/20 rounded text-orange-400">box</span>}
+                      <div className="flex gap-1 flex-wrap text-[11px] text-muted-foreground px-1">
+                        {aiRoughBoxRef.current && <span className="px-1.5 py-0.5 bg-orange-500/10 border border-orange-500/20 rounded text-orange-700">box</span>}
                         {aiPointsRef.current.filter(p => p.type === 'fg').length > 0 && (
-                          <span className="px-1.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 rounded text-emerald-400">+{aiPointsRef.current.filter(p => p.type === 'fg').length} fg</span>
+                          <span className="px-1.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 rounded text-emerald-700">+{aiPointsRef.current.filter(p => p.type === 'fg').length} fg</span>
                         )}
                         {aiPointsRef.current.filter(p => p.type === 'bg').length > 0 && (
-                          <span className="px-1.5 py-0.5 bg-red-500/10 border border-red-500/20 rounded text-red-400">−{aiPointsRef.current.filter(p => p.type === 'bg').length} bg</span>
+                          <span className="px-1.5 py-0.5 bg-red-500/10 border border-red-500/20 rounded text-red-700">−{aiPointsRef.current.filter(p => p.type === 'bg').length} bg</span>
                         )}
                         {aiMetadataRef.current?.confidence != null && (
-                          <span className="px-1.5 py-0.5 bg-purple-500/10 border border-purple-500/20 rounded text-purple-300 ml-auto">
+                          <span className="px-1.5 py-0.5 bg-accent border border-primary/20 rounded text-primary ml-auto">
                             {Math.round(aiMetadataRef.current.confidence * 100)}% conf
                           </span>
                         )}
@@ -2348,7 +2364,7 @@ function AnnotationToolContent() {
                     {/* View mode toggle */}
                     {aiMaskPolygonRef.current && (
                       <div className="space-y-1">
-                        <p className="text-[10px] text-gray-500 px-1">View</p>
+                        <p className="text-[11px] text-muted-foreground px-1">View</p>
                         <div className="grid grid-cols-3 gap-1">
                           {[
                             { id: 'mask', label: 'Mask' },
@@ -2358,10 +2374,10 @@ function AnnotationToolContent() {
                             <button
                               key={v.id}
                               onClick={() => { setAiViewMode(v.id); drawCanvas(); }}
-                              className={`py-1 rounded text-[9px] font-medium border transition-all ${
+                              className={`py-1 rounded text-[11px] font-medium border transition-all ${
                                 aiViewMode === v.id
-                                  ? 'bg-purple-600/30 border-purple-500/60 text-purple-200'
-                                  : 'bg-black/30 border-white/5 text-gray-500 hover:text-gray-300 hover:bg-white/5'
+                                  ? 'bg-accent border-primary/60 text-primary'
+                                  : 'bg-muted border-border text-muted-foreground hover:text-foreground hover:bg-muted'
                               }`}
                             >
                               {v.label}
@@ -2374,16 +2390,16 @@ function AnnotationToolContent() {
                     {/* Class assignment — shown when a mask is ready */}
                     {aiMaskPolygonRef.current && dataset?.classes?.length > 0 && (
                       <div className="space-y-1">
-                        <p className="text-[10px] text-gray-500 px-1">Assign class</p>
+                        <p className="text-[11px] text-muted-foreground px-1">Assign class</p>
                         <div className="flex flex-wrap gap-1">
                           {dataset.classes.map((cls, idx) => (
                             <button
                               key={idx}
                               onClick={() => setSelectedClass(idx)}
-                              className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-all ${
+                              className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-all ${
                                 selectedClass === idx
-                                  ? 'bg-purple-600/40 border-purple-500/60 text-purple-200'
-                                  : 'bg-black/30 border-white/10 text-gray-400 hover:text-gray-200 hover:bg-white/5'
+                                  ? 'bg-accent border-primary/60 text-primary'
+                                  : 'bg-muted border-border text-muted-foreground hover:text-foreground hover:bg-muted'
                               }`}
                             >
                               {cls}
@@ -2397,7 +2413,7 @@ function AnnotationToolContent() {
                       <button
                         onClick={handleAiAccept}
                         disabled={!aiMaskPolygonRef.current || aiProcessing}
-                        className="flex flex-col items-center justify-center py-2 rounded-lg border border-emerald-500/40 bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30 disabled:opacity-30 disabled:cursor-not-allowed text-[9px] font-medium transition-all"
+                        className="flex flex-col items-center justify-center py-2 rounded-lg border border-emerald-500/40 bg-emerald-600/20 text-emerald-700 hover:bg-emerald-600/30 disabled:opacity-30 disabled:cursor-not-allowed text-[11px] font-medium transition-all"
                         title="Accept selection (Enter)"
                       >
                         <span className="text-base leading-none mb-0.5">✓</span>Accept
@@ -2405,13 +2421,13 @@ function AnnotationToolContent() {
                       <button
                         onClick={handleAiUndo}
                         disabled={aiHistoryRef.current.length === 0 || aiProcessing}
-                        className="flex flex-col items-center justify-center py-2 rounded-lg border border-white/10 bg-white/5 text-gray-400 hover:text-gray-200 hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed text-[9px] font-medium transition-all"
+                        className="flex flex-col items-center justify-center py-2 rounded-lg border border-border bg-muted text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30 disabled:cursor-not-allowed text-[11px] font-medium transition-all"
                       >
                         <span className="text-base leading-none mb-0.5">↩</span>Undo
                       </button>
                       <button
                         onClick={handleAiReset}
-                        className="flex flex-col items-center justify-center py-2 rounded-lg border border-white/10 bg-white/5 text-gray-400 hover:text-red-400 hover:border-red-500/30 hover:bg-red-500/10 text-[9px] font-medium transition-all"
+                        className="flex flex-col items-center justify-center py-2 rounded-lg border border-border bg-muted text-muted-foreground hover:text-red-700 hover:border-red-500/30 hover:bg-red-500/10 text-[11px] font-medium transition-all"
                         title="Reset selection (R/Esc)"
                       >
                         <span className="text-base leading-none mb-0.5">✕</span>Reset
@@ -2419,7 +2435,7 @@ function AnnotationToolContent() {
                     </div>
                   </div>
                 ) : (
-                  <p className="text-[10px] text-gray-500 mt-1 text-center flex items-center justify-center h-8">
+                  <p className="text-[11px] text-muted-foreground mt-1 text-center flex items-center justify-center h-8">
                     {activeTool === 'polygon' ? "Click points to define polygon, click start to finish" :
                       activeTool === 'box' ? "Click and drag to draw a bounding box" :
                         activeTool === 'joint' ? "Click to place a keypoint/joint" :
@@ -2430,74 +2446,74 @@ function AnnotationToolContent() {
 
             </div>
 
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-6 bg-zinc-950/30 backdrop-blur-xl">
+            <div className="flex-1 overflow-y-auto custom-scrollbar p-6 bg-card backdrop-blur-xl">
               {/* Tools Selection */}
               <div>
-                <h3 className="font-medium text-xs text-gray-500 uppercase tracking-wider mb-3 px-1">Tools</h3>
+                <h3 className="font-medium text-xs text-muted-foreground uppercase tracking-wider mb-3 px-1">Tools</h3>
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     onClick={() => { setActiveTool('select'); setIsDrawing(false); currentPointsRef.current = []; setCurrentPoints([]); cursorPosRef.current = null; }}
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all border ${activeTool === 'select' ? 'bg-indigo-600 text-white shadow-sm border-transparent' : 'bg-black/40 text-gray-400 hover:text-gray-200 hover:bg-white/5 border-white/5'}`}
+                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all border ${activeTool === 'select' ? 'bg-primary text-white shadow-sm border-transparent' : 'bg-muted text-muted-foreground hover:text-foreground hover:bg-muted border-border'}`}
                     title="Select & Move: Click or drag shapes"
                   >
                     <MousePointer2 className="w-4 h-4 mb-1" />
-                    <span className="text-[10px] font-medium">Select</span>
+                    <span className="text-[11px] font-medium">Select</span>
                   </button>
                   <button
                     onClick={() => { setActiveTool('box'); setIsDrawing(false); currentPointsRef.current = []; setCurrentPoints([]); setCurrentBox(null); setStartPos(null); cursorPosRef.current = null; }}
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all border ${activeTool === 'box' ? 'bg-indigo-600 text-white shadow-sm border-transparent' : 'bg-black/40 text-gray-400 hover:text-gray-200 hover:bg-white/5 border-white/5'}`}
+                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all border ${activeTool === 'box' ? 'bg-primary text-white shadow-sm border-transparent' : 'bg-muted text-muted-foreground hover:text-foreground hover:bg-muted border-border'}`}
                     title="Bounding Box: Click and drag to draw a box"
                   >
                     <Square className="w-4 h-4 mb-1" />
-                    <span className="text-[10px] font-medium">Box</span>
+                    <span className="text-[11px] font-medium">Box</span>
                   </button>
                   <button
                     onClick={() => { setActiveTool('polygon'); setIsDrawing(false); currentPointsRef.current = []; setCurrentPoints([]); cursorPosRef.current = null; }}
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all border ${activeTool === 'polygon' ? 'bg-indigo-600 text-white shadow-sm border-transparent' : 'bg-black/40 text-gray-400 hover:text-gray-200 hover:bg-white/5 border-white/5'}`}
+                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all border ${activeTool === 'polygon' ? 'bg-primary text-white shadow-sm border-transparent' : 'bg-muted text-muted-foreground hover:text-foreground hover:bg-muted border-border'}`}
                     title="Polygon/Line: Click to add points, click start to finish"
                   >
                     <Hexagon className="w-4 h-4 mb-1" />
-                    <span className="text-[10px] font-medium">Draw Lines</span>
+                    <span className="text-[11px] font-medium">Draw Lines</span>
                   </button>
                   <button
                     onClick={() => { setActiveTool('joint'); setIsDrawing(false); currentPointsRef.current = []; setCurrentPoints([]); cursorPosRef.current = null; }}
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all border ${activeTool === 'joint' ? 'bg-indigo-600 text-white shadow-sm border-transparent' : 'bg-black/40 text-gray-400 hover:text-gray-200 hover:bg-white/5 border-white/5'}`}
+                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all border ${activeTool === 'joint' ? 'bg-primary text-white shadow-sm border-transparent' : 'bg-muted text-muted-foreground hover:text-foreground hover:bg-muted border-border'}`}
                     title="Joint Lines (Keypoints): Click to place a joint"
                   >
                     <GitCommit className="w-4 h-4 mb-1" />
-                    <span className="text-[10px] font-medium">Joints</span>
+                    <span className="text-[11px] font-medium">Joints</span>
                   </button>
                   <button
                     onClick={() => { setActiveTool('eraser'); setIsDrawing(false); currentPointsRef.current = []; setCurrentPoints([]); cursorPosRef.current = null; }}
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all border ${activeTool === 'eraser' ? 'bg-red-600 text-white shadow-sm border-transparent' : 'bg-black/40 text-gray-400 hover:text-gray-200 hover:bg-white/5 border-white/5'}`}
+                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all border ${activeTool === 'eraser' ? 'bg-red-600 text-white shadow-sm border-transparent' : 'bg-muted text-muted-foreground hover:text-foreground hover:bg-muted border-border'}`}
                     title="Eraser: Click on an annotation to remove it"
                   >
                     <Eraser className="w-4 h-4 mb-1" />
-                    <span className="text-[10px] font-medium">Eraser</span>
+                    <span className="text-[11px] font-medium">Eraser</span>
                   </button>
                   <button
                     onClick={() => { setActiveTool('ai'); setIsDrawing(false); currentPointsRef.current = []; setCurrentPoints([]); setCurrentBox(null); }}
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all col-span-3 border border-dashed ${activeTool === 'ai' ? 'bg-purple-600 text-white shadow-sm border-transparent' : 'bg-black/40 text-purple-400 hover:text-purple-300 hover:bg-white/5 border-white/5'}`}
+                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all col-span-3 border border-dashed ${activeTool === 'ai' ? 'bg-primary text-white shadow-sm border-transparent' : 'bg-muted text-primary hover:text-primary hover:bg-muted border-border'}`}
                     title="AI Mode: Click an object to auto-segment"
                   >
                     <Wand2 className="w-4 h-4 mb-1" />
-                    <span className="text-[10px] font-medium">AI Smart Mode</span>
+                    <span className="text-[11px] font-medium">AI Smart Mode</span>
                   </button>
                   <button
                     onClick={() => { setActiveTool('zeroshot'); setIsDrawing(false); currentPointsRef.current = []; setCurrentPoints([]); setCurrentBox(null); }}
-                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all col-span-3 border border-dashed ${activeTool === 'zeroshot' ? 'bg-fuchsia-600 text-white shadow-sm border-transparent' : 'bg-black/40 text-fuchsia-400 hover:text-fuchsia-300 hover:bg-white/5 border-white/5'}`}
+                    className={`flex flex-col items-center justify-center p-2 rounded-lg transition-all col-span-3 border border-dashed ${activeTool === 'zeroshot' ? 'bg-primary text-white shadow-sm border-transparent' : 'bg-muted text-primary hover:text-primary hover:bg-muted border-border'}`}
                     title="Zero-Shot Magic: Find objects using text prompts"
                   >
                     <Sparkles className="w-4 h-4 mb-1" />
-                    <span className="text-[10px] font-medium">Text to Box (Zero-Shot)</span>
+                    <span className="text-[11px] font-medium">Text to Box (Zero-Shot)</span>
                   </button>
                 </div>
               </div>
 
               {activeTool === 'zeroshot' && (
-                <div className="mt-4 p-3 bg-fuchsia-500/10 border border-fuchsia-500/20 rounded-lg">
-                  <h3 className="font-medium text-[11px] text-fuchsia-300 uppercase tracking-wider mb-2">Zero-Shot Annotator</h3>
-                  <p className="text-[10px] text-fuchsia-200/70 mb-3 leading-tight">
+                <div className="mt-4 p-3 bg-accent border border-primary/20 rounded-lg">
+                  <h3 className="font-medium text-[11px] text-primary uppercase tracking-wider mb-2">Zero-Shot Annotator</h3>
+                  <p className="text-[11px] text-primary mb-3 leading-tight">
                     Powered by Vision-Language Models. Type what you want to find (e.g. &quot;cars&quot;, &quot;red shirt&quot;).
                   </p>
                   <div className="flex gap-2">
@@ -2506,12 +2522,12 @@ function AnnotationToolContent() {
                       onChange={e => setZeroShotPrompt(e.target.value)}
                       onKeyDown={e => e.key === 'Enter' && handleZeroShot()}
                       placeholder="Find all..."
-                      className="bg-black/40 border-fuchsia-500/30 text-xs h-8 text-white focus-visible:ring-fuchsia-500"
+                      className="bg-muted border-primary/30 text-xs h-8 text-foreground focus-visible:ring-primary"
                     />
                     <Button 
                       onClick={handleZeroShot}
                       disabled={isZeroShotLoading}
-                      className="h-8 px-3 bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs"
+                      className="h-8 px-3 bg-primary hover:bg-blue-700 text-white text-xs"
                     >
                       {isZeroShotLoading ? <span className="animate-spin mr-1">⚪</span> : <Sparkles className="w-3 h-3 mr-1" />}
                       Find
@@ -2522,17 +2538,17 @@ function AnnotationToolContent() {
 
               {/* Annotation Mode Toggle */}
               <div>
-                <h3 className="font-medium text-xs text-gray-500 uppercase tracking-wider mb-2 px-1">Mode</h3>
-                <div className="flex bg-black/40 rounded-lg p-1 border border-white/5">
+                <h3 className="font-medium text-xs text-muted-foreground uppercase tracking-wider mb-2 px-1">Mode</h3>
+                <div className="flex bg-muted rounded-lg p-1 border border-border">
                   <button
                     onClick={() => setAnnotationType('detection')}
-                    className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-all ${annotationType === 'detection' ? 'bg-indigo-600 text-white shadow-sm' : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'}`}
+                    className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-all ${annotationType === 'detection' ? 'bg-primary text-white shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
                   >
                     Detection
                   </button>
                   <button
                     onClick={() => setAnnotationType('classification')}
-                    className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-all ${annotationType === 'classification' ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'}`}
+                    className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-all ${annotationType === 'classification' ? 'bg-emerald-600 text-white shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
                   >
                     Classification
                   </button>
@@ -2540,7 +2556,7 @@ function AnnotationToolContent() {
               </div>
 
               <div>
-                <h3 className="font-medium text-xs text-gray-500 uppercase tracking-wider mb-2 px-1">
+                <h3 className="font-medium text-xs text-muted-foreground uppercase tracking-wider mb-2 px-1">
                   {annotationType === 'classification' ? 'Assign Labels' : 'Classes'}
                 </h3>
                 {dataset?.classes?.map((cls, idx) => {
@@ -2568,25 +2584,25 @@ function AnnotationToolContent() {
                         }
                       }}
                       className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-all flex items-center justify-between gap-2 mb-1 ${isAssigned
-                        ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-300'
+                        ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-700'
                         : selectedClass === idx
-                          ? 'bg-white/10 text-white border border-transparent'
-                          : 'hover:bg-white/5 text-gray-400 hover:text-gray-200 border border-transparent'
+                          ? 'bg-muted text-foreground border border-transparent'
+                          : 'hover:bg-muted text-muted-foreground hover:text-foreground border border-transparent'
                         }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <div className="w-3 h-3 rounded-sm flex-shrink-0" style={{ backgroundColor: color.stroke }} />
                         <span className="truncate">{cls}</span>
                       </div>
-                      <span className="text-[10px] text-gray-600 flex-shrink-0">{idx + 1}</span>
+                      <span className="text-[11px] text-muted-foreground flex-shrink-0">{idx + 1}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <div className="pt-3 border-t border-white/5">
-                <h3 className="font-medium text-xs text-gray-500 uppercase tracking-wider mb-2 px-1">Shortcuts</h3>
-                <div className="text-[11px] text-gray-500 space-y-1.5 px-1">
+              <div className="pt-3 border-t border-border">
+                <h3 className="font-medium text-xs text-muted-foreground uppercase tracking-wider mb-2 px-1">Shortcuts</h3>
+                <div className="text-[11px] text-muted-foreground space-y-1.5 px-1">
                   {[
                     ["Navigate", "← →"],
                     ["Save", "S"],
@@ -2599,14 +2615,14 @@ function AnnotationToolContent() {
                   ].map(([label, keys]) => (
                     <div key={label} className="flex justify-between gap-2">
                       <span>{label}</span>
-                      <kbd className="bg-white/5 px-1.5 py-0.5 rounded text-gray-400 shrink-0">{keys}</kbd>
+                      <kbd className="bg-muted px-1.5 py-0.5 rounded text-muted-foreground shrink-0">{keys}</kbd>
                     </div>
                   ))}
                 </div>
                 {activeTool === 'ai' && (
-                  <div className="mt-3 pt-3 border-t border-white/5">
-                    <h4 className="font-medium text-[10px] text-gray-500 uppercase tracking-wider mb-2 px-1">Smart tool</h4>
-                    <div className="text-[11px] text-gray-500 space-y-1.5 px-1">
+                  <div className="mt-3 pt-3 border-t border-border">
+                    <h4 className="font-medium text-[11px] text-muted-foreground uppercase tracking-wider mb-2 px-1">Smart tool</h4>
+                    <div className="text-[11px] text-muted-foreground space-y-1.5 px-1">
                       {[
                         ["Accept mask", "Enter"],
                         ["Lasso", "L"],
@@ -2616,7 +2632,7 @@ function AnnotationToolContent() {
                       ].map(([label, keys]) => (
                         <div key={label} className="flex justify-between gap-2">
                           <span>{label}</span>
-                          <kbd className="bg-white/5 px-1.5 py-0.5 rounded text-gray-400 shrink-0">{keys}</kbd>
+                          <kbd className="bg-muted px-1.5 py-0.5 rounded text-muted-foreground shrink-0">{keys}</kbd>
                         </div>
                       ))}
                     </div>
@@ -2627,7 +2643,7 @@ function AnnotationToolContent() {
           </div>
 
           {/* Center - Canvas */}
-          <div className="bg-zinc-900/50 relative flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
+          <div className="bg-muted relative flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
             <div ref={containerRef} className="flex-1 flex items-center justify-center p-4 overflow-hidden relative">
               {currentImage ? (
                 <div className="relative w-full h-full flex items-center justify-center" style={{ transform: `scale(${zoom})`, transition: 'transform 0.2s ease' }}>
@@ -2707,7 +2723,7 @@ function AnnotationToolContent() {
                         }
                       }
                     }}
-                    className={`border border-white/5 shadow-2xl rounded bg-black ${annotationType === 'detection'
+                    className={`border border-border shadow-2xl rounded bg-background ${annotationType === 'detection'
                         ? activeTool === 'ai'
                           ? aiSubTool === 'box' ? 'cursor-crosshair' : 'cursor-cell'
                           : 'cursor-crosshair'
@@ -2727,21 +2743,21 @@ function AnnotationToolContent() {
             </div>
 
             {/* Zoom Controls */}
-            <div className="absolute bottom-32 right-4 flex flex-col gap-1 z-20">
-              <Button variant="ghost" size="icon" aria-label="Zoom in" onClick={() => handleZoom(0.25)} className="h-8 w-8 bg-black/60 backdrop-blur-sm border border-white/10 text-white hover:bg-white/10">
+            {currentImage && <div className="absolute bottom-32 right-4 flex flex-col gap-1 z-20">
+              <Button variant="ghost" size="icon" aria-label="Zoom in" onClick={() => handleZoom(0.25)} className="h-8 w-8 bg-card shadow-sm border border-border text-foreground hover:bg-muted">
                 <ZoomIn className="w-3.5 h-3.5" />
               </Button>
-              <Button variant="ghost" size="icon" aria-label="Zoom out" onClick={() => handleZoom(-0.25)} className="h-8 w-8 bg-black/60 backdrop-blur-sm border border-white/10 text-white hover:bg-white/10">
+              <Button variant="ghost" size="icon" aria-label="Zoom out" onClick={() => handleZoom(-0.25)} className="h-8 w-8 bg-card shadow-sm border border-border text-foreground hover:bg-muted">
                 <ZoomOut className="w-3.5 h-3.5" />
               </Button>
-              <Button variant="ghost" size="icon" aria-label="Reset zoom" onClick={() => setZoom(1)} className="h-8 w-8 bg-black/60 backdrop-blur-sm border border-white/10 text-white hover:bg-white/10">
+              <Button variant="ghost" size="icon" aria-label="Reset zoom" onClick={() => setZoom(1)} className="h-8 w-8 bg-card shadow-sm border border-border text-foreground hover:bg-muted">
                 <Maximize className="w-3.5 h-3.5" />
               </Button>
-            </div>
+            </div>}
 
             {/* Bottom Navigation + Thumbnails */}
             {images.length > 0 && (
-              <div className="border-t border-white/5 bg-zinc-950/80 backdrop-blur-sm shrink-0">
+              <div className="border-t border-border bg-card backdrop-blur-sm shrink-0">
                 {/* Thumbnail Strip (Filtered) */}
                 <div
                   ref={stripRef}
@@ -2766,8 +2782,8 @@ function AnnotationToolContent() {
                         setCurrentImageIndex(originalIdx);
                       }}
                       className={`flex-shrink-0 w-12 h-12 rounded-lg overflow-hidden border-2 transition-all hover:opacity-100 relative ${img.originalIndex === currentImageIndex
-                        ? 'border-indigo-500 opacity-100 scale-105'
-                        : 'border-white/5 opacity-50 hover:border-white/20'
+                        ? 'border-primary opacity-100 scale-105'
+                        : 'border-border opacity-50 hover:border-border'
                         }`}
                     >
                       <WorkspaceImage
@@ -2778,8 +2794,8 @@ function AnnotationToolContent() {
                       />
                       {/* Status Dot */}
                       {img.status && img.status !== 'unlabeled' && (
-                        <div className={`absolute bottom-1 right-1 w-2 h-2 rounded-full ring-1 ring-black ${img.status === 'predicted' ? 'bg-purple-500' :
-                          img.status === 'annotated' ? 'bg-indigo-500' :
+                        <div className={`absolute bottom-1 right-1 w-2 h-2 rounded-full ring-1 ring-black ${img.status === 'predicted' ? 'bg-primary' :
+                          img.status === 'annotated' ? 'bg-primary' :
                             img.status === 'reviewed' ? 'bg-emerald-500' : 'bg-gray-500'
                           }`} />
                       )}
@@ -2794,26 +2810,26 @@ function AnnotationToolContent() {
                     />
                   )}
                   {filteredImages.length === 0 && (
-                    <div className="w-full text-center text-xs text-gray-500 py-4">
+                    <div className="w-full text-center text-xs text-muted-foreground py-4">
                       No images match filter &quot;{filterStatus}&quot;
                     </div>
                   )}
                 </div>
 
                 {/* Navigation */}
-                <div className="h-10 flex items-center justify-between px-4 border-t border-white/5">
+                <div className="h-10 flex items-center justify-between px-4 border-t border-border">
                   <Button
                     onClick={() => handleNavigation('prev')}
                     disabled={currentFilteredIndex <= 0}
-                    variant="ghost" size="sm" className="h-7 text-xs text-gray-400"
+                    variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground"
                   >
                     <ChevronLeft className="mr-1" /> Prev
                   </Button>
-                  <span className="text-xs text-gray-500 truncate max-w-[200px]">{currentImage?.original_name}</span>
+                  <span className="text-xs text-muted-foreground truncate max-w-[200px]">{currentImage?.original_name}</span>
                   <Button
                     onClick={() => handleNavigation('next')}
                     disabled={currentFilteredIndex >= filteredImages.length - 1}
-                    variant="ghost" size="sm" className="h-7 text-xs text-gray-400"
+                    variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground"
                   >
                     Next <ChevronRight className="ml-1" />
                   </Button>
@@ -2824,13 +2840,13 @@ function AnnotationToolContent() {
 
           {/* Right Sidebar - Annotations & Actions */}
           <div className={(panel === "actions" ? "block" : "hidden") + (focus ? "" : " lg:block") +
-            " absolute lg:relative inset-y-0 right-0 z-20 w-[268px] border-l bg-zinc-950 p-5 overflow-y-auto space-y-6"}>
+            " absolute lg:relative inset-y-0 right-0 z-20 w-[268px] border-l bg-card p-5 overflow-y-auto space-y-6"}>
             {/* Review Controls */}
-            <div className="p-4 bg-white/5 backdrop-blur-md rounded-xl border border-white/10 space-y-3 mb-4 shadow-inner">
-              <h3 className="font-medium text-xs text-gray-500 uppercase tracking-wider mb-2">Review</h3>
+            <div className="p-4 bg-muted backdrop-blur-md rounded-xl border border-border space-y-3 mb-4 shadow-inner">
+              <h3 className="font-medium text-xs text-muted-foreground uppercase tracking-wider mb-2">Review</h3>
               <Button
                 onClick={() => handleSaveAnnotations('reviewed')}
-                className={`w-full h-8 text-xs ${reviewStatus === 'reviewed' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-white/10 hover:bg-white/20'}`}
+                className={`w-full h-8 text-xs ${reviewStatus === 'reviewed' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-muted hover:bg-muted'}`}
               >
                 <Check className="mr-1.5" />
                 {reviewStatus === 'reviewed' ? 'Reviewed' : 'Mark as Reviewed'}
@@ -2840,12 +2856,12 @@ function AnnotationToolContent() {
             <div className="space-y-2">
               {/* Split Selection */}
               <div>
-                <h3 className="font-medium text-xs text-gray-500 uppercase tracking-wider mb-2 px-1">Dataset Split</h3>
+                <h3 className="font-medium text-xs text-muted-foreground uppercase tracking-wider mb-2 px-1">Dataset Split</h3>
                 <Select value={selectedSplit || "unassigned"} onValueChange={(val) => {
                   setSelectedSplit(val === "unassigned" ? null : val);
                   showToast(`Assigned to ${val === "unassigned" ? "none" : val} split`);
                 }}>
-                  <SelectTrigger className="w-full h-8 text-xs bg-white/5 border-white/10">
+                  <SelectTrigger className="w-full h-8 text-xs bg-muted border-border">
                     <SelectValue placeholder="Assign Split" />
                   </SelectTrigger>
                   <SelectContent>
@@ -2861,7 +2877,7 @@ function AnnotationToolContent() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-8 text-xs border border-white/5"
+                  className="h-8 text-xs border border-border"
                   onClick={() => {
                     setCopiedBoxes(boxes);
                     showToast(`Copied ${boxes.length} boxes`);
@@ -2872,7 +2888,7 @@ function AnnotationToolContent() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-8 text-xs border border-white/5"
+                  className="h-8 text-xs border border-border"
                   disabled={!copiedBoxes}
                   onClick={() => {
                     if (copiedBoxes) {
@@ -2892,7 +2908,7 @@ function AnnotationToolContent() {
                 const success = await handleSaveAnnotations();
                 if (success) showToast("Annotations saved!");
                 else showToast("Failed to save", 'error');
-              }} className="w-full bg-indigo-600 hover:bg-indigo-500 h-9 text-sm">
+              }} className="w-full bg-primary hover:bg-blue-700 h-9 text-sm">
                 <Save className="mr-2 w-3.5 h-3.5" /> Save
               </Button>
               {/* Apply to All Images */}
@@ -2916,7 +2932,7 @@ function AnnotationToolContent() {
                   router.push(`/project/${datasetId}?tab=generate`);
                 }}
                 variant="outline"
-                className="w-full border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 h-9 text-sm"
+                className="w-full border-primary/30 bg-accent hover:bg-accent text-primary h-9 text-sm"
               >
                 <Cpu className="mr-2 w-3.5 h-3.5" /> Train Model
               </Button>
@@ -2924,9 +2940,9 @@ function AnnotationToolContent() {
                 <Button
                   onClick={handleClearAllBoxes}
                   variant="outline"
-                  className="w-full border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-300 h-9 text-sm transition-colors"
+                  className="w-full border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-700 h-9 text-sm transition-colors"
                 >
-                  <Trash2 className="mr-2 w-3.5 h-3.5 text-red-400" /> Clear Current Image
+                  <Trash2 className="mr-2 w-3.5 h-3.5 text-red-700" /> Clear Current Image
                 </Button>
               )}
               {boxHistory.length > 0 && (
@@ -2938,7 +2954,7 @@ function AnnotationToolContent() {
                     showToast('Undo successful');
                   }}
                   variant="ghost"
-                  className="w-full border border-white/5 h-9 text-sm text-gray-400"
+                  className="w-full border border-border h-9 text-sm text-muted-foreground"
                 >
                   <RotateCcw className="mr-2 w-3.5 h-3.5" /> Undo
                 </Button>
@@ -2948,8 +2964,8 @@ function AnnotationToolContent() {
             {/* Annotations List */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <h3 className="font-medium text-xs text-gray-500 uppercase tracking-wider">Annotations</h3>
-                <Badge variant="outline" className="text-[10px] h-5 border-white/10">{boxes.length}</Badge>
+                <h3 className="font-medium text-xs text-muted-foreground uppercase tracking-wider">Annotations</h3>
+                <Badge variant="outline" className="text-[11px] h-5 border-border">{boxes.length}</Badge>
               </div>
 
               <div className="space-y-1.5">
@@ -2957,13 +2973,13 @@ function AnnotationToolContent() {
                   boxes.map((box, index) => {
                     const color = getClassColor(box.class_id);
                     return (
-                      <div key={index} className="flex items-center justify-between p-2 bg-white/[0.03] rounded-lg border border-white/5 hover:border-white/10 transition-colors group">
+                      <div key={index} className="flex items-center justify-between p-2 bg-muted rounded-lg border border-border hover:border-border transition-colors group">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 mb-0.5">
                             <div className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: color.stroke }} />
                             <span className="font-medium text-xs truncate">{box.class_name}</span>
                           </div>
-                          <p className="text-[10px] text-gray-600 pl-4">
+                          <p className="text-[11px] text-muted-foreground pl-4">
                             {Math.round(box.width)} × {Math.round(box.height)}
                           </p>
                           <input
@@ -2974,7 +2990,7 @@ function AnnotationToolContent() {
                             onChange={e => handleBoxTextChange(index, e.target.value)}
                             placeholder="Text in box (optional)"
                             aria-label={`Text written in ${box.class_name} box`}
-                            className="mt-1 ml-4 w-[calc(100%-1rem)] bg-black/30 border border-white/10 px-1.5 py-0.5 text-[11px] font-mono text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-indigo-400/60"
+                            className="mt-1 ml-4 w-[calc(100%-1rem)] bg-muted border border-border px-1.5 py-0.5 text-[11px] font-mono text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/60"
                           />
                         </div>
                         <Button
@@ -2982,7 +2998,7 @@ function AnnotationToolContent() {
                           variant="ghost"
                           size="icon"
                           aria-label="Delete annotation"
-                          className="h-6 w-6 text-gray-600 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
+                          className="h-6 w-6 text-muted-foreground hover:text-red-700 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
                         >
                           <Trash2 className="w-3 h-3" />
                         </Button>
@@ -2990,8 +3006,8 @@ function AnnotationToolContent() {
                     );
                   })
                 ) : (
-                  <div className="text-center py-6 border border-dashed border-white/5 rounded-lg">
-                    <p className="text-xs text-gray-600">Draw boxes on the image</p>
+                  <div className="text-center py-6 border border-dashed border-border rounded-lg">
+                    <p className="text-xs text-muted-foreground">Draw boxes on the image</p>
                   </div>
                 )}
               </div>
@@ -3018,16 +3034,16 @@ function AnnotationToolContent() {
             onClick={() => !isPropagating && setShowPropagateModal(false)}
           />
           {/* Panel */}
-          <div className="relative z-10 w-full max-w-[420px] bg-zinc-900 border border-white/10 rounded-2xl shadow-2xl p-6 flex flex-col gap-5">
+          <div className="relative z-10 w-full max-w-[420px] bg-card border border-border rounded-2xl shadow-2xl p-6 flex flex-col gap-5">
             {/* Header */}
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center flex-shrink-0">
-                <CopyPlus className="w-5 h-5 text-amber-400" />
+                <CopyPlus className="w-5 h-5 text-amber-700" />
               </div>
               <div>
-                <h2 className="text-base font-semibold text-white">Apply Annotations to All Images</h2>
-                <p className="text-xs text-gray-400 mt-0.5">
-                  Copy the <span className="text-white font-medium">{boxes.length} box{boxes.length !== 1 ? 'es' : ''}</span> from
+                <h2 className="text-base font-semibold text-foreground">Apply Annotations to All Images</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Copy the <span className="text-foreground font-medium">{boxes.length} box{boxes.length !== 1 ? 'es' : ''}</span> from
                   this image to the same relative positions in every other image.
                 </p>
               </div>
@@ -3035,22 +3051,22 @@ function AnnotationToolContent() {
 
             {/* Mode selector */}
             <div className="space-y-2">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Apply Mode</p>
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Apply Mode</p>
               <div className="grid grid-cols-1 gap-2">
                 <button
                   onClick={() => setPropagateMode('skip_annotated')}
                   className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-all ${
                     propagateMode === 'skip_annotated'
-                      ? 'border-indigo-500/60 bg-indigo-500/10'
-                      : 'border-white/10 hover:border-white/20 bg-white/5'
+                      ? 'border-primary/60 bg-accent'
+                      : 'border-border hover:border-border bg-muted'
                   }`}
                 >
                   <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 ${
-                    propagateMode === 'skip_annotated' ? 'border-indigo-400 bg-indigo-400' : 'border-gray-600'
+                    propagateMode === 'skip_annotated' ? 'border-primary bg-primary' : 'border-border'
                   }`} />
                   <div>
-                    <p className="text-sm font-medium text-white">Skip already-annotated images</p>
-                    <p className="text-xs text-gray-500 mt-0.5">Only apply to unlabeled or AI-predicted images. Existing human annotations are preserved.</p>
+                    <p className="text-sm font-medium text-foreground">Skip already-annotated images</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Only apply to unlabeled or AI-predicted images. Existing human annotations are preserved.</p>
                   </div>
                 </button>
 
@@ -3059,15 +3075,15 @@ function AnnotationToolContent() {
                   className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-all ${
                     propagateMode === 'overwrite'
                       ? 'border-red-500/60 bg-red-500/10'
-                      : 'border-white/10 hover:border-white/20 bg-white/5'
+                      : 'border-border hover:border-border bg-muted'
                   }`}
                 >
                   <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 ${
-                    propagateMode === 'overwrite' ? 'border-red-400 bg-red-400' : 'border-gray-600'
+                    propagateMode === 'overwrite' ? 'border-red-400 bg-red-400' : 'border-border'
                   }`} />
                   <div>
-                    <p className="text-sm font-medium text-white">Overwrite all images</p>
-                    <p className="text-xs text-gray-500 mt-0.5">Replace annotations on every image, including those already labelled. This cannot be undone.</p>
+                    <p className="text-sm font-medium text-foreground">Overwrite all images</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Replace annotations on every image, including those already labelled. This cannot be undone.</p>
                   </div>
                 </button>
               </div>
@@ -3076,16 +3092,16 @@ function AnnotationToolContent() {
             {/* Warning */}
             {propagateMode === 'overwrite' && (
               <div className="flex items-start gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30">
-                <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-                <p className="text-xs text-red-300">
+                <AlertTriangle className="w-4 h-4 text-red-700 flex-shrink-0 mt-0.5" />
+                <p className="text-xs text-red-700">
                   This will permanently replace existing annotations on <span className="font-semibold">all {images.length - 1}</span> other images.
                 </p>
               </div>
             )}
 
             {/* Scope summary */}
-            <div className="text-xs text-gray-500 bg-white/5 rounded-xl px-4 py-3 border border-white/5">
-              <span className="text-gray-300 font-medium">{images.length - 1}</span> image{images.length - 1 !== 1 ? 's' : ''} will be affected
+            <div className="text-xs text-muted-foreground bg-muted rounded-xl px-4 py-3 border border-border">
+              <span className="text-foreground font-medium">{images.length - 1}</span> image{images.length - 1 !== 1 ? 's' : ''} will be affected
               {propagateMode === 'skip_annotated'
                 ? ' (unlabeled / predicted only)'
                 : ' (all images, regardless of status)'
@@ -3096,7 +3112,7 @@ function AnnotationToolContent() {
             <div className="flex gap-2 pt-1">
               <Button
                 variant="ghost"
-                className="flex-1 border border-white/10 hover:bg-white/5 text-gray-300"
+                className="flex-1 border border-border hover:bg-muted text-foreground"
                 onClick={() => setShowPropagateModal(false)}
                 disabled={isPropagating}
               >
@@ -3108,7 +3124,7 @@ function AnnotationToolContent() {
                 className={`flex-1 h-9 text-sm border-0 ${
                   propagateMode === 'overwrite'
                     ? 'bg-red-600 hover:bg-red-500'
-                    : 'bg-indigo-600 hover:bg-indigo-500'
+                    : 'bg-primary hover:bg-blue-700'
                 }`}
               >
                 {isPropagating ? (
@@ -3128,14 +3144,14 @@ function AnnotationToolContent() {
 export default function AnnotatePage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen bg-black flex items-center justify-center font-mono text-violet-500 uppercase text-xs tracking-widest cursor-crosshair">
+      <div className="min-h-screen bg-background flex items-center justify-center font-mono text-primary uppercase text-xs tracking-widest cursor-crosshair">
         <div className="flex items-center gap-3">
-          <div className="w-1.5 h-1.5 bg-violet-500 animate-pulse" />
-          [ SYS_INIT... ANNOTATION_CORE_LOADING ]
+          <div className="w-1.5 h-1.5 bg-primary animate-pulse" />
+          Loading annotator…
         </div>
       </div>
     }>
-      <AnnotationToolContent />
+      <ProtectedRoute requiredPermission="view_dataset"><AnnotationToolContent /></ProtectedRoute>
     </Suspense>
   );
 }

@@ -228,11 +228,11 @@ export default function ProjectPublish({ dataset, onNavigate }) {
 
     if (!versions.length && !loading) {
         return (
-            <Card className="bg-black border-white/20 rounded-none">
+            <Card className="bg-background border-border rounded-lg">
                 <CardContent className="py-12 text-center">
                     <Share2 className="w-8 h-8 text-gray-700 mx-auto mb-3" />
-                    <p className="text-sm text-gray-300">Nothing to publish yet.</p>
-                    <p className="text-xs text-gray-500 mt-1 max-w-md mx-auto">
+                    <p className="text-sm text-foreground">Nothing to publish yet.</p>
+                    <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
                         Publishing shares a frozen version, not the live dataset — a public
                         link to a dataset that keeps changing would stop being true. Freeze
                         one first.
@@ -242,7 +242,7 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                             variant="outline"
                             size="sm"
                             onClick={() => onNavigate("generate")}
-                            className="mt-4 rounded-none text-xs"
+                            className="mt-4 rounded-lg text-xs"
                         >
                             Go to Version
                         </Button>
@@ -254,10 +254,10 @@ export default function ProjectPublish({ dataset, onNavigate }) {
 
     return (
         <div className="space-y-4 pb-8">
-            <Card className="bg-black border-white/20 rounded-none">
+            <Card className="bg-background border-border rounded-lg">
                 <CardHeader className="pb-3">
                     <CardTitle className="text-sm uppercase tracking-widest flex items-center gap-2">
-                        <Globe className="w-4 h-4 text-violet-400" /> Publish a version
+                        <Globe className="w-4 h-4 text-primary" /> Publish a version
                     </CardTitle>
                     <CardDescription className="text-[11px]">
                         Creates a public link that needs no account. The link points at a
@@ -268,9 +268,9 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                 <CardContent className="space-y-4">
                     <div className="grid md:grid-cols-2 gap-3">
                         <div>
-                            <Label className="text-[10px] uppercase text-gray-500">Version</Label>
+                            <Label className="text-[11px] uppercase text-muted-foreground">Version</Label>
                             <Select value={versionId} onValueChange={setVersionId}>
-                                <SelectTrigger className="rounded-none mt-1 h-9 text-xs">
+                                <SelectTrigger className="rounded-lg mt-1 h-9 text-xs">
                                     <SelectValue placeholder="Pick a frozen version" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -285,9 +285,9 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                             </Select>
                         </div>
                         <div>
-                            <Label className="text-[10px] uppercase text-gray-500">Licence</Label>
+                            <Label className="text-[11px] uppercase text-muted-foreground">Licence</Label>
                             <Select value={license} onValueChange={setLicense}>
-                                <SelectTrigger className="rounded-none mt-1 h-9 text-xs">
+                                <SelectTrigger className="rounded-lg mt-1 h-9 text-xs">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -302,7 +302,7 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                     </div>
 
                     <div>
-                        <Label className="text-[10px] uppercase text-gray-500">
+                        <Label className="text-[11px] uppercase text-muted-foreground">
                             Public title
                         </Label>
                         <Input
@@ -310,22 +310,22 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                             onChange={(e) => setTitle(e.target.value)}
                             maxLength={200}
                             placeholder="What this dataset is called publicly"
-                            className="rounded-none mt-1 h-9 text-xs"
+                            className="rounded-lg mt-1 h-9 text-xs"
                         />
-                        <p className="text-[10px] text-gray-600 mt-1">
+                        <p className="text-[11px] text-muted-foreground mt-1">
                             The only name that goes out. The project&apos;s own name stays private.
                         </p>
                     </div>
 
                     <div>
-                        <Label className="text-[10px] uppercase text-gray-500">Description</Label>
+                        <Label className="text-[11px] uppercase text-muted-foreground">Description</Label>
                         <textarea
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
                             maxLength={4000}
                             rows={3}
                             placeholder="What is in it, how it was collected, how it should be used."
-                            className="w-full mt-1 bg-background border border-input rounded-none px-3 py-2 text-xs"
+                            className="w-full mt-1 bg-background border border-input rounded-lg px-3 py-2 text-xs"
                         />
                     </div>
 
@@ -349,11 +349,11 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                                     onClick={() => toggleFormat(format.id)}
                                     title={format.hint}
                                     className={cn(
-                                        "px-2 py-1 border text-[10px] uppercase tracking-wider transition-colors",
+                                        "px-2 py-1 border text-[11px] uppercase tracking-wider transition-colors",
                                         !allowDownloads && "opacity-40 cursor-not-allowed",
                                         formats.includes(format.id)
-                                            ? "border-violet-500/60 text-violet-300 bg-violet-500/10"
-                                            : "border-white/15 text-gray-500"
+                                            ? "border-primary/60 text-primary bg-accent"
+                                            : "border-border text-muted-foreground"
                                     )}
                                 >
                                     {format.label}
@@ -363,7 +363,7 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                     </div>
 
                     {!allowDownloads && (
-                        <p className="text-[11px] text-amber-400/90 flex items-start gap-2">
+                        <p className="text-[11px] text-amber-700 flex items-start gap-2">
                             <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                             With downloads off the card still shows the class list, the counts
                             and a few preview images. Turn the whole link off by revoking it.
@@ -373,7 +373,7 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                     <Button
                         onClick={publish}
                         disabled={publishing || !versionId || !title.trim()}
-                        className="rounded-none bg-violet-600 hover:bg-violet-500 text-xs h-9"
+                        className="rounded-lg bg-primary hover:bg-blue-700 text-xs h-9"
                     >
                         {publishing ? (
                             <>
@@ -388,7 +388,7 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                 </CardContent>
             </Card>
 
-            <Card className="bg-black border-white/20 rounded-none">
+            <Card className="bg-background border-border rounded-lg">
                 <CardHeader className="pb-3">
                     <CardTitle className="text-sm uppercase tracking-widest">
                         Public links
@@ -399,9 +399,9 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                 </CardHeader>
                 <CardContent>
                     {loading ? (
-                        <p className="text-xs text-gray-500 py-6 text-center">Loading…</p>
+                        <p className="text-xs text-muted-foreground py-6 text-center">Loading…</p>
                     ) : !publications.length ? (
-                        <p className="text-xs text-gray-500 py-6 text-center">
+                        <p className="text-xs text-muted-foreground py-6 text-center">
                             Nothing published yet. This dataset is private.
                         </p>
                     ) : (
@@ -413,35 +413,35 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                                         key={publication.id}
                                         className={cn(
                                             "border p-3",
-                                            live ? "border-white/15" : "border-white/5 opacity-60"
+                                            live ? "border-border" : "border-border opacity-60"
                                         )}
                                     >
                                         <div className="flex items-start justify-between gap-3 flex-wrap">
                                             <div className="min-w-0">
                                                 <div className="flex items-center gap-2 flex-wrap">
-                                                    <span className="text-sm text-gray-100">
+                                                    <span className="text-sm text-foreground">
                                                         {publication.title}
                                                     </span>
                                                     <Badge
                                                         className={cn(
-                                                            "text-[9px] border",
+                                                            "text-[11px] border",
                                                             live
-                                                                ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
-                                                                : "bg-white/10 text-gray-400 border-white/10"
+                                                                ? "bg-emerald-500/20 text-emerald-700 border-emerald-500/30"
+                                                                : "bg-muted text-muted-foreground border-border"
                                                         )}
                                                     >
                                                         {live ? "Live" : "Revoked"}
                                                     </Badge>
-                                                    <span className="text-[10px] font-mono text-gray-600">
+                                                    <span className="text-[11px] font-mono text-muted-foreground">
                                                         v{publication.version_number ?? "?"} · {publication.license}
                                                     </span>
                                                 </div>
                                                 {live && (
-                                                    <code className="block text-[10px] font-mono text-violet-300/80 mt-1 break-all">
+                                                    <code className="block text-[11px] font-mono text-primary mt-1 break-all">
                                                         {publicUrl(publication.slug)}
                                                     </code>
                                                 )}
-                                                <div className="flex items-center gap-4 mt-2 text-[10px] font-mono text-gray-500">
+                                                <div className="flex items-center gap-4 mt-2 text-[11px] font-mono text-muted-foreground">
                                                     <span className="flex items-center gap-1">
                                                         <Eye className="w-3 h-3" /> {num(publication.view_count)}
                                                     </span>
@@ -463,11 +463,11 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                                                         variant="ghost"
                                                         size="sm"
                                                         onClick={() => copyLink(publication.slug)}
-                                                        className="h-7 rounded-none text-[10px]"
+                                                        className="h-7 rounded-lg text-[11px]"
                                                     >
                                                         {copied === publication.slug ? (
                                                             <>
-                                                                <Check className="w-3 h-3 mr-1 text-emerald-400" /> Copied
+                                                                <Check className="w-3 h-3 mr-1 text-emerald-700" /> Copied
                                                             </>
                                                         ) : (
                                                             <>
@@ -479,7 +479,7 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                                                         variant="ghost"
                                                         size="sm"
                                                         asChild
-                                                        className="h-7 rounded-none text-[10px]"
+                                                        className="h-7 rounded-lg text-[11px]"
                                                     >
                                                         <a
                                                             href={`/d/${publication.slug}`}
@@ -493,7 +493,7 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                                                         variant="ghost"
                                                         size="sm"
                                                         onClick={() => toggleDownloads(publication)}
-                                                        className="h-7 rounded-none text-[10px]"
+                                                        className="h-7 rounded-lg text-[11px]"
                                                     >
                                                         {publication.allow_downloads
                                                             ? "Downloads off"
@@ -504,7 +504,7 @@ export default function ProjectPublish({ dataset, onNavigate }) {
                                                         size="icon"
                                                         onClick={() => revoke(publication)}
                                                         aria-label="Revoke link"
-                                                        className="h-7 w-7 rounded-none text-gray-600 hover:text-red-400"
+                                                        className="h-7 w-7 rounded-lg text-muted-foreground hover:text-red-700"
                                                     >
                                                         <Trash2 className="w-3 h-3" />
                                                     </Button>

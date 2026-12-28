@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import Brand from "@/components/Brand";
+import { Suspense, useState, useEffect } from "react";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardStats from "@/components/DashboardStats";
@@ -23,20 +24,20 @@ const ChatbotTab = lazyTab(() => import("@/components/ChatbotTab"));
 const HelpContactTab = lazyTab(() => import("@/components/HelpContactTab"));
 const OnboardingTour = dynamic(() => import("@/components/OnboardingTour"), { ssr: false });
 import {
-  Search, Activity, Database, Zap, Cpu, Box,
-  Settings, LogOut, Menu, X, ChevronLeft, ChevronRight, UserCircle, MessageSquare, LifeBuoy
+  Search, LayoutDashboard, FolderClosed, ScanLine, Cpu, Box,
+  Settings, LogOut, Menu, ChevronLeft, ChevronRight, UserCircle, MessageSquare, LifeBuoy
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { API_ENDPOINTS } from "@/lib/config";
 
 const tabs = [
-  ["dashboard", "Overview", Activity, DashboardStats],
-  ["datasets", "Projects", Database, DatasetsTab],
+  ["dashboard", "Overview", LayoutDashboard, DashboardStats],
+  ["datasets", "Projects", FolderClosed, DatasetsTab],
   ["training", "Training", Cpu, TrainingTab],
-  ["test", "Test", Zap, TestTab],
+  ["test", "Test", ScanLine, TestTab],
   ["models", "Models", Box, ModelsTab],
   ["chat", "Assistant", MessageSquare, ChatbotTab],
   ["settings", "Settings", Settings, SettingsTab],
@@ -45,20 +46,31 @@ const tabs = [
 ];
 
 export default function DashboardPage() {
-  const [activeTab, setActiveTab] = useState("dashboard");
+  return <Suspense fallback={<PanelSkeleton />}><ProtectedRoute><Workspace /></ProtectedRoute></Suspense>;
+}
+
+function Workspace() {
+  const tab = useSearchParams().get("tab");
+  const [activeTab, title, , Content] = tabs.find(([id]) => id === tab) || tabs[0];
   const [create, setCreate] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [search, setSearch] = useState(false);
-  const { logout } = useAuth();
-  const [, title, , Content] = tabs.find(([id]) => id === activeTab) || tabs[0];
+  const { logout, user } = useAuth();
 
   function navigate(id, newProject = false) {
     setCreate(newProject);
-    setActiveTab(id);
+    if (activeTab !== id) {
+      window.history.pushState(null, "", id === "dashboard" ? "/dashboard" : "/dashboard?tab=" + id);
+    }
     setMobile(false);
     setSearch(false);
   }
+
+  useEffect(() => {
+    if (activeTab !== "datasets") setCreate(false);
+    document.title = title + " · NebulaML";
+  }, [activeTab, title]);
 
   useEffect(() => {
     function shortcut(event) {
@@ -73,37 +85,73 @@ export default function DashboardPage() {
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
 
-  const small = collapsed && !mobile;
+  function navigation(small) {
+    return (
+      <>
+        <nav aria-label="Workspace" className="flex-1 space-y-1 overflow-y-auto">
+          {tabs.map(([id, label, Icon]) => (
+            <div key={id}>
+              {["dashboard", "settings"].includes(id) && !small && (
+                <p className={cn("mb-2 px-3 font-mono text-[11px] uppercase tracking-widest text-muted-foreground",
+                  id === "settings" && "mt-6 border-t pt-6")}>{id === "dashboard" ? "Workspace" : "Account"}</p>
+              )}
+              <button title={label} aria-label={label} aria-current={activeTab === id ? "page" : undefined}
+                className={cn("flex w-full items-center gap-3 rounded-md p-3 text-sm font-medium transition-colors",
+                  small && "justify-center", activeTab === id ? "bg-accent font-semibold text-primary" : "text-muted-foreground hover:bg-muted hover:text-primary")}
+                onClick={() => navigate(id)}><Icon size={18} className="shrink-0" />{!small && label}</button>
+            </div>
+          ))}
+        </nav>
+        <div className="mt-4 flex items-center gap-2 border-t pt-3">
+          {!small && (
+            <button onClick={() => navigate("profile")} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 text-left hover:bg-muted">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent font-semibold uppercase text-primary">{user?.username?.[0]}</span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold">{user?.username}</span>
+                <span className="block truncate text-xs text-muted-foreground">{user?.email}</span>
+              </span>
+            </button>
+          )}
+          <Button size="icon" className="shrink-0" variant="ghost" aria-label="Sign out" title="Sign out" onClick={logout}><LogOut /></Button>
+        </div>
+      </>
+    );
+  }
+
   return (
-    <ProtectedRoute>
-      <OnboardingTour />
+    <>
       <div className="flex h-[100dvh] overflow-hidden bg-background text-foreground">
-        {mobile && <button className="fixed inset-0 z-40 bg-black/70 lg:hidden" aria-label="Close navigation" onClick={() => setMobile(false)} />}
-        <aside className={cn("fixed inset-y-0 z-50 flex-col border-r bg-card p-3 lg:static lg:flex",
-          small ? "w-16" : "w-56", mobile ? "flex" : "hidden")}>
-          <div className="mb-5 flex items-center justify-between px-1">
-            {!small && <span className="text-lg font-semibold">Nebula<span className="text-violet-400">ML</span></span>}
-            <Button variant="ghost" size="icon" className="hidden lg:flex" aria-label={small ? "Expand sidebar" : "Collapse sidebar"}
-              onClick={() => setCollapsed(!collapsed)}>{small ? <ChevronRight /> : <ChevronLeft />}</Button>
-            <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Close menu" onClick={() => setMobile(false)}><X /></Button>
+        <aside className={cn("hidden shrink-0 flex-col border-r bg-card p-3 lg:flex", collapsed ? "w-[72px]" : "w-60")}>
+          <div className="mb-5 flex h-11 items-center justify-between px-1">
+            {!collapsed && <Brand className="text-xl [&_svg]:w-8" />}
+            <Button variant="ghost" size="icon" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={() => setCollapsed(!collapsed)}>{collapsed ? <ChevronRight /> : <ChevronLeft />}</Button>
           </div>
-          <nav aria-label="Workspace" className="flex-1 space-y-1 overflow-y-auto">
-            {tabs.map(([id, label, Icon]) => (
-              <button key={id} id={"tour-" + id} title={label} aria-label={label} aria-current={activeTab === id ? "page" : undefined}
-                className={cn("flex w-full items-center gap-3 rounded-lg p-2.5 text-sm",
-                  activeTab === id ? "bg-violet-500/15 text-violet-300" : "text-zinc-400 hover:bg-white/5 hover:text-white")}
-                onClick={() => navigate(id)}><Icon size={18} />{!small && label}</button>
-            ))}
-          </nav>
-          <Button variant="ghost" aria-label="Sign out" onClick={logout}><LogOut />{!small && "Sign out"}</Button>
+          {navigation(collapsed)}
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4 sm:px-8">
-            <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation" onClick={() => setMobile(true)}><Menu /></Button>
-            <span className="text-sm text-zinc-400">{title}</span>
-            <Button variant="outline" size="sm" className="ml-auto" onClick={() => setSearch(true)}>
-              <Search /> Search <kbd className="hidden text-zinc-400 sm:inline">⌘ / Ctrl K</kbd>
+          <header className="flex h-16 shrink-0 items-center gap-2 border-b bg-card px-3 sm:px-8">
+            <Dialog open={mobile} onOpenChange={setMobile}>
+              <DialogTrigger asChild>
+                <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation"><Menu /></Button>
+              </DialogTrigger>
+              <DialogContent className="flex max-h-[92dvh] flex-col" aria-describedby={undefined}>
+                <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
+                <Brand className="text-xl" />
+                {navigation(false)}
+              </DialogContent>
+            </Dialog>
+            <span className="hidden text-sm text-muted-foreground lg:inline">Workspace</span>
+            <ChevronRight size={14} className="hidden text-muted-foreground lg:inline" />
+            <span className="truncate text-sm font-semibold">{title}</span>
+            <Button variant="outline" size="sm" className="ml-auto sm:min-w-52 sm:justify-start sm:bg-background sm:text-muted-foreground" onClick={() => setSearch(true)}>
+              <Search /> <span className="hidden sm:inline">Search</span><span className="sr-only sm:hidden">Search</span> <kbd className="ml-auto hidden rounded border bg-card px-1 text-[11px] text-muted-foreground sm:inline">⌘ / Ctrl K</kbd>
             </Button>
+            <OnboardingTour onNavigate={navigate} />
+            <button aria-label="Open profile" onClick={() => navigate("profile")}
+              className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-sm font-bold uppercase text-primary hover:ring-2 hover:ring-primary/30", !collapsed && "lg:hidden")}>
+              {user?.username?.[0]}
+            </button>
           </header>
           <main key={activeTab} className="flex-1 overflow-y-auto">
             <div className="mx-auto max-w-7xl p-4 md:p-8">
@@ -113,7 +161,7 @@ export default function DashboardPage() {
         </div>
       </div>
       {search && <WorkspaceSearch navigate={navigate} close={() => setSearch(false)} />}
-    </ProtectedRoute>
+    </>
   );
 }
 

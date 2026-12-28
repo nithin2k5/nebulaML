@@ -1,9 +1,11 @@
 "use client";
 
+import useDatasetExport from "@/lib/useDatasetExport";
+import ProjectFolder from "./ProjectFolder";
 import WorkspaceImage from "@/components/WorkspaceImage";
 import { useAuth } from "@/context/AuthContext";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Progress } from "@/components/ui/progress";
@@ -18,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { toast } from 'sonner';
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
-  Plus, LayoutGrid, List, MoreHorizontal, Folder, Trash2, Download
+  Plus, LayoutGrid, List, MoreHorizontal, Trash2, Download
 } from "lucide-react";
 
 export default function DatasetsTab({ initialCreate = false }) {
@@ -31,10 +33,11 @@ export default function DatasetsTab({ initialCreate = false }) {
   const [datasets, setDatasets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [newDataset, setNewDataset] = useState({ name: "", description: "", classes: "" });
-  const exportIntervalsRef = useRef([]);
+  const handleExport = useDatasetExport();
   const [showCreate, setShowCreate] = useState(initialCreate);
   const router = useRouter();
-  const { token } = useAuth();
+  const { token, hasPermission } = useAuth();
+  const canCreate = hasPermission("create_dataset");
 
   const fetchDatasets = useCallback(async () => {
     setLoading(true);
@@ -57,12 +60,6 @@ export default function DatasetsTab({ initialCreate = false }) {
     if (token) fetchDatasets();
   }, [token, fetchDatasets]);
 
-  useEffect(() => {
-    return () => {
-      exportIntervalsRef.current.forEach(clearInterval);
-    };
-  }, []);
-
   const handleCreateDataset = async () => {
     if (!newDataset.name.trim()) {
       toast.error("Dataset name is required");
@@ -79,6 +76,11 @@ export default function DatasetsTab({ initialCreate = false }) {
       return;
     }
 
+    if (creating) return;
+    if (new Set(classesArray).size !== classesArray.length) {
+      toast.error("Each class needs a unique name.");
+      return;
+    }
     setCreating(true);
     try {
       const response = await fetch(API_ENDPOINTS.DATASETS.CREATE, {
@@ -99,14 +101,10 @@ export default function DatasetsTab({ initialCreate = false }) {
         toast.success(`Dataset "${newDataset.name}" created!`);
         setNewDataset({ name: "", description: "", classes: "" });
         setShowCreate(false);
-        // Mark first project for onboarding wizard
-        if (typeof window !== "undefined" && !localStorage.getItem("nebula_first_project")) {
-          localStorage.setItem("nebula_first_project", "1");
-        }
         router.push(`/project/${data.dataset_id}`);
       } else {
         const err = await response.json();
-        toast.error(err.detail || "Create failed");
+        toast.error(Array.isArray(err.detail) ? err.detail.map(item => item.msg).join(", ") : err.detail || "Create failed");
       }
     } catch (error) {
       toast.error("Error: " + error.message);
@@ -137,78 +135,6 @@ export default function DatasetsTab({ initialCreate = false }) {
     }
   };
 
-  const handleExport = async (id) => {
-    const toastId = toast.loading('Preparing export...', { description: '0%' });
-    try {
-      const response = await fetch(API_ENDPOINTS.DATASETS.EXPORT(id), {
-        method: 'POST',
-        headers: {
-          "Authorization": `Bearer ${token}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({})
-      });
-
-      if (!response.ok) throw new Error("Export request failed");
-      const data = await response.json();
-
-      if (data.job_id) {
-        const interval = setInterval(async () => {
-          try {
-            const statusRes = await fetch(API_ENDPOINTS.DATASETS.EXPORT_STATUS(id, data.job_id), {
-              headers: { "Authorization": `Bearer ${token}` }
-            });
-            if (statusRes.ok) {
-              const statusData = await statusRes.json();
-              if (statusData.status === "completed") {
-                clearInterval(interval);
-                exportIntervalsRef.current = exportIntervalsRef.current.filter(i => i !== interval);
-                toast.success("Export ready! Downloading...", { id: toastId });
-                downloadDataset(id);
-              } else if (statusData.status === "failed") {
-                clearInterval(interval);
-                exportIntervalsRef.current = exportIntervalsRef.current.filter(i => i !== interval);
-                toast.error("Export failed: " + statusData.error, { id: toastId });
-              } else {
-                toast.loading('Preparing export...', { description: `${statusData.progress || 0}%`, id: toastId });
-              }
-            }
-          } catch (err) {
-            console.error("Polling error:", err);
-          }
-        }, 1000);
-        exportIntervalsRef.current.push(interval);
-      } else {
-        toast.success("Export ready! Downloading...", { id: toastId });
-        downloadDataset(id);
-      }
-    } catch (error) {
-      toast.error("Export failed", { id: toastId });
-    }
-  };
-
-  const downloadDataset = async (id) => {
-    try {
-      const downloadResponse = await fetch(API_ENDPOINTS.ANNOTATIONS.DOWNLOAD(id), {
-        headers: { "Authorization": `Bearer ${token}` }
-      });
-
-      if (!downloadResponse.ok) throw new Error("Download failed");
-
-      const blob = await downloadResponse.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `dataset_${id}_export.zip`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
-    } catch (error) {
-      toast.error("Download failed");
-    }
-  };
-
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
     const matches = datasets.filter(d =>
@@ -222,8 +148,8 @@ export default function DatasetsTab({ initialCreate = false }) {
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Projects</h1>
-        <Dialog open={showCreate} onOpenChange={setShowCreate}>
+        <h1 className="page-heading">Projects</h1>
+        {canCreate && <Dialog open={showCreate} onOpenChange={setShowCreate}>
           <DialogTrigger asChild><Button><Plus size={16} /> New project</Button></DialogTrigger>
           <DialogContent>
             <DialogHeader>
@@ -238,7 +164,7 @@ export default function DatasetsTab({ initialCreate = false }) {
               ].map(([field, label, placeholder]) => (
                 <div key={field} className="space-y-2">
                   <Label htmlFor={field}>{label}</Label>
-                  <Input id={field} placeholder={placeholder} required={field !== "description"}
+                  <Input id={field} maxLength={field === "name" ? 100 : undefined} placeholder={placeholder} required={field !== "description"}
                     value={newDataset[field]} onChange={e => setNewDataset({ ...newDataset, [field]: e.target.value })} />
                 </div>
               ))}
@@ -248,13 +174,13 @@ export default function DatasetsTab({ initialCreate = false }) {
               </DialogFooter>
             </form>
           </DialogContent>
-        </Dialog>
+        </Dialog>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Input className="flex-1 min-w-48" type="search" aria-label="Search projects" placeholder="Search by name, description or class"
           value={query} onChange={e => setQuery(e.target.value)} />
         <select aria-label="Sort projects" value={sort} onChange={e => setSort(e.target.value)}
-          className="h-10 rounded-lg border bg-zinc-900 px-3 text-sm">
+          className="h-10 rounded-lg border bg-card px-3 text-sm">
           <option value="updated">Recently updated</option>
           <option value="name">Name A–Z</option>
           <option value="size">Most images</option>
@@ -269,10 +195,11 @@ export default function DatasetsTab({ initialCreate = false }) {
       {loading ? <p role="status">Loading projects…</p> : failed ? (
         <Button variant="outline" onClick={fetchDatasets}>Retry loading projects</Button>
       ) : !visible.length ? (
-        <div className="rounded-xl border border-dashed py-12 text-center space-y-4">
-          <p>{datasets.length ? "No matching projects" : "Create your first project to start labeling images."}</p>
+        <div className="workspace-panel py-14 text-center space-y-4">
+          <ProjectFolder className="mx-auto w-24" />
+          <p>{datasets.length ? "No matching projects" : canCreate ? "Create your first project to start labeling images." : "No projects have been shared with you."}</p>
           {datasets.length ? <Button variant="outline" onClick={() => setQuery("")}>Clear search</Button>
-            : <Button onClick={() => setShowCreate(true)}>Create project</Button>}
+            : canCreate && <Button onClick={() => setShowCreate(true)}>Create project</Button>}
         </div>
       ) : (
         <div className={cn("grid gap-4", !compact && "md:grid-cols-2 xl:grid-cols-3")}>
@@ -293,19 +220,19 @@ function ProjectCard({ dataset, compact, token, onExport, onDelete }) {
   const labeled = stats.annotated_images;
   const percent = total ? Math.min(100, Math.round(labeled * 100 / total)) : 0;
   return (
-    <article className="relative min-w-0 overflow-hidden rounded-xl border bg-card hover:border-violet-400/60">
+    <article className="relative min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm transition hover:border-primary/60 hover:shadow-md">
       <Link href={"/project/" + id} className={cn("block focus-visible:ring-inset", compact && "flex items-center")}>
-        <div className={cn("grid grid-rows-1 overflow-hidden place-items-center bg-gradient-to-tr from-violet-950 to-zinc-800",
+        <div className={cn("grid grid-rows-1 overflow-hidden place-items-center blueprint",
           compact ? "ml-3 h-16 w-16 shrink-0 overflow-hidden rounded-lg" : "h-36")}>
           {preview && !broken ? (
             <WorkspaceImage loading="lazy" alt="" className="h-full w-full object-cover min-h-0"
               src={API_ENDPOINTS.ANNOTATIONS.GET_THUMBNAIL(id, preview, token, 320)} onError={() => setBroken(true)} />
-          ) : <Folder className="text-violet-300" />}
+          ) : <ProjectFolder className={compact ? "w-10" : "w-20"} />}
         </div>
         <div className={cn("min-w-0 flex-1 space-y-2 p-4", compact && "pr-14")}>
           <h2 className="truncate font-semibold">{name}</h2>
-          {!compact && <p className="truncate text-sm text-zinc-400">{dataset.description || "No description"}</p>}
-          <p className="text-xs text-zinc-400">{total} images · {classes.length} classes · {stats.reviewed_images} reviewed</p>
+          {!compact && <p className="truncate text-sm text-muted-foreground">{dataset.description || "No description"}</p>}
+          <p className="text-xs text-muted-foreground">{total} images · {classes.length} classes · {stats.reviewed_images} reviewed</p>
           <div className="flex justify-between text-xs"><span>{labeled} labeled</span><span>{percent}%</span></div>
           <Progress aria-label="Images labeled" value={percent} />
           {!compact && <div className="flex gap-1 overflow-hidden">
@@ -323,7 +250,7 @@ function ProjectCard({ dataset, compact, token, onExport, onDelete }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => onExport(id)}><Download size={16} /> Export</DropdownMenuItem>
-            {role === "owner" && <DropdownMenuItem onSelect={() => onDelete(id, name)} className="text-red-400">
+            {role === "owner" && <DropdownMenuItem onSelect={() => onDelete(id, name)} className="text-red-700">
               <Trash2 size={16} /> Delete
             </DropdownMenuItem>}
           </DropdownMenuContent>

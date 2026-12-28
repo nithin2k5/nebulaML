@@ -341,10 +341,10 @@ export default function ProjectEvaluate({ dataset, jobs }) {
             </div>
 
             {runningId && (
-                <Alert className="bg-violet-950/20 border-violet-900/50">
-                    <RefreshCw className="h-4 w-4 text-violet-400 animate-spin" />
-                    <AlertTitle className="text-violet-300">Evaluation running</AlertTitle>
-                    <AlertDescription className="text-violet-200/80">
+                <Alert className="bg-accent border-primary/50">
+                    <RefreshCw className="h-4 w-4 text-primary animate-spin" />
+                    <AlertTitle className="text-primary">Evaluation running</AlertTitle>
+                    <AlertDescription className="text-primary">
                         {progress?.total
                             ? `${progress.progress ?? 0} of ${progress.total} images scored`
                             : "Loading the model and the split…"}
@@ -401,7 +401,7 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                             <>, against the current labels.</>
                         )}
                         {evaluation.split === "all-annotated" && (
-                            <span className="text-yellow-500">
+                            <span className="text-yellow-700">
                                 {" "}
                                 This project has no test or val split, so these numbers
                                 include images the model trained on — treat them as
@@ -414,7 +414,7 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                     <Card className="rounded-xl">
                         <CardHeader>
                             <CardTitle className="text-base flex items-center gap-2">
-                                <AlertTriangle className="w-4 h-4 text-orange-400" />
+                                <AlertTriangle className="w-4 h-4 text-orange-700" />
                                 How it fails
                             </CardTitle>
                             <CardDescription>
@@ -435,7 +435,7 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                             className={`text-left border rounded-xl p-3 transition-colors ${
                                                 isActive
                                                     ? "border-primary bg-primary/10"
-                                                    : "border-white/10 hover:bg-white/5"
+                                                    : "border-border hover:bg-muted"
                                             }`}
                                         >
                                             <div className="text-2xl font-semibold">{count}</div>
@@ -459,7 +459,7 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                         <Card className="rounded-xl">
                             <CardHeader>
                                 <CardTitle className="text-base flex items-center gap-2">
-                                    <Crosshair className="w-4 h-4 text-violet-400" />
+                                    <Crosshair className="w-4 h-4 text-primary" />
                                     Where to set the confidence threshold
                                 </CardTitle>
                                 <CardDescription>
@@ -483,8 +483,8 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                             <div
                                                 className={`w-full transition-colors ${
                                                     best && point.threshold === best.threshold
-                                                        ? "bg-violet-400"
-                                                        : "bg-violet-500/40 group-hover:bg-violet-500/70"
+                                                        ? "bg-primary"
+                                                        : "bg-primary/40 group-hover:bg-primary/70"
                                                 }`}
                                                 style={{
                                                     height: `${((point.f1 || 0) / maxSweepF1) * 100}%`,
@@ -518,12 +518,12 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                 {confusion.slice(0, 8).map((row) => (
                                     <div
                                         key={`${row.actual}->${row.predicted}`}
-                                        className="flex items-center justify-between text-sm border-b border-white/5 py-1.5 last:border-0"
+                                        className="flex items-center justify-between text-sm border-b border-border py-1.5 last:border-0"
                                     >
                                         <span>
                                             <span className="text-foreground">{row.actual}</span>
                                             <span className="text-muted-foreground"> called </span>
-                                            <span className="text-orange-400">{row.predicted}</span>
+                                            <span className="text-orange-700">{row.predicted}</span>
                                         </span>
                                         <span className="text-muted-foreground">
                                             {row.count}×
@@ -549,7 +549,7 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                             </CardHeader>
                             <CardContent>
                                 <label className="mb-3 flex items-center gap-2 text-sm">
-                                    <input type="checkbox" checked={normalized} className="accent-violet-500"
+                                    <input type="checkbox" checked={normalized} className="accent-primary"
                                         onChange={event => setNormalized(event.target.checked)} />
                                     Show percentages within each actual class
                                 </label>
@@ -600,7 +600,7 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                                             }}
                                                         >
                                                             <button
-                                                                className="min-h-8 w-full rounded hover:bg-white/10 aria-pressed:ring-2 aria-pressed:ring-violet-300"
+                                                                className="min-h-8 w-full rounded hover:bg-muted aria-pressed:ring-2 aria-pressed:ring-primary"
                                                                 aria-label={matrixLabels[rowIndex] + " predicted as " + matrixLabels[colIndex] + ", " + value}
                                                                 aria-pressed={selected?.row === rowIndex && selected?.column === colIndex}
                                                                 onClick={() => setCell({
@@ -637,7 +637,7 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-sm">
                                         <thead>
-                                            <tr className="text-left text-muted-foreground border-b border-white/10">
+                                            <tr className="text-left text-muted-foreground border-b border-border">
                                                 <th className="py-2 pr-4 font-medium">Class</th>
                                                 <th className="py-2 pr-4 font-medium">mAP@50</th>
                                                 <th className="py-2 pr-4 font-medium">Precision</th>
@@ -650,7 +650,7 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                                 .map((row) => (
                                                     <tr
                                                         key={row.class_name}
-                                                        className="border-b border-white/5 last:border-0"
+                                                        className="border-b border-border last:border-0"
                                                     >
                                                         <td className="py-2 pr-4">{row.class_name}</td>
                                                         <td className="py-2 pr-4">{pct(row.mAP50)}</td>
@@ -709,7 +709,7 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-sm">
                                         <thead>
-                                            <tr className="text-left text-muted-foreground border-b border-white/10">
+                                            <tr className="text-left text-muted-foreground border-b border-border">
                                                 <th className="py-2 pr-4 font-medium">Image</th>
                                                 <th className="py-2 pr-4 font-medium">Hits</th>
                                                 <th className="py-2 pr-4 font-medium">False +</th>
@@ -722,16 +722,16 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                             {images.map((row) => (
                                                 <tr
                                                     key={row.image_id}
-                                                    className="border-b border-white/5 last:border-0"
+                                                    className="border-b border-border last:border-0"
                                                 >
                                                     <td className="py-2 pr-4 truncate max-w-[16rem]">
                                                         {row.filename}
                                                     </td>
                                                     <td className="py-2 pr-4">{row.tp}</td>
-                                                    <td className="py-2 pr-4 text-orange-400">
+                                                    <td className="py-2 pr-4 text-orange-700">
                                                         {row.fp}
                                                     </td>
-                                                    <td className="py-2 pr-4 text-red-400">
+                                                    <td className="py-2 pr-4 text-red-700">
                                                         {row.fn}
                                                     </td>
                                                     <td className="py-2 pr-4">
@@ -780,11 +780,11 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                 <CardContent>
                                     {comparison.summary?.worst_regression ? (
                                         <Alert className="bg-red-950/20 border-red-900/50 mb-4">
-                                            <TrendingDown className="h-4 w-4 text-red-400" />
-                                            <AlertTitle className="text-red-300">
+                                            <TrendingDown className="h-4 w-4 text-red-700" />
+                                            <AlertTitle className="text-red-700">
                                                 Worst regression
                                             </AlertTitle>
-                                            <AlertDescription className="text-red-200/80">
+                                            <AlertDescription className="text-red-700">
                                                 {comparison.summary.worst_regression.class_name} lost{" "}
                                                 {Math.abs(
                                                     comparison.summary.worst_regression.delta * 100
@@ -796,11 +796,11 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                         </Alert>
                                     ) : (
                                         <Alert className="bg-emerald-950/20 border-emerald-900/50 mb-4">
-                                            <TrendingUp className="h-4 w-4 text-emerald-400" />
-                                            <AlertTitle className="text-emerald-300">
+                                            <TrendingUp className="h-4 w-4 text-emerald-700" />
+                                            <AlertTitle className="text-emerald-700">
                                                 No class regressed
                                             </AlertTitle>
-                                            <AlertDescription className="text-emerald-200/80">
+                                            <AlertDescription className="text-emerald-700">
                                                 {comparison.summary?.improved || 0} class(es)
                                                 improved.
                                             </AlertDescription>
@@ -811,7 +811,7 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                         {(comparison.per_class || []).map((row) => (
                                             <div
                                                 key={row.class_name}
-                                                className="flex items-center justify-between text-sm border-b border-white/5 py-1.5 last:border-0"
+                                                className="flex items-center justify-between text-sm border-b border-border py-1.5 last:border-0"
                                             >
                                                 <span>{row.class_name}</span>
                                                 <span className="flex items-center gap-3">
@@ -823,9 +823,9 @@ export default function ProjectEvaluate({ dataset, jobs }) {
                                                             row.delta === null
                                                                 ? "text-muted-foreground"
                                                                 : row.delta < 0
-                                                                  ? "text-red-400"
+                                                                  ? "text-red-700"
                                                                   : row.delta > 0
-                                                                    ? "text-emerald-400"
+                                                                    ? "text-emerald-700"
                                                                     : "text-muted-foreground"
                                                         }
                                                     >

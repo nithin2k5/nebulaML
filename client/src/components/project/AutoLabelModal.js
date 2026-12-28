@@ -83,7 +83,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                                 clearInterval(interval);
                                 toast.success(`Successfully au ${statusData.labeled_count} images!`, {
                                     description: "Review them and approve to finalize.",
-                                    icon: <Sparkles className="h-4 w-4 text-amber-500" />,
+                                    icon: <Sparkles className="h-4 w-4 text-amber-700" />,
                                 });
                                 setLoading(false);
                                 setProgress(0);
@@ -118,10 +118,10 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
 
     return (
         <Dialog open={isOpen} onOpenChange={onClose}>
-            <DialogContent className="sm:max-w-[425px] glass-panel border-white/10">
+            <DialogContent className="sm:max-w-[425px] glass-panel border-border">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
-                        <Sparkles className="h-5 w-5 text-violet-400" />
+                        <Sparkles className="h-5 w-5 text-primary" />
                         AI Au
                     </DialogTitle>
                     <DialogDescription>
@@ -133,7 +133,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                     <div className="grid gap-2">
                         <Label>Model</Label>
                         <Select value={selectedModel} onValueChange={setSelectedModel}>
-                            <SelectTrigger className="bg-background/50 border-white/10">
+                            <SelectTrigger className="bg-background/50 border-border">
                                 <SelectValue placeholder="Select model" />
                             </SelectTrigger>
                             <SelectContent>
@@ -161,7 +161,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                         />
                     </div>
 
-                    <div className="bg-amber-500/10 border border-amber-500/20 rounded-none p-3 text-sm flex gap-2 text-amber-200/90">
+                    <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 text-sm flex gap-2 text-amber-700">
                         <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
                         <p>
                             Au boxes will be marked as &quot;Predicted&quot;. You should review and approve them.
@@ -176,11 +176,11 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, onComplete 
                     <Button
                         onClick={handleAutoLabel}
                         disabled={loading}
-                        className="bg-violet-500 hover:bg-indigo-700 text-white gap-2 relative overflow-hidden"
+                        className="bg-primary hover:bg-blue-700 text-white gap-2 relative overflow-hidden"
                     >
                         {loading && (
                             <div
-                                className="absolute left-0 top-0 bottom-0 bg-white/20 transition-all duration-300 pointer-events-none"
+                                className="absolute left-0 top-0 bottom-0 bg-muted transition-all duration-300 pointer-events-none"
                                 style={{ width: `${progress}%` }}
                             />
                         )}

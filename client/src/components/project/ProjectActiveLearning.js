@@ -264,7 +264,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
 
     return (
         <div className="h-full flex flex-col gap-6">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 className="text-xl font-semibold">Active Learning</h2>
                     <p className="text-muted-foreground text-sm">
@@ -274,7 +274,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
             </div>
 
             {/* Pipeline Visualization */}
-            <div className="flex items-center gap-3 p-4 rounded-none border border-border bg-muted/20">
+            <div className="flex items-center gap-3 p-4 rounded-lg border border-border bg-muted/20">
                 <div className="flex items-center gap-2 text-sm flex-wrap">
                     <Badge variant="outline" className="gap-1"><Brain className="w-3 h-3" />Deploy Model</Badge>
                     <ArrowRight className="w-4 h-4 text-muted-foreground" />
@@ -288,11 +288,11 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
 
             {/* Re-train CTA Banner (shown after approval) */}
             {showRetrainBanner && (
-                <div className="flex items-center justify-between p-4 rounded-none border border-emerald-500/40 bg-emerald-500/10">
+                <div className="flex flex-wrap gap-3 items-center justify-between p-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10">
                     <div className="flex items-center gap-3">
-                        <Sparkles className="w-5 h-5 text-emerald-500 shrink-0" />
+                        <Sparkles className="w-5 h-5 text-emerald-700 shrink-0" />
                         <div>
-                            <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                            <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-700">
                                 {approvedCount} image{approvedCount !== 1 ? "s" : ""} approved and merged into training data!
                             </p>
                             <p className="text-xs text-muted-foreground">
@@ -386,7 +386,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
                     <CardDescription>Scan images with your trained model and flag low-confidence detections</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid sm:grid-cols-2 gap-4">
                         <div className="space-y-2">
                             <Label>Trained Model</Label>
                             {completedJobs.length === 0 ? (
@@ -431,7 +431,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
             {uncertainImages.length > 0 && (
                 <Card>
                     <CardHeader>
-                        <div className="flex justify-between items-center">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
                                 <CardTitle>Review Uncertain Images ({uncertainImages.length})</CardTitle>
                                 <CardDescription>Review and approve predictions to add to training data</CardDescription>
@@ -462,7 +462,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
                                 <div
                                     key={img.image_id || `img-${imgIdx}`}
                                     onClick={() => toggleSelect(img.image_id)}
-                                    className={`relative group rounded-none border-2 p-2 cursor-pointer transition-all ${selectedImages.has(img.image_id)
+                                    className={`relative group rounded-lg border-2 p-2 cursor-pointer transition-all ${selectedImages.has(img.image_id)
                                             ? "border-primary bg-primary/5"
                                             : "border-border hover:border-primary/50"
                                         }`}
@@ -477,21 +477,21 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
                                     <div className="space-y-1">
                                         <p className="text-xs font-medium truncate">{img.filename}</p>
                                         <div className="flex gap-1 flex-wrap">
-                                            <Badge variant="destructive" className="text-[10px]">
+                                            <Badge variant="destructive" className="text-[11px]">
                                                 {img.low_confidence_detections?.length || 0} uncertain
                                             </Badge>
-                                            <Badge variant="secondary" className="text-[10px]">
+                                            <Badge variant="secondary" className="text-[11px]">
                                                 {img.high_confidence_detections?.length || 0} confident
                                             </Badge>
                                         </div>
                                         {img.min_confidence > 0 && (
-                                            <p className="text-[10px] text-muted-foreground">
+                                            <p className="text-[11px] text-muted-foreground">
                                                 Min conf: {(img.min_confidence * 100).toFixed(1)}%
                                             </p>
                                         )}
                                     </div>
                                     {selectedImages.has(img.image_id) && (
-                                        <div className="absolute top-3 right-3 w-6 h-6 bg-primary rounded-none flex items-center justify-center">
+                                        <div className="absolute top-3 right-3 w-6 h-6 bg-primary rounded-lg flex items-center justify-center">
                                             <CheckCircle className="w-4 h-4 text-primary-foreground" />
                                         </div>
                                     )}

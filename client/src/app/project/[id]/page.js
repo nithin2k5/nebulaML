@@ -8,9 +8,11 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { API_ENDPOINTS } from "@/lib/config";
 import { usePolling } from "@/lib/usePolling";
-import { deriveStates } from "@/lib/pipeline";
+import { AssistantLauncher } from "@/context/AssistantLauncher";
+import StatusPage from "@/components/StatusPage";
+import { deriveStates, visibleSteps } from "@/lib/pipeline";
 import ProjectNavigation, { MobileProjectMenu } from "@/components/project/ProjectNavigation";
-import { CheckCircle, X } from "lucide-react";
+import { CheckCircle, X, FolderSearch } from "lucide-react";
 import { toast } from 'sonner';
 import { useAuth } from "@/context/AuthContext";
 
@@ -45,29 +47,26 @@ export default function ProjectPage() {
     const [monitoringTotal, setMonitoringTotal] = useState(0);
     const [versionCount, setVersionCount] = useState(0);
     const [versionRefreshKey, setVersionRefreshKey] = useState(0);
-    const [activeTab, setActiveTab] = useState(searchParams.get('tab') || "overview");
+    const requestedTab = searchParams.get("tab");
+    const activeTab = visibleSteps(dataset?.your_role).some(step => step.id === requestedTab)
+        ? requestedTab : "overview";
     const [completionBanner, setCompletionBanner] = useState(null);
     const runningIdsRef = useRef(new Set());
     const { token, loading: authLoading } = useAuth();
 
     // Update URL when tab changes
     const handleTabChange = (val) => {
-        setActiveTab(val);
+        if (val === activeTab) return;
         router.push(`/project/${params.id}?tab=${val}`, { scroll: false });
     };
-
-    // Update tab if URL changes (external navigation)
-    useEffect(() => {
-        const tab = searchParams.get('tab') || 'overview';
-        setActiveTab(tab);
-    }, [searchParams]);
 
     const fetchDataset = useCallback(async (id) => {
         try {
             const res = await fetch(API_ENDPOINTS.DATASETS.OVERVIEW(id), {
+                signal: AbortSignal.timeout(15000),
                 headers: { "Authorization": `Bearer ${token}` }
             });
-            if (!res.ok) throw new Error("Dataset not found");
+            if (!res.ok) throw new Error(res.status === 404 ? "Project not found" : "Check your connection and access.");
             const data = await res.json();
             setDataset(data);
             setVersionCount(data.version_count);
@@ -152,23 +151,17 @@ export default function ProjectPage() {
         return () => clearTimeout(timeout);
     }, [completionBanner]);
 
-    // Safety timeout
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            if (loading) {
-                setLoading(false);
-                toast.error("Loading timed out. Please check your connection.");
-            }
-        }, 10000);
-        return () => clearTimeout(timer);
-    }, [loading]);
-
     const completedJobs = useMemo(() => trainingJobs
         .filter(j => j.dataset_id === params.id && ["completed", "success"].includes(j.status))
         .sort((a, b) => new Date(b.created_at) - new Date(a.created_at)), [trainingJobs, params.id]);
 
-    if (loading) return <div className="p-8">Loading project...</div>;
-    if (!dataset) return <div className="p-8">Project not found</div>;
+    if (loading) return <div className="w-full p-8"><PanelSkeleton /></div>;
+    if (!dataset) return (
+        <StatusPage icon={FolderSearch} title="Project unavailable" href="/dashboard?tab=datasets" label="Open projects"
+            action={<Button onClick={() => { setLoading(true); fetchDataset(params.id); fetchTrainingJobs(params.id); }}>Try again</Button>}>
+            Check your connection and the project link. If the problem persists, ask the owner to check your access.
+        </StatusPage>
+    );
 
     // Derived training job counts for pipeline
     const runningJobs   = trainingJobs.filter(j => j.status === 'running' || j.status === 'pending');
@@ -194,57 +187,60 @@ export default function ProjectPage() {
         <>
         <ProjectNavigation dataset={dataset} activeTab={activeTab} />
         <main className="flex h-[100dvh] min-w-0 flex-1 flex-col overflow-hidden">
-            <header className="flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:px-6">
+            <header className="flex flex-wrap items-center gap-2 border-b bg-card px-3 py-3 sm:px-6">
                 <MobileProjectMenu dataset={dataset} activeTab={activeTab} />
-                <h1 className="min-w-0 flex-1 truncate font-semibold" title={dataset.name}>{dataset.name}</h1>
-                <span className="hidden text-xs text-zinc-400 md:inline">
+                <h1 className="min-w-[6rem] flex-1 truncate font-semibold" title={dataset.name}>{dataset.name}</h1>
+                <span className="hidden text-xs text-muted-foreground md:inline">
                     {stats?.total_images || 0} images · {dataset.classes?.length || 0} classes
                 </span>
                 {isTraining && canTrain && (
-                    <Button size="sm" variant="outline" onClick={() => handleTabChange("versions")}>
+                    <Button size="sm" variant="outline" className="hidden sm:flex" onClick={() => handleTabChange("versions")}>
                         {runningJobs[0].status === "pending" ? "Training queued" : "Training " + Math.round(runningJobs[0].progress || 0) + "%"}
                     </Button>
                 )}
                 {failedJobs.length > 0 && !isTraining && !hasModels && canTrain && (
-                    <Button size="sm" variant="outline" className="text-red-400" onClick={() => handleTabChange("versions")}>
+                    <Button size="sm" variant="outline" className="hidden text-red-700 sm:flex" onClick={() => handleTabChange("versions")}>
                         Training failed
                     </Button>
                 )}
                 {canLabel && stats?.total_images > 0 && (
-                    <Button size="sm" onClick={() => router.push("/annotate?dataset=" + dataset.id)}>Open annotator</Button>
+                    <Button size="sm" onClick={() => router.push("/annotate?dataset=" + dataset.id)}><span className="hidden sm:inline">Open annotator</span><span className="sm:hidden">Annotate</span></Button>
                 )}
+                <AssistantLauncher />
             </header>
-            <NextStepRail role={dataset.your_role} stepStates={stepStates} activeTab={activeTab} onNavigate={handleTabChange} />
+            {activeTab !== "overview" && (
+                <NextStepRail role={dataset.your_role} stepStates={stepStates} activeTab={activeTab} onNavigate={handleTabChange} />
+            )}
             <Tabs value={activeTab} onValueChange={handleTabChange} className="flex-1 flex flex-col min-h-0">
                 {completionBanner && (
-                    <div className="px-6 py-3 bg-emerald-500/10 border-b border-emerald-500/30 flex items-center justify-between text-sm">
+                    <div className="flex-wrap gap-2 px-3 py-3 bg-emerald-500/10 border-b border-emerald-500/30 flex items-center justify-between text-sm">
                         <div className="flex items-center gap-4">
-                            <div className="flex items-center gap-2 text-emerald-400 font-bold">
+                            <div className="flex items-center gap-2 text-emerald-700 font-bold">
                                 <CheckCircle className="w-4 h-4 shrink-0" />
                                 <span>Training complete</span>
                             </div>
                             {completionBanner.mAP !== null && (
-                                <span className="text-emerald-500/70 hidden md:inline">mAP50 {(completionBanner.mAP * 100).toFixed(1)}%</span>
+                                <span className="text-emerald-700 hidden md:inline">mAP50 {(completionBanner.mAP * 100).toFixed(1)}%</span>
                             )}
                         </div>
                         <div className="flex items-center gap-2">
-                            <Button size="sm" variant="outline" className="border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20" onClick={() => { setCompletionBanner(null); handleTabChange('test'); }}>
+                            <Button size="sm" variant="outline" className="border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/20" onClick={() => { setCompletionBanner(null); handleTabChange('test'); }}>
                                 Test it
                             </Button>
-                            <Button size="sm" className="bg-emerald-500 text-black hover:bg-emerald-400" onClick={() => { setCompletionBanner(null); handleTabChange('deploy'); }}>
+                            <Button size="sm" className="bg-emerald-700 text-white hover:bg-emerald-800" onClick={() => { setCompletionBanner(null); handleTabChange('deploy'); }}>
                                 Deploy
                             </Button>
-                            <Button size="icon" aria-label="Dismiss notification" variant="ghost" className="w-8 h-8 rounded-none border border-transparent hover:border-emerald-500/50 text-emerald-500" onClick={() => setCompletionBanner(null)}>
+                            <Button size="icon" aria-label="Dismiss notification" variant="ghost" className="w-8 h-8 rounded-lg border border-transparent hover:border-emerald-500/50 text-emerald-700" onClick={() => setCompletionBanner(null)}>
                                 <X className="w-4 h-4" />
                             </Button>
                         </div>
                     </div>
                 )}
 
-                <div className="flex-1 overflow-auto bg-muted/5 p-3 sm:p-6">
+                <div key={activeTab} className="flex-1 overflow-auto p-3 sm:p-6">
                     <div className="max-w-7xl mx-auto h-full">
                         <TabsContent value="overview" className="mt-0 h-full">
-                            <ProjectOverview dataset={dataset} stats={stats} trainingJobs={trainingJobs} onRefresh={() => { fetchDataset(dataset.id); fetchStats(dataset.id); }} onNavigate={handleTabChange} />
+                            <ProjectOverview dataset={dataset} stats={stats} trainingJobs={trainingJobs} stepStates={stepStates} onNavigate={handleTabChange} />
                         </TabsContent>
 
                         <TabsContent value="upload" className="mt-0 h-full">
@@ -252,7 +248,7 @@ export default function ProjectPage() {
                         </TabsContent>
 
                         <TabsContent value="images" className="mt-0 h-full overflow-y-auto">
-                            <ProjectImages dataset={dataset} onRefresh={() => fetchDataset(dataset.id)} />
+                            <ProjectImages onNavigate={handleTabChange} dataset={dataset} onRefresh={() => fetchDataset(dataset.id)} />
                         </TabsContent>
 
                         <TabsContent value="annotate" className="mt-0 h-full">
@@ -264,7 +260,7 @@ export default function ProjectPage() {
                         </TabsContent>
 
                         <TabsContent value="generate" className="mt-0 h-full">
-                            <ProjectGenerate dataset={dataset} stats={stats} onGenerate={() => { fetchDataset(dataset.id); setVersionRefreshKey(k => k + 1); handleTabChange('train'); }} />
+                            <ProjectGenerate dataset={dataset} stats={stats} onSplit={() => fetchStats(dataset.id)} onGenerate={() => { fetchDataset(dataset.id); setVersionRefreshKey(k => k + 1); handleTabChange('train'); }} />
                         </TabsContent>
 
                         <TabsContent value="versions" className="mt-0 h-full">

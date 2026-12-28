@@ -101,7 +101,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                 }
 
                 // Connect to SSE stream
-                const res = await fetch(`${API_BASE_URL}/api/training/job/${jobId}/stream`, {
+                const res = await fetch(API_ENDPOINTS.TRAINING.STREAM(jobId), {
                     headers: { "Authorization": `Bearer ${token}` }
                 });
 
@@ -200,7 +200,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
         ctx.clearRect(0, 0, w, h);
 
         // Background grid
-        ctx.strokeStyle = "rgba(255,255,255,0.05)";
+        ctx.strokeStyle = "#dbe3ef";
         ctx.lineWidth = 1;
         for (let i = 0; i < 5; i++) {
             const y = (h / 5) * i;
@@ -275,15 +275,15 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                     <h2 className="text-xl font-semibold flex items-center gap-2">
                         Training Job
                         {isRunning && <Loader2 className="w-5 h-5 animate-spin text-primary" />}
-                        {isCompleted && <CheckCircle2 className="w-5 h-5 text-emerald-500" />}
-                        {isFailed && <XCircle className="w-5 h-5 text-red-500" />}
-                        {isCancelled && <Square className="w-5 h-5 text-amber-500" />}
+                        {isCompleted && <CheckCircle2 className="w-5 h-5 text-emerald-700" />}
+                        {isFailed && <XCircle className="w-5 h-5 text-red-700" />}
+                        {isCancelled && <Square className="w-5 h-5 text-amber-700" />}
                     </h2>
                     <p className="text-sm text-muted-foreground">Job ID: {jobId.slice(0, 8)}...</p>
                 </div>
                 <div className="flex items-center gap-2">
                     {isRunning && (
-                        <Button variant="outline" size="sm" className="border-amber-500/40 text-amber-600 hover:bg-amber-500/10" disabled={cancelling} onClick={handleCancelTraining}>
+                        <Button variant="outline" size="sm" className="border-amber-500/40 text-amber-700 hover:bg-amber-500/10" disabled={cancelling} onClick={handleCancelTraining}>
                             {cancelling ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Square className="w-4 h-4 mr-1" />}
                             Cancel training
                         </Button>
@@ -309,10 +309,10 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                         aria-valuemin={0}
                         aria-valuemax={100}
                         aria-label={`Training progress, epoch ${currentEpoch} of ${totalEpochs}`}
-                        className="h-3 bg-muted rounded-none overflow-hidden"
+                        className="h-3 bg-muted rounded-lg overflow-hidden"
                     >
                         <div
-                            className="h-full bg-primary rounded-none transition-all duration-500"
+                            className="h-full bg-primary rounded-lg transition-all duration-500"
                             style={{ width: `${progress}%` }}
                         />
                     </div>
@@ -379,7 +379,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                                 ref={canvasRef} 
                                 width={700} 
                                 height={250} 
-                                className="w-full rounded-none bg-black/20 border border-border"
+                                className="w-full rounded-lg bg-muted border border-border"
                             />
                             <div className="flex flex-wrap gap-4 mt-3 text-xs">
                                 {presentSeries.map(series => (
@@ -417,7 +417,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                             <WorkspaceImage
                                 src={confusionMatrixUrl}
                                 alt="Confusion Matrix"
-                                className="w-full max-w-2xl mx-auto rounded-none border border-border"
+                                className="w-full max-w-2xl mx-auto rounded-lg border border-border"
                             />
                         ) : (
                             <div className="flex flex-col items-center justify-center py-12 text-muted-foreground gap-3">
@@ -462,7 +462,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                                             <tr key={cls.class_id} className="border-b border-border/50 hover:bg-muted/30 transition-colors">
                                                 <td className="py-2.5 font-medium pr-4">
                                                     <span className="flex items-center gap-2">
-                                                        <span className={`w-2 h-2 rounded-none flex-shrink-0 ${barColor}`} />
+                                                        <span className={`w-2 h-2 rounded-lg flex-shrink-0 ${barColor}`} />
                                                         {cls.class_name}
                                                     </span>
                                                 </td>
@@ -478,8 +478,8 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
                                                 </td>
                                                 <td className="py-2.5 px-4">
                                                     <div className="flex items-center gap-2">
-                                                        <div className="flex-1 h-1.5 bg-muted rounded-none overflow-hidden">
-                                                            <div className={`h-full rounded-none transition-all ${barColor}`} style={{ width: `${map50Pct}%` }} />
+                                                        <div className="flex-1 h-1.5 bg-muted rounded-lg overflow-hidden">
+                                                            <div className={`h-full rounded-lg transition-all ${barColor}`} style={{ width: `${map50Pct}%` }} />
                                                         </div>
                                                         <span className="text-xs font-mono w-10 text-right">{map50Pct}%</span>
                                                     </div>
@@ -501,7 +501,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
             {isCancelled && (
                 <Card className="border-amber-500/30 bg-amber-500/5">
                     <CardContent className="p-4">
-                        <p className="text-amber-500 font-medium mb-1 flex items-center gap-2">
+                        <p className="text-amber-700 font-medium mb-1 flex items-center gap-2">
                             <Square className="w-4 h-4" /> Training Stopped
                         </p>
                         <p className="text-sm text-muted-foreground">
@@ -516,7 +516,7 @@ export default function TrainingLive({ jobId, dataset, onBack }) {
             {isFailed && job?.error && (
                 <Card className="border-red-500/30">
                     <CardContent className="p-4">
-                        <p className="text-red-500 font-medium mb-1">Training Failed</p>
+                        <p className="text-red-700 font-medium mb-1">Training Failed</p>
                         <p className="text-sm text-muted-foreground">{job.error}</p>
                     </CardContent>
                 </Card>

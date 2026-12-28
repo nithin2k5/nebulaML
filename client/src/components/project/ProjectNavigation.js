@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Brand from "@/components/Brand";
 import Link from "next/link";
 import { ChevronDown, Home, Menu } from "lucide-react";
 import { navGroups, visibleSteps } from "@/lib/pipeline";
@@ -11,13 +12,14 @@ import { cn } from "@/lib/utils";
 function Steps({ dataset, activeTab, onSelect }) {
     const [collapsed, setCollapsed] = useState({});
     return (
-        <nav aria-label="Project" className="space-y-3">
-            <Link href="/dashboard" className="flex items-center gap-3 p-2 text-sm hover:text-violet-300">
-                <Home size={16} /> Dashboard
+        <nav aria-label="Project" className="space-y-2">
+            <Brand className="mb-4 mt-1 px-1 text-xl [&_svg]:w-8" />
+            <Link href="/dashboard?tab=datasets" className="flex items-center gap-3 border-b p-2 pb-4 text-sm font-medium text-muted-foreground hover:text-primary">
+                <Home size={16} /> All projects
             </Link>
             {navGroups(visibleSteps(dataset.your_role)).map(({ phase, steps }) => (
                 <div key={phase.id}>
-                    <button className="flex w-full items-center justify-between p-2 text-xs font-medium text-zinc-400"
+                    <button className="flex w-full items-center justify-between p-2 text-[11px] uppercase tracking-widest font-mono text-muted-foreground"
                         aria-expanded={!collapsed[phase.id]}
                         onClick={() => setCollapsed(prev => ({ ...prev, [phase.id]: !prev[phase.id] }))}>
                         {phase.label}
@@ -27,7 +29,7 @@ function Steps({ dataset, activeTab, onSelect }) {
                         <Link key={id} href={"/project/" + dataset.id + "?tab=" + id} scroll={false}
                             aria-current={activeTab === id ? "page" : undefined} onClick={onSelect}
                             className={cn("flex items-center gap-3 rounded-lg p-2 text-sm",
-                                activeTab === id ? "bg-violet-500/15 text-violet-300" : "text-zinc-300 hover:bg-white/5")}>
+                                activeTab === id ? "bg-accent text-primary font-semibold" : "text-muted-foreground hover:text-primary hover:bg-muted")}>
                             <Icon size={16} /> {label}
                         </Link>
                     ))}
@@ -54,7 +56,7 @@ export function MobileProjectMenu(props) {
 
 export default function ProjectNavigation(props) {
     return (
-        <aside className="hidden h-[100dvh] w-52 shrink-0 overflow-y-auto border-r bg-card p-3 lg:block">
+        <aside className="hidden h-[100dvh] w-60 shrink-0 overflow-y-auto border-r bg-card p-3 lg:block">
             <Steps {...props} />
         </aside>
     );

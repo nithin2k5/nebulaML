@@ -38,12 +38,12 @@ const FAQ_ITEMS = [
   {
     question: "Can I export my datasets and models?",
     answer:
-      "Yes. Export datasets in standard YOLO format and download trained weights (.pt) or export to ONNX and other formats from the Models tab.",
+      "Yes. Export datasets in standard YOLO format and download trained weights (.pt) or export to ONNX from the project’s Deploy tab.",
   },
   {
-    question: "How does au work?",
+    question: "How does auto-labeling work?",
     answer:
-      "Upload images to a project and use au tools in the annotate view. Proposed boxes and masks can be accepted or adjusted before training.",
+      "Upload images to a project and open Annotate to generate labels with a model. Proposed boxes and masks can be accepted or adjusted before training.",
   },
   {
     question: "Where can I check if the platform is online?",
@@ -55,24 +55,25 @@ const FAQ_ITEMS = [
 function FAQItem({ question, answer }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="border-b border-white/5 last:border-0">
+    <div className="border-b border-border last:border-0">
       <button
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
         className="w-full py-4 flex items-center justify-between text-left gap-4 group"
       >
-        <span className="text-sm font-medium text-white group-hover:text-violet-400 transition-colors">
+        <span className="text-sm font-medium text-foreground group-hover:text-primary transition-colors">
           {question}
         </span>
         <ChevronDown
           className={cn(
-            "w-4 h-4 shrink-0 text-gray-500 transition-transform",
+            "w-4 h-4 shrink-0 text-muted-foreground transition-transform",
             open && "rotate-180"
           )}
         />
       </button>
       {open && (
-        <p className="pb-4 text-sm text-gray-400 leading-relaxed">{answer}</p>
+        <p className="pb-4 text-sm text-muted-foreground leading-relaxed">{answer}</p>
       )}
     </div>
   );
@@ -150,13 +151,13 @@ export default function HelpContactTab({ onNavigate }) {
   };
 
   return (
-    <div className="space-y-10 animate-fade-in text-gray-100">
+    <div className="space-y-10 animate-fade-in text-foreground">
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <div className="w-10 h-10 rounded-none bg-violet-400/10 border border-violet-500/20 flex items-center justify-center">
-            <LifeBuoy className="w-5 h-5 text-violet-400" />
+          <div className="w-10 h-10 rounded-lg bg-accent border border-primary/20 flex items-center justify-center">
+            <LifeBuoy className="w-5 h-5 text-primary" />
           </div>
-          <h2 className="text-3xl font-bold tracking-tight    bg-clip-text text-transparent">
+          <h2 className="text-3xl font-bold tracking-tight text-foreground">
             Help &amp; Contact Us
           </h2>
         </div>
@@ -174,37 +175,37 @@ export default function HelpContactTab({ onNavigate }) {
               key={link.title}
               type="button"
               onClick={link.action}
-              className="text-left rounded-none border border-white/5 bg-card/40 backdrop-blur-md p-5 hover:bg-white/5 hover:border-violet-500/30 transition-all group"
+              className="text-left rounded-lg border border-border bg-card backdrop-blur-md p-5 hover:bg-muted hover:border-primary/30 transition-all group"
             >
-              <div className="w-9 h-9 rounded-none bg-white/5 border border-white/10 flex items-center justify-center mb-3 group-hover:border-violet-500/30">
-                <Icon className="w-4 h-4 text-violet-400" />
+              <div className="w-9 h-9 rounded-lg bg-muted border border-border flex items-center justify-center mb-3 group-hover:border-primary/30">
+                <Icon className="w-4 h-4 text-primary" />
               </div>
-              <p className="font-semibold text-white mb-1 flex items-center gap-1.5">
+              <p className="font-semibold text-foreground mb-1 flex items-center gap-1.5">
                 {link.title}
                 <ExternalLink className="w-3.5 h-3.5 opacity-0 group-hover:opacity-60 transition-opacity" />
               </p>
-              <p className="text-sm text-gray-400">{link.description}</p>
+              <p className="text-sm text-muted-foreground">{link.description}</p>
             </button>
           );
         })}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <div className="rounded-none border border-white/5 bg-card/40 backdrop-blur-md p-6">
+        <div className="rounded-lg border border-border bg-card backdrop-blur-md p-6">
           <h3 className="text-lg font-semibold mb-1">Frequently asked questions</h3>
-          <p className="text-sm text-gray-400 mb-4">Quick answers to common topics.</p>
+          <p className="text-sm text-muted-foreground mb-4">Quick answers to common topics.</p>
           <div>{FAQ_ITEMS.map((item) => (
             <FAQItem key={item.question} {...item} />
           ))}</div>
         </div>
 
-        <div className="rounded-none border border-white/5 bg-card/40 backdrop-blur-md p-6">
+        <div className="rounded-lg border border-border bg-card backdrop-blur-md p-6">
           <h3 className="text-lg font-semibold mb-1">Contact us</h3>
-          <p className="text-sm text-gray-400 mb-6">
+          <p className="text-sm text-muted-foreground mb-6">
             Send a message and we&apos;ll respond as soon as we can. You can also email{" "}
             <a
               href={`mailto:${SUPPORT_EMAIL}`}
-              className="text-violet-400 hover:text-indigo-300 underline-offset-2 hover:underline"
+              className="text-primary hover:text-primary underline-offset-2 hover:underline"
             >
               {SUPPORT_EMAIL}
             </a>
@@ -220,7 +221,7 @@ export default function HelpContactTab({ onNavigate }) {
                   value={form.name}
                   onChange={(e) => handleChange("name", e.target.value)}
                   placeholder="Your name"
-                  className="bg-white/5 border-white/10"
+                  className="bg-muted border-border"
                 />
               </div>
               <div className="space-y-2">
@@ -231,7 +232,7 @@ export default function HelpContactTab({ onNavigate }) {
                   value={form.email}
                   onChange={(e) => handleChange("email", e.target.value)}
                   placeholder="you@example.com"
-                  className="bg-white/5 border-white/10"
+                  className="bg-muted border-border"
                 />
               </div>
             </div>
@@ -242,7 +243,7 @@ export default function HelpContactTab({ onNavigate }) {
                 value={form.category}
                 onValueChange={(value) => handleChange("category", value)}
               >
-                <SelectTrigger id="help-category" className="bg-white/5 border-white/10">
+                <SelectTrigger id="help-category" className="bg-muted border-border">
                   <SelectValue placeholder="Select a topic" />
                 </SelectTrigger>
                 <SelectContent>
@@ -262,7 +263,7 @@ export default function HelpContactTab({ onNavigate }) {
                 value={form.subject}
                 onChange={(e) => handleChange("subject", e.target.value)}
                 placeholder="Brief summary"
-                className="bg-white/5 border-white/10"
+                className="bg-muted border-border"
               />
             </div>
 
@@ -274,22 +275,22 @@ export default function HelpContactTab({ onNavigate }) {
                 value={form.message}
                 onChange={(e) => handleChange("message", e.target.value)}
                 placeholder="Describe your question or issue..."
-                className="flex w-full rounded-none border border-white/10 bg-white/5 px-3 py-2 text-sm shadow-none placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-y min-h-[120px]"
+                className="flex w-full rounded-lg border border-border bg-muted px-3 py-2 text-sm shadow-none placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-y min-h-[120px]"
               />
             </div>
 
             <Button
               type="submit"
               disabled={submitting}
-              className="w-full sm:w-auto bg-violet-500 hover:bg-violet-400"
+              className="w-full sm:w-auto bg-primary hover:bg-blue-700"
             >
               <Send className="w-4 h-4 mr-2" />
               Send message
             </Button>
           </form>
 
-          <div className="mt-6 flex items-start gap-3 rounded-none bg-white/[0.03] border border-white/5 p-4 text-sm text-gray-400">
-            <Mail className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />
+          <div className="mt-6 flex items-start gap-3 rounded-lg bg-muted border border-border p-4 text-sm text-muted-foreground">
+            <Mail className="w-4 h-4 text-primary shrink-0 mt-0.5" />
             <p>
               Submitting opens your default mail client with your message pre-filled.
               For account access issues, include your username so we can help faster.

@@ -1,3 +1,5 @@
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Enable React strict mode for better error detection
@@ -39,4 +41,10 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+// Keep next build from replacing styles and chunks used by a running dev server.
+export default function config(phase) {
+  return {
+    ...nextConfig,
+    distDir: phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : ".next",
+  };
+}

@@ -17,7 +17,8 @@ export default function ModelsTab() {
   const confirm = useConfirm();
   const { token } = useAuth();
   const [models, setModels] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   const fetchModels = useCallback(async () => {
     setIsLoading(true);
@@ -25,11 +26,13 @@ export default function ModelsTab() {
       const response = await fetch(API_ENDPOINTS.MODELS.LIST, {
         headers: { "Authorization": `Bearer ${token}` }
       });
+      if (!response.ok) throw new Error();
       const data = await response.json();
+      setFailed(false);
       setModels(data.models || []);
     } catch (error) {
       console.error("Error fetching models:", error);
-      setModels([]);
+      setFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -44,6 +47,7 @@ export default function ModelsTab() {
       const response = await fetch(API_ENDPOINTS.MODELS.DOWNLOAD(modelName), {
         headers: { "Authorization": `Bearer ${token}` }
       });
+      if (!response.ok) throw new Error();
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -89,17 +93,17 @@ export default function ModelsTab() {
   };
 
   return (
-    <div className="space-y-8 animate-fade-in text-gray-100">
-      <div className="flex items-center justify-between">
+    <div className="space-y-8 animate-fade-in text-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight    bg-clip-text text-transparent">Model Registry</h2>
+          <h2 className="text-3xl font-bold tracking-tight text-foreground">Model Registry</h2>
           <p className="text-muted-foreground mt-1">Versioning and artifact management for your models.</p>
         </div>
         <Button
           onClick={fetchModels}
           disabled={isLoading}
           variant="outline"
-          className="border-white/10 bg-white/5 hover:bg-white/10 text-white"
+          className="border-border bg-muted hover:bg-muted text-foreground"
         >
           <RefreshCw className={`mr-2 ${isLoading ? "animate-spin" : ""}`} />
           Refresh
@@ -109,60 +113,62 @@ export default function ModelsTab() {
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {[...Array(3)].map((_, i) => (
-            <div key={i} className="h-52 rounded-none bg-white/5 animate-shimmer border border-white/5" />
+            <div key={i} className="h-52 rounded-lg bg-muted animate-shimmer border border-border" />
           ))}
         </div>
-      ) : models.length > 0 ? (
+      ) : failed ? <p role="alert">Couldn’t load the registry. Use Refresh to try again.</p> : models.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {models.map((model, index) => (
             <div
               key={index}
-              className="group relative rounded-none bg-card/40 backdrop-blur-md border border-white/5 hover:border-violet-500/30 hover:bg-white/5 transition-all duration-300 flex flex-col overflow-hidden shadow-none"
+              className="group relative rounded-lg bg-card backdrop-blur-md border border-border hover:border-primary/30 hover:bg-muted transition-all duration-300 flex flex-col overflow-hidden shadow-none"
             >
               <div className="p-6 flex-1">
                 <div className="flex items-start justify-between mb-6">
-                  <div className="w-12 h-12 rounded-none bg-violet-400/10 flex items-center justify-center text-violet-400 group-hover:bg-violet-400/20 group-hover:scale-110 transition-all duration-300">
+                  <div className="w-12 h-12 rounded-lg bg-accent flex items-center justify-center text-primary group-hover:bg-accent group-hover:scale-110 transition-all duration-300">
                     <Box className="text-2xl" />
                   </div>
-                  <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20">
+                  {!model.license_blocked && <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-500/20 hover:bg-emerald-500/20">
                     Ready
-                  </Badge>
+                  </Badge>}
                 </div>
 
-                <h3 className="font-bold text-lg mb-1 text-white truncate" title={model.name}>{model.name}</h3>
-                <p className="text-sm text-gray-500 font-mono mb-6">v8.0.0 • PyTorch</p>
+                <h3 className="font-bold text-lg mb-1 text-foreground truncate" title={model.name}>{model.name}</h3>
+                <p className="text-sm text-muted-foreground font-mono mb-6">{[model.base_model, model.license].filter(Boolean).join(" · ") || "PyTorch weights"}</p>
 
-                <div className="space-y-3 text-sm text-gray-400">
+                {model.license_blocked && <p className="mb-4 text-sm text-amber-800">{model.license_blocked}</p>}
+                <div className="space-y-3 text-sm text-muted-foreground">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <HardDrive className="text-gray-500" />
+                      <HardDrive className="text-muted-foreground" />
                       <span>Size</span>
                     </div>
-                    <span className="text-gray-200 font-medium">{formatFileSize(model.size)}</span>
+                    <span className="text-foreground font-medium">{formatFileSize(model.size)}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Clock className="text-gray-500" />
+                      <Clock className="text-muted-foreground" />
                       <span>Created</span>
                     </div>
-                    <span className="text-gray-200">{new Date(model.created * 1000).toLocaleDateString()}</span>
+                    <span className="text-foreground">{new Date(model.created * 1000).toLocaleDateString()}</span>
                   </div>
                   {model.metrics && (
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <Activity className="text-gray-500" />
+                        <Activity className="text-muted-foreground" />
                         <span>mAP@50</span>
                       </div>
-                      <span className="text-emerald-400 font-mono">{Number(model.metrics?.mAP50 || 0).toFixed(3)}</span>
+                      <span className="text-emerald-700 font-mono">{Number(model.metrics?.mAP50 || 0).toFixed(3)}</span>
                     </div>
                   )}
                 </div>
               </div>
 
-              <div className="p-4 bg-white/[0.02] border-t border-white/5 flex items-center gap-3">
+              <div className="p-4 bg-muted border-t border-border flex items-center gap-3">
                 <Button
+                  disabled={!!model.license_blocked}
                   onClick={() => handleDownload(model.name)}
-                  className="flex-1 bg-white text-black hover:bg-gray-200"
+                  className="flex-1 bg-primary text-white hover:bg-blue-700"
                   size="sm"
                 >
                   <Download className="mr-2" /> Download
@@ -172,7 +178,7 @@ export default function ModelsTab() {
                   variant="ghost"
                   size="icon"
                   aria-label="Delete model"
-                  className="text-gray-400 hover:text-red-400 hover:bg-red-400/10 h-8 w-8"
+                  className="text-muted-foreground hover:text-red-700 hover:bg-red-400/10 h-8 w-8"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </Button>
@@ -181,8 +187,8 @@ export default function ModelsTab() {
           ))}
         </div>
       ) : (
-        <div className="py-20 text-center rounded-none border border-dashed border-white/10 bg-white/[0.02]">
-          <div className="w-16 h-16 rounded-none bg-violet-400/10 flex items-center justify-center mx-auto mb-4 text-violet-400">
+        <div className="py-20 text-center rounded-lg border border-dashed border-border bg-muted">
+          <div className="w-16 h-16 rounded-lg bg-accent flex items-center justify-center mx-auto mb-4 text-primary">
             <Database className="text-3xl" />
           </div>
           <h3 className="text-xl font-bold mb-2">Registry Empty</h3>

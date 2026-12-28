@@ -49,6 +49,7 @@ export default function ProjectHealth({ params }) {
             }
             setScanId(null);
             if (data.status === "failed") throw new Error("Analysis failed or the dataset changed. Retry the scan.");
+            if (!data.analysis) throw new Error("Analysis is unavailable. Please retry.");
             setAnalysis(data.analysis);
             const historyRes = await fetch(API_ENDPOINTS.DATASETS.QUALITY_HISTORY(params.id), { headers }).catch(() => null);
             if (historyRes?.ok) setHistory((await historyRes.json()).history || []);
@@ -109,8 +110,8 @@ export default function ProjectHealth({ params }) {
     if ((loading || isPolling) && !analysis) {
         return (
             <div className="flex flex-col items-center justify-center h-64 space-y-4">
-                <RefreshCw className="w-8 h-8 animate-spin text-purple-500" />
-                <p className="text-gray-400">Analyzing dataset health...</p>
+                <RefreshCw className="w-8 h-8 animate-spin text-primary" />
+                <p className="text-muted-foreground">Analyzing dataset health...</p>
             </div>
         );
     }
@@ -118,7 +119,7 @@ export default function ProjectHealth({ params }) {
     if (error && !analysis) {
         return (
             <div className="p-4 text-center">
-                <p className="text-red-400 mb-4">Failed to load analysis: {error}</p>
+                <p className="text-red-700 mb-4">Failed to load analysis: {error}</p>
                 <Button onClick={() => fetchAnalysis()}>Retry</Button>
             </div>
         );
@@ -128,9 +129,9 @@ export default function ProjectHealth({ params }) {
 
     // Helpers
     const qualityColor = (score) => {
-        if (score >= 80) return "text-emerald-400";
-        if (score >= 50) return "text-yellow-400";
-        return "text-red-400";
+        if (score >= 80) return "text-emerald-700";
+        if (score >= 50) return "text-yellow-700";
+        return "text-red-700";
     };
 
     const qualityBarColor = (score) =>
@@ -148,12 +149,12 @@ export default function ProjectHealth({ params }) {
         <div className="space-y-6 animate-in fade-in duration-500 relative">
             
             {/* Header / Actions */}
-            <div className="flex items-center justify-between">
-                <h2 className="text-xl font-semibold text-white flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-xl font-semibold text-foreground flex items-center gap-2">
                     Health Overview
                     {error && <span role="alert">{error}</span>}
                     {isPolling && (
-                        <span className="flex items-center gap-1.5 text-xs font-normal text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded-none border border-purple-500/20">
+                        <span className="flex items-center gap-1.5 text-xs font-normal text-primary bg-accent px-2 py-0.5 rounded-lg border border-primary/20">
                             <RefreshCw className="w-3 h-3 animate-spin" />
                             Analyzing in background...
                         </span>
@@ -164,7 +165,7 @@ export default function ProjectHealth({ params }) {
                     size="sm" 
                     onClick={() => fetchAnalysis(true)}
                     disabled={isPolling || loading}
-                    className="border-white/10 hover:bg-white/5"
+                    className="border-border hover:bg-muted"
                 >
                     <RotateCcw className={`w-4 h-4 mr-2 ${isPolling ? 'animate-spin' : ''}`} />
                     Refresh Analysis
@@ -173,43 +174,43 @@ export default function ProjectHealth({ params }) {
 
             {/* Top Stats */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <Card className="bg-zinc-900 border-white/10">
+                <Card className="bg-card border-border">
                     <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-gray-400">Overall Quality</CardTitle>
+                        <CardTitle className="text-sm font-medium text-muted-foreground">Overall Quality</CardTitle>
                     </CardHeader>
                     <CardContent>
                         <div className={`text-3xl font-bold ${qualityColor(qualityScore)}`}>
                             {Math.round(qualityScore)}/100
                         </div>
-                        <Progress value={qualityScore} className="h-2 mt-2 bg-white/5" indicatorClassName={qualityBarColor(qualityScore)} />
+                        <Progress value={qualityScore} className="h-2 mt-2 bg-muted" indicatorClassName={qualityBarColor(qualityScore)} />
                     </CardContent>
                 </Card>
 
-                <Card className="bg-zinc-900 border-white/10">
+                <Card className="bg-card border-border">
                     <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-gray-400">Class Balance</CardTitle>
+                        <CardTitle className="text-sm font-medium text-muted-foreground">Class Balance</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <div className="text-3xl font-bold text-white">
+                        <div className="text-3xl font-bold text-foreground">
                             {(balanceScore * 100).toFixed(0)}%
                         </div>
-                        <Progress value={balanceScore * 100} className="h-2 mt-2 bg-white/5" />
-                        <p className="text-xs text-gray-500 mt-1">
+                        <Progress value={balanceScore * 100} className="h-2 mt-2 bg-muted" />
+                        <p className="text-xs text-muted-foreground mt-1">
                             {balanceScore < 0.5 ? "Critical Imbalance" : (balanceScore < 0.8 ? "Moderate Imbalance" : "Balanced")}
                         </p>
                     </CardContent>
                 </Card>
 
-                <Card className="bg-zinc-900 border-white/10">
+                <Card className="bg-card border-border">
                     <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-gray-400">Annotation Status</CardTitle>
+                        <CardTitle className="text-sm font-medium text-muted-foreground">Annotation Status</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <div className="text-3xl font-bold text-white">
-                            {analysis.annotated_images} <span className="text-base font-normal text-gray-500">/ {analysis.total_images}</span>
+                        <div className="text-3xl font-bold text-foreground">
+                            {analysis.annotated_images} <span className="text-base font-normal text-muted-foreground">/ {analysis.total_images}</span>
                         </div>
                         <div className="flex gap-2 mt-2">
-                            <Badge variant="outline" className="text-xs bg-white/5">
+                            <Badge variant="outline" className="text-xs bg-muted">
                                 {analysis.total_annotations} objects
                             </Badge>
                         </div>
@@ -219,16 +220,16 @@ export default function ProjectHealth({ params }) {
 
             {/* Quality Trend */}
             {history.length > 0 && (
-                <Card className="bg-zinc-900 border-white/10">
+                <Card className="bg-card border-border">
                     <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-gray-400 flex items-center gap-2">
-                            <TrendingUp className="w-4 h-4 text-purple-400" />
+                        <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+                            <TrendingUp className="w-4 h-4 text-primary" />
                             Quality Trend ({history.length} run{history.length !== 1 ? "s" : ""})
                         </CardTitle>
                     </CardHeader>
                     <CardContent>
                         {history.length === 1 ? (
-                            <p className="text-xs text-gray-500">Run analysis again to see quality trends.</p>
+                            <p className="text-xs text-muted-foreground">Run analysis again to see quality trends.</p>
                         ) : (
                             <div className="flex items-end gap-1 h-16 overflow-x-auto">
                                 {history.map((snap, i) => {
@@ -236,7 +237,7 @@ export default function ProjectHealth({ params }) {
                                     const isLatest = i === history.length - 1;
                                     const barColor = isLatest
                                         ? (score >= 80 ? "bg-emerald-500" : score >= 50 ? "bg-yellow-500" : "bg-red-500")
-                                        : "bg-white/20";
+                                        : "bg-muted";
                                     const heightPct = Math.max(4, score);
                                     const date = snap.created_at ? new Date(snap.created_at).toLocaleDateString() : "";
                                     return (
@@ -246,11 +247,11 @@ export default function ProjectHealth({ params }) {
                                             style={{ height: "100%" }}
                                         >
                                             <div
-                                                className={`w-full rounded-none ${barColor} transition-all`}
+                                                className={`w-full rounded-lg ${barColor} transition-all`}
                                                 style={{ height: `${heightPct}%` }}
                                             />
                                             <div className="absolute bottom-full mb-1 hidden group-hover:flex flex-col items-center z-10">
-                                                <div className="bg-zinc-800 border border-white/10 rounded px-2 py-1 text-xs text-white whitespace-nowrap shadow-none">
+                                                <div className="bg-card border border-border rounded px-2 py-1 text-xs text-foreground whitespace-nowrap shadow-none">
                                                     {Math.round(score)}/100 · {date}
                                                 </div>
                                             </div>
@@ -267,7 +268,7 @@ export default function ProjectHealth({ params }) {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="space-y-4">
                     <h3 className="text-lg font-semibold flex items-center">
-                        <AlertTriangle className="w-5 h-5 mr-2 text-yellow-500" />
+                        <AlertTriangle className="w-5 h-5 mr-2 text-yellow-700" />
                         Issues Detected
                     </h3>
 
@@ -283,9 +284,9 @@ export default function ProjectHealth({ params }) {
 
                     {nearDups.length > 0 && (
                         <Alert className="bg-orange-950/20 border-orange-900/50">
-                            <AlertTriangle className="h-4 w-4 text-orange-500" />
-                            <AlertTitle className="text-orange-400">Near-Duplicate Images</AlertTitle>
-                            <AlertDescription className="text-orange-200/80">
+                            <AlertTriangle className="h-4 w-4 text-orange-700" />
+                            <AlertTitle className="text-orange-700">Near-Duplicate Images</AlertTitle>
+                            <AlertDescription className="text-orange-700">
                                 {nearDups.length} visually similar pair{nearDups.length !== 1 ? "s" : ""} detected (perceptual hash distance ≤ 10). Consider deduplication.
                             </AlertDescription>
                         </Alert>
@@ -293,11 +294,11 @@ export default function ProjectHealth({ params }) {
 
                     {semanticDups?.count > 0 && (
                         <Alert className="bg-orange-950/20 border-orange-900/50">
-                            <Layers className="h-4 w-4 text-orange-400" />
-                            <AlertTitle className="text-orange-300">
+                            <Layers className="h-4 w-4 text-orange-700" />
+                            <AlertTitle className="text-orange-700">
                                 Same Subject, Different Shot
                             </AlertTitle>
-                            <AlertDescription className="text-orange-200/80 space-y-1">
+                            <AlertDescription className="text-orange-700 space-y-1">
                                 <p className="text-xs opacity-80">
                                     {semanticDups.count} pair
                                     {semanticDups.count !== 1 ? "s" : ""} the perceptual-hash
@@ -324,12 +325,12 @@ export default function ProjectHealth({ params }) {
                     )}
 
                     {clusters?.coverage_gaps?.length > 0 && (
-                        <Alert className="bg-violet-950/20 border-violet-900/50">
-                            <Layers className="h-4 w-4 text-violet-400" />
-                            <AlertTitle className="text-violet-300">
+                        <Alert className="bg-accent border-primary/50">
+                            <Layers className="h-4 w-4 text-primary" />
+                            <AlertTitle className="text-primary">
                                 Annotation Coverage Gaps
                             </AlertTitle>
-                            <AlertDescription className="text-violet-200/80 space-y-1">
+                            <AlertDescription className="text-primary space-y-1">
                                 <p className="text-xs opacity-80">
                                     Groups of visually similar images that are mostly
                                     unlabelled. A per-class histogram cannot see these.
@@ -342,12 +343,12 @@ export default function ProjectHealth({ params }) {
                     )}
 
                     {clustersError && !clusters && (
-                        <Alert className="bg-white/[0.02] border-white/10">
-                            <Layers className="h-4 w-4 text-gray-400" />
-                            <AlertTitle className="text-gray-300">
+                        <Alert className="bg-muted border-border">
+                            <Layers className="h-4 w-4 text-muted-foreground" />
+                            <AlertTitle className="text-foreground">
                                 Coverage Analysis Unavailable
                             </AlertTitle>
-                            <AlertDescription className="text-gray-400/80">
+                            <AlertDescription className="text-muted-foreground/80">
                                 {clustersError} Build the search index from the Images tab
                                 to group this dataset by visual similarity.
                             </AlertDescription>
@@ -356,9 +357,9 @@ export default function ProjectHealth({ params }) {
 
                     {totalImageIssues > 0 && (
                         <Alert className="bg-blue-950/20 border-blue-900/50">
-                            <Eye className="h-4 w-4 text-blue-400" />
-                            <AlertTitle className="text-blue-400">Image Quality Issues{analysis.image_quality_sampled ? " (sampled)" : ""}</AlertTitle>
-                            <AlertDescription className="text-blue-200/80 space-y-1">
+                            <Eye className="h-4 w-4 text-primary" />
+                            <AlertTitle className="text-primary">Image Quality Issues{analysis.image_quality_sampled ? " (sampled)" : ""}</AlertTitle>
+                            <AlertDescription className="text-primary space-y-1">
                                 {imgFlags.blurry > 0 && <div>{imgFlags.blurry} blurry</div>}
                                 {imgFlags.dark > 0 && <div>{imgFlags.dark} too dark</div>}
                                 {imgFlags.overexposed > 0 && <div>{imgFlags.overexposed} overexposed</div>}
@@ -369,18 +370,18 @@ export default function ProjectHealth({ params }) {
 
                     {analysis.warnings?.map((warn, i) => (
                         <Alert key={i} className="bg-yellow-950/20 border-yellow-900/50">
-                            <AlertTriangle className="h-4 w-4 text-yellow-500" />
-                            <AlertTitle className="text-yellow-500">Warning</AlertTitle>
-                            <AlertDescription className="text-yellow-200/80">
+                            <AlertTriangle className="h-4 w-4 text-yellow-700" />
+                            <AlertTitle className="text-yellow-700">Warning</AlertTitle>
+                            <AlertDescription className="text-yellow-700">
                                 {warn}
                             </AlertDescription>
                         </Alert>
                     ))}
 
                     {analysis.warnings?.length === 0 && analysis.structure_valid && nearDups.length === 0 && totalImageIssues === 0 && (
-                        <div className="p-8 border border-white/10 rounded-none text-center bg-white/5">
-                            <CheckCircle className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
-                            <p className="text-gray-400">No major issues detected!</p>
+                        <div className="p-8 border border-border rounded-lg text-center bg-muted">
+                            <CheckCircle className="w-12 h-12 text-emerald-700 mx-auto mb-3" />
+                            <p className="text-muted-foreground">No major issues detected!</p>
                         </div>
                     )}
                 </div>
@@ -388,39 +389,39 @@ export default function ProjectHealth({ params }) {
                 {/* Recommendations */}
                 <div className="space-y-4">
                     <h3 className="text-lg font-semibold flex items-center">
-                        <Activity className="w-5 h-5 mr-2 text-purple-500" />
+                        <Activity className="w-5 h-5 mr-2 text-primary" />
                         Recommendations
                     </h3>
 
                     <div className="grid gap-3">
                         {analysis.recommendations?.map((rec, i) => (
-                            <div key={i} className="p-3 bg-white/5 border border-white/10 rounded-none flex items-start gap-3">
-                                <div className="mt-0.5 p-1 bg-purple-500/20 rounded-none">
-                                    <CheckCircle className="w-3 h-3 text-purple-400" />
+                            <div key={i} className="p-3 bg-muted border border-border rounded-lg flex items-start gap-3">
+                                <div className="mt-0.5 p-1 bg-accent rounded-lg">
+                                    <CheckCircle className="w-3 h-3 text-primary" />
                                 </div>
-                                <p className="text-sm text-gray-300">{rec}</p>
+                                <p className="text-sm text-foreground">{rec}</p>
                             </div>
                         ))}
 
                         {/* Au Config */}
-                        <div className="mt-4 p-4 border border-white/10 rounded-none bg-zinc-950/50">
-                            <h4 className="text-xs font-uppercase text-gray-500 font-bold mb-3 tracking-wider">SUGGESTED TRAINING CONFIG</h4>
+                        <div className="mt-4 p-4 border border-border rounded-lg bg-card">
+                            <h4 className="text-xs font-uppercase text-muted-foreground font-bold mb-3 tracking-wider">SUGGESTED TRAINING CONFIG</h4>
                             <div className="grid grid-cols-2 gap-4 text-sm">
                                 <div>
-                                    <span className="text-gray-500">Image Size:</span>
-                                    <span className="ml-2 text-white font-mono">{analysis.recommended_image_size}px</span>
+                                    <span className="text-muted-foreground">Image Size:</span>
+                                    <span className="ml-2 text-foreground font-mono">{analysis.recommended_image_size}px</span>
                                 </div>
                                 <div>
-                                    <span className="text-gray-500">Batch Size:</span>
-                                    <span className="ml-2 text-white font-mono">{analysis.recommended_batch_size}</span>
+                                    <span className="text-muted-foreground">Batch Size:</span>
+                                    <span className="ml-2 text-foreground font-mono">{analysis.recommended_batch_size}</span>
                                 </div>
                                 <div>
-                                    <span className="text-gray-500">Epochs:</span>
-                                    <span className="ml-2 text-white font-mono">{analysis.recommended_epochs}</span>
+                                    <span className="text-muted-foreground">Epochs:</span>
+                                    <span className="ml-2 text-foreground font-mono">{analysis.recommended_epochs}</span>
                                 </div>
                                 <div>
-                                    <span className="text-gray-500">Augmentation:</span>
-                                    <span className="ml-2 text-emerald-400">{analysis.augmentation_recommendations?.mosaic ? "Heavy (Mosaic)" : "Standard"}</span>
+                                    <span className="text-muted-foreground">Augmentation:</span>
+                                    <span className="ml-2 text-emerald-700">{analysis.augmentation_recommendations?.mosaic ? "Heavy (Mosaic)" : "Standard"}</span>
                                 </div>
                             </div>
                         </div>
@@ -430,21 +431,21 @@ export default function ProjectHealth({ params }) {
 
             {/* Distributions */}
             <h3 className="text-lg font-semibold flex items-center mt-8">
-                <PieChart className="w-5 h-5 mr-2 text-blue-500" />
+                <PieChart className="w-5 h-5 mr-2 text-primary" />
                 Class Distribution
             </h3>
-            <div className="h-64 border border-white/10 rounded-none p-4 bg-zinc-950/50 flex items-end space-x-2 overflow-x-auto">
+            <div className="h-64 border border-border rounded-lg p-4 bg-card flex items-end space-x-2 overflow-x-auto">
                 {Object.entries(analysis.class_frequency || {}).map(([className, count], i) => {
                     const max = Math.max(...Object.values(analysis.class_frequency));
                     const height = (count / max) * 100;
                     return (
                         <div key={i} className="flex-1 min-w-[50px] flex flex-col items-center group">
-                            <div className="mb-2 opacity-0 group-hover:opacity-100 transition-opacity text-xs text-white">{count}</div>
+                            <div className="mb-2 opacity-0 group-hover:opacity-100 transition-opacity text-xs text-foreground">{count}</div>
                             <div
-                                className="w-full bg-blue-500/20 border-t border-x border-blue-500/50 rounded-none hover:bg-blue-500/40 transition-colors relative"
+                                className="w-full bg-blue-500/20 border-t border-x border-blue-500/50 rounded-lg hover:bg-blue-500/40 transition-colors relative"
                                 style={{ height: `${height}%` }}
                             ></div>
-                            <div className="mt-2 text-xs text-gray-400 truncate w-full text-center" title={className}>
+                            <div className="mt-2 text-xs text-muted-foreground truncate w-full text-center" title={className}>
                                 {className}
                             </div>
                         </div>
@@ -456,13 +457,13 @@ export default function ProjectHealth({ params }) {
             {Object.keys(perClassQuality).length > 0 && (
                 <>
                     <h3 className="text-lg font-semibold flex items-center mt-2">
-                        <Layers className="w-5 h-5 mr-2 text-violet-400" />
+                        <Layers className="w-5 h-5 mr-2 text-primary" />
                         Per-Class Quality Breakdown
                     </h3>
-                    <div className="border border-white/10 rounded-none overflow-hidden bg-zinc-950/50">
+                    <div className="border border-border rounded-lg overflow-hidden bg-card">
                         <table className="w-full text-sm">
                             <thead>
-                                <tr className="border-b border-white/10 text-gray-500 text-xs uppercase tracking-wider">
+                                <tr className="border-b border-border text-muted-foreground text-xs uppercase tracking-wider">
                                     <th className="text-left px-4 py-3">Class</th>
                                     <th className="text-right px-4 py-3">Images</th>
                                     <th className="text-right px-4 py-3">Annotations</th>
@@ -479,18 +480,18 @@ export default function ProjectHealth({ params }) {
                                     const validityBad = stats.validity_rate < 0.9;
                                     const overlapHigh = stats.iou_overlap_ratio > 0.3;
                                     return (
-                                        <tr key={cls} className={`border-b border-white/5 ${i % 2 === 0 ? "bg-white/[0.02]" : ""}`}>
-                                            <td className="px-4 py-3 font-medium text-white">{cls}</td>
-                                            <td className="px-4 py-3 text-right text-gray-300">{stats.image_count}</td>
-                                            <td className="px-4 py-3 text-right text-gray-300">{stats.annotation_count}</td>
-                                            <td className="px-4 py-3 text-right text-gray-400 font-mono text-xs">{boxSizePct}%</td>
-                                            <td className={`px-4 py-3 text-right font-mono text-xs ${overlapHigh ? "text-orange-400" : "text-gray-400"}`}>
+                                        <tr key={cls} className={`border-b border-border ${i % 2 === 0 ? "bg-muted" : ""}`}>
+                                            <td className="px-4 py-3 font-medium text-foreground">{cls}</td>
+                                            <td className="px-4 py-3 text-right text-foreground">{stats.image_count}</td>
+                                            <td className="px-4 py-3 text-right text-foreground">{stats.annotation_count}</td>
+                                            <td className="px-4 py-3 text-right text-muted-foreground font-mono text-xs">{boxSizePct}%</td>
+                                            <td className={`px-4 py-3 text-right font-mono text-xs ${overlapHigh ? "text-orange-700" : "text-muted-foreground"}`}>
                                                 {overlapPct}%
                                             </td>
                                             <td className="px-4 py-3 text-right">
                                                 <Badge
                                                     variant={validityBad ? "destructive" : "outline"}
-                                                    className={`text-xs ${validityBad ? "" : "bg-white/5 text-emerald-400 border-emerald-800"}`}
+                                                    className={`text-xs ${validityBad ? "" : "bg-muted text-emerald-700 border-emerald-800"}`}
                                                 >
                                                     {validityPct}%
                                                 </Badge>

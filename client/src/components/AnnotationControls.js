@@ -24,7 +24,7 @@ export default function AnnotationControls({ focus, setFocus, panel, setPanel, h
           {["brightness", "contrast"].map(key => (
             <label key={key} className="space-y-2 text-sm capitalize">
               {key} {display[key]}%
-              <input className="block w-full accent-violet-500" type="range" min="25" max="200" value={display[key]}
+              <input className="block w-full accent-primary" type="range" min="25" max="200" value={display[key]}
                 onChange={e => setDisplay({ ...display, [key]: Number(e.target.value) })} />
             </label>
           ))}

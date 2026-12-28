@@ -23,15 +23,15 @@ function classColor(idx) { return CLASS_PALETTE[idx % CLASS_PALETTE.length]; }
 
 function StatPill({ label, value, color = "indigo" }) {
   const colorMap = {
-    indigo: "bg-violet-400/15 text-indigo-300 border-violet-500/30",
-    emerald: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    amber:  "bg-amber-500/15  text-amber-300  border-amber-500/30",
-    violet: "bg-violet-500/15 text-violet-300 border-violet-500/30",
+    indigo: "bg-accent text-primary border-primary/30",
+    emerald: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30",
+    amber:  "bg-amber-500/15  text-amber-700  border-amber-500/30",
+    violet: "bg-accent text-primary border-primary/30",
   };
   return (
-    <div className={`flex flex-col items-center px-4 py-3 rounded-none border ${colorMap[color]}`}>
+    <div className={`flex flex-col items-center px-4 py-3 rounded-lg border ${colorMap[color]}`}>
       <span className="text-xl font-bold tabular-nums">{value}</span>
-      <span className="text-[10px] uppercase tracking-wider mt-0.5 opacity-70">{label}</span>
+      <span className="text-[11px] uppercase tracking-wider mt-0.5 opacity-70">{label}</span>
     </div>
   );
 }
@@ -396,8 +396,8 @@ export default function ProjectTest({ dataset, jobs }) {
   if (models.length === 0) {
     return (
       <div className="h-full flex flex-col items-center justify-center text-center gap-6 p-12">
-        <div className="w-20 h-20 rounded-none bg-violet-400/10 border border-violet-500/20 flex items-center justify-center">
-          <FlaskConical className="w-9 h-9 text-violet-400" />
+        <div className="w-20 h-20 rounded-lg bg-accent border border-primary/20 flex items-center justify-center">
+          <FlaskConical className="w-9 h-9 text-primary" />
         </div>
         <div>
           <h3 className="text-xl font-semibold">No Models Available</h3>
@@ -406,7 +406,7 @@ export default function ProjectTest({ dataset, jobs }) {
           </p>
         </div>
         <Button
-          className="bg-violet-500 hover:bg-violet-400"
+          className="bg-primary hover:bg-blue-700"
           onClick={() => window.location.href = "?tab=train"}
         >
           <Cpu className="w-4 h-4 mr-2" /> Go to Train
@@ -423,7 +423,7 @@ export default function ProjectTest({ dataset, jobs }) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-xl font-semibold flex items-center gap-2">
-            <FlaskConical className="w-5 h-5 text-violet-400" />
+            <FlaskConical className="w-5 h-5 text-primary" />
             Test Model
           </h2>
           <p className="text-sm text-muted-foreground mt-0.5">
@@ -432,12 +432,12 @@ export default function ProjectTest({ dataset, jobs }) {
         </div>
         <div className="flex items-center gap-2">
           {tested > 0 && (
-            <Button variant="outline" size="sm" onClick={downloadResults} className="border-white/10 hover:bg-white/5 text-xs">
+            <Button variant="outline" size="sm" onClick={downloadResults} className="border-border hover:bg-muted text-xs">
               <Download className="w-3.5 h-3.5 mr-1.5" /> Export Results
             </Button>
           )}
           {testImages.length > 0 && (
-            <Button variant="outline" size="sm" onClick={clearAll} className="border-white/10 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30 text-xs">
+            <Button variant="outline" size="sm" onClick={clearAll} className="border-border hover:bg-red-500/10 hover:text-red-700 hover:border-red-500/30 text-xs">
               <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Clear All
             </Button>
           )}
@@ -451,10 +451,10 @@ export default function ProjectTest({ dataset, jobs }) {
         <div className="flex min-w-0 flex-col gap-4 lg:overflow-y-auto lg:pr-1" style={{ scrollbarWidth: "none" }}>
 
           {/* Model Selector */}
-          <div className="rounded-none border border-white/8 bg-white/[0.03] p-4 space-y-3">
+          <div className="rounded-lg border border-border bg-muted p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Model</span>
-              <button aria-label="Refresh models" onClick={fetchModels} className="text-gray-500 hover:text-gray-300 transition-colors p-1 rounded-none hover:bg-white/5">
+              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Model</span>
+              <button aria-label="Refresh models" onClick={fetchModels} className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded-lg hover:bg-muted">
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -464,28 +464,28 @@ export default function ProjectTest({ dataset, jobs }) {
               <button
                 aria-expanded={modelOpen}
                 onClick={() => setModelOpen(o => !o)}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-none border border-white/10 bg-white/5 hover:bg-white/8 text-sm text-left transition-all"
+                className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border border-border bg-muted hover:bg-muted text-sm text-left transition-all"
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-2 h-2 rounded-none bg-emerald-400 flex-shrink-0" />
-                  <span className="truncate text-white">{selectedModel?.replace("job_", "Model ") || "Select model"}</span>
+                  <div className="w-2 h-2 rounded-lg bg-emerald-400 flex-shrink-0" />
+                  <span className="truncate text-foreground">{selectedModel?.replace("job_", "Model ") || "Select model"}</span>
                 </div>
-                <ChevronDown className={`w-4 h-4 text-gray-400 flex-shrink-0 transition-transform ${modelOpen ? "rotate-180" : ""}`} />
+                <ChevronDown className={`w-4 h-4 text-muted-foreground flex-shrink-0 transition-transform ${modelOpen ? "rotate-180" : ""}`} />
               </button>
               {modelOpen && (
-                <div className="absolute z-50 top-full mt-1.5 w-full bg-zinc-900 border border-white/10 rounded-none shadow-none overflow-hidden">
+                <div className="absolute z-50 top-full mt-1.5 w-full bg-card border border-border rounded-lg shadow-none overflow-hidden">
                   {models.map(m => (
                     <button
                       key={m.name}
                       disabled={!!m.license_blocked}
                       title={m.license_blocked || (m.base_model ? `Trained from ${m.base_model}` : undefined)}
                       onClick={() => { setSelectedModel(m.name); setModelOpen(false); }}
-                      className={`w-full flex items-center gap-2 px-3 py-2.5 text-sm text-left transition-colors hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed ${selectedModel === m.name ? "text-indigo-300 bg-violet-400/10" : "text-gray-300"}`}
+                      className={`w-full flex items-center gap-2 px-3 py-2.5 text-sm text-left transition-colors hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed ${selectedModel === m.name ? "text-primary bg-accent" : "text-foreground"}`}
                     >
-                      <div className={`w-2 h-2 rounded-none flex-shrink-0 ${selectedModel === m.name ? "bg-indigo-400" : "bg-gray-600"}`} />
+                      <div className={`w-2 h-2 rounded-lg flex-shrink-0 ${selectedModel === m.name ? "bg-primary" : "bg-gray-600"}`} />
                       <span className="truncate">{m.name.replace("job_", "Model ")}</span>
                       {m.license && (
-                        <span className={`ml-auto text-[10px] flex-shrink-0 ${m.license_blocked ? "text-red-400" : "text-gray-500"}`}>
+                        <span className={`ml-auto text-[11px] flex-shrink-0 ${m.license_blocked ? "text-red-700" : "text-muted-foreground"}`}>
                           {m.license_blocked ? `${m.license} · blocked` : m.license}
                         </span>
                       )}
@@ -498,11 +498,11 @@ export default function ProjectTest({ dataset, jobs }) {
             {/* Model metadata */}
             {modelInfo && (
               <div className="flex flex-wrap gap-1.5 pt-0.5">
-                <span className="text-[10px] px-2 py-0.5 rounded-none bg-violet-400/10 text-indigo-300 border border-violet-500/20">
+                <span className="text-[11px] px-2 py-0.5 rounded-lg bg-accent text-primary border border-primary/20">
                   {modelInfo.base_model || modelInfo.format || "Trained model"}
                 </span>
                 {modelInfo.size > 0 && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-none bg-white/5 text-gray-400 border border-white/8">
+                  <span className="text-[11px] px-2 py-0.5 rounded-lg bg-muted text-muted-foreground border border-border">
                     Checkpoint {(modelInfo.size / 1048576).toFixed(1)} MiB
                   </span>
                 )}
@@ -511,51 +511,51 @@ export default function ProjectTest({ dataset, jobs }) {
           </div>
 
           {/* Thresholds */}
-          <div className="rounded-none border border-white/8 bg-white/[0.03] p-4 space-y-4">
+          <div className="rounded-lg border border-border bg-muted p-4 space-y-4">
             <div className="flex items-center gap-2">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-gray-400" />
-              <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Thresholds</span>
+              <SlidersHorizontal className="w-3.5 h-3.5 text-muted-foreground" />
+              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Thresholds</span>
             </div>
 
             {/* Confidence */}
             <div className="space-y-1.5">
               <div className="flex justify-between items-center">
-                <label htmlFor="test-confidence" className="text-xs text-gray-400">Confidence</label>
-                <span className="text-xs font-semibold text-indigo-300 tabular-nums">{(confidence * 100).toFixed(0)}%</span>
+                <label htmlFor="test-confidence" className="text-xs text-muted-foreground">Confidence</label>
+                <span className="text-xs font-semibold text-primary tabular-nums">{(confidence * 100).toFixed(0)}%</span>
               </div>
               <input
                 id="test-confidence"
                 type="range" min="0.05" max="0.95" step="0.05"
                 value={confidence}
                 onChange={e => setConfidence(parseFloat(e.target.value))}
-                className="block h-6 w-full cursor-pointer accent-violet-500 focus-visible:outline-violet-400"
+                className="block h-6 w-full cursor-pointer accent-primary focus-visible:outline-violet-400"
               />
             </div>
 
             {/* IoU */}
             <div className="space-y-1.5">
               <div className="flex justify-between items-center">
-                <label htmlFor="test-iou" className="text-xs text-gray-400">IoU</label>
-                <span className="text-xs font-semibold text-violet-300 tabular-nums">{(iou * 100).toFixed(0)}%</span>
+                <label htmlFor="test-iou" className="text-xs text-muted-foreground">IoU</label>
+                <span className="text-xs font-semibold text-primary tabular-nums">{(iou * 100).toFixed(0)}%</span>
               </div>
               <input
                 id="test-iou"
                 type="range" min="0.1" max="0.9" step="0.05"
                 value={iou}
                 onChange={e => setIou(parseFloat(e.target.value))}
-                className="block h-6 w-full cursor-pointer accent-violet-500 focus-visible:outline-violet-400"
+                className="block h-6 w-full cursor-pointer accent-primary focus-visible:outline-violet-400"
               />
             </div>
           </div>
 
           {/* Upload */}
-          <div className="rounded-none border border-white/8 bg-white/[0.03] p-4 space-y-3">
-            <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Upload</span>
+          <div className="rounded-lg border border-border bg-muted p-4 space-y-3">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Upload</span>
             <input ref={fileInputRef} type="file" multiple accept="image/*" onChange={handleFileSelect} className="hidden" />
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading}
-              className="w-full flex items-center justify-center gap-2 h-10 rounded-none border border-dashed border-violet-500/40 bg-violet-400/5 hover:bg-violet-400/10 hover:border-violet-500/60 text-indigo-300 text-sm font-medium transition-all disabled:opacity-50"
+              className="w-full flex items-center justify-center gap-2 h-10 rounded-lg border border-dashed border-primary/40 bg-accent hover:bg-accent hover:border-primary/60 text-primary text-sm font-medium transition-all disabled:opacity-50"
             >
               {uploading
                 ? <><Loader2 className="w-4 h-4 animate-spin" /> Adding...</>
@@ -591,13 +591,13 @@ export default function ProjectTest({ dataset, jobs }) {
           {/* Batch progress bar */}
           {loading && batchProgress > 0 && (
             <div className="space-y-1.5">
-              <div className="flex justify-between text-xs text-gray-500">
+              <div className="flex justify-between text-xs text-muted-foreground">
                 <span>Batch progress</span>
                 <span className="tabular-nums">{batchProgress}%</span>
               </div>
-              <div className="h-1.5 rounded-none bg-white/10 overflow-hidden">
+              <div className="h-1.5 rounded-lg bg-muted overflow-hidden">
                 <div
-                  className="h-full rounded-none    transition-all duration-300"
+                  className="h-full rounded-lg    transition-all duration-300"
                   style={{ width: `${batchProgress}%` }}
                 />
               </div>
@@ -615,7 +615,7 @@ export default function ProjectTest({ dataset, jobs }) {
               <div className="flex flex-wrap gap-2 items-center justify-between">
                 <button
                   onClick={() => setSelectedResult(null)}
-                  className="flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition-colors"
+                  className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" /> Back to grid
                 </button>
@@ -623,8 +623,8 @@ export default function ProjectTest({ dataset, jobs }) {
                   <Download /> Save preview
                 </Button>
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="text-xs text-zinc-400 truncate max-w-[200px]">{selectedResult.name}</span>
-                  <Badge className="bg-violet-400/20 text-indigo-300 border-violet-500/30 text-xs">
+                  <span className="text-xs text-muted-foreground truncate max-w-[200px]">{selectedResult.name}</span>
+                  <Badge className="bg-accent text-primary border-primary/30 text-xs">
                     {selectedResult.result?.predictions?.length || 0} detection{selectedResult.result?.predictions?.length !== 1 ? "s" : ""}
                   </Badge>
                 </div>
@@ -632,7 +632,7 @@ export default function ProjectTest({ dataset, jobs }) {
 
               <div className="flex flex-col md:flex-row gap-4 flex-1 min-h-0">
                 {/* canvas */}
-                <div className="lg:flex-1 overflow-hidden bg-black/40 border border-white/8 flex items-center justify-center min-h-48 lg:min-h-0 min-w-0">
+                <div className="lg:flex-1 overflow-hidden bg-muted border border-border flex items-center justify-center min-h-48 lg:min-h-0 min-w-0">
                   <canvas
                     ref={canvasRef}
                     className="max-w-full max-h-[60dvh] lg:max-h-full object-contain"
@@ -642,16 +642,16 @@ export default function ProjectTest({ dataset, jobs }) {
 
                 {/* predictions list */}
                 {selectedResult.result?.predictions?.length > 0 && (
-                  <div className="max-h-40 md:max-h-none md:w-52 flex-shrink-0 rounded-xl border border-white/8 bg-white/[0.03] p-3 overflow-y-auto" style={{ scrollbarWidth: "none" }}>
-                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2 px-1">Detections</p>
+                  <div className="max-h-40 md:max-h-none md:w-52 flex-shrink-0 rounded-xl border border-border bg-muted p-3 overflow-y-auto" style={{ scrollbarWidth: "none" }}>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 px-1">Detections</p>
                     <div className="space-y-1.5">
                       {selectedResult.result.predictions.map((pred, idx) => (
-                        <div key={idx} className="flex items-center justify-between p-2 rounded-none bg-white/5 border border-white/5">
+                        <div key={idx} className="flex items-center justify-between p-2 rounded-lg bg-muted border border-border">
                           <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-2.5 h-2.5 rounded-none flex-shrink-0" style={{ backgroundColor: classColor(idx) }} />
-                            <span className="text-xs truncate text-gray-200">{pred.class}</span>
+                            <div className="w-2.5 h-2.5 rounded-lg flex-shrink-0" style={{ backgroundColor: classColor(idx) }} />
+                            <span className="text-xs truncate text-foreground">{pred.class}</span>
                           </div>
-                          <span className="text-[10px] font-semibold text-gray-400 flex-shrink-0 ml-1">
+                          <span className="text-[11px] font-semibold text-muted-foreground flex-shrink-0 ml-1">
                             {(pred.confidence * 100).toFixed(0)}%
                           </span>
                         </div>
@@ -670,21 +670,21 @@ export default function ProjectTest({ dataset, jobs }) {
               onDragLeave={onDragLeave}
               onDrop={onDrop}
               onClick={() => fileInputRef.current?.click()}
-              className={`flex-1 rounded-none border-2 border-dashed flex flex-col items-center justify-center text-center cursor-pointer transition-all gap-4 p-12
+              className={`flex-1 rounded-lg border-2 border-dashed flex flex-col items-center justify-center text-center cursor-pointer transition-all gap-4 p-12
                 ${dragging
-                  ? "border-violet-500/70 bg-violet-400/5 scale-[1.01]"
-                  : "border-white/10 hover:border-violet-500/40 hover:bg-white/[0.02]"
+                  ? "border-primary/70 bg-accent scale-[1.01]"
+                  : "border-border hover:border-primary/40 hover:bg-muted"
                 }`}
             >
-              <div className={`w-20 h-20 rounded-none flex items-center justify-center transition-all ${dragging ? "bg-violet-400/20" : "bg-white/5 border border-white/10"}`}>
-                <Upload className={`w-9 h-9 transition-colors ${dragging ? "text-violet-400" : "text-gray-500"}`} />
+              <div className={`w-20 h-20 rounded-lg flex items-center justify-center transition-all ${dragging ? "bg-accent" : "bg-muted border border-border"}`}>
+                <Upload className={`w-9 h-9 transition-colors ${dragging ? "text-primary" : "text-muted-foreground"}`} />
               </div>
               <div>
                 <h3 className="font-semibold text-lg">{dragging ? "Drop to add images" : "Drop images here"}</h3>
                 <p className="text-sm text-muted-foreground mt-1">or click to browse • JPG, PNG, WEBP supported</p>
               </div>
               {!dragging && (
-                <span className="text-xs text-gray-600 border border-white/5 rounded-none px-4 py-1.5">
+                <span className="text-xs text-muted-foreground border border-border rounded-lg px-4 py-1.5">
                   Choose a model and upload images to test
                 </span>
               )}
@@ -697,7 +697,7 @@ export default function ProjectTest({ dataset, jobs }) {
               onDragOver={onDragOver}
               onDragLeave={onDragLeave}
               onDrop={onDrop}
-              className={`flex-1 overflow-y-auto rounded-none transition-all ${dragging ? "ring-2 ring-indigo-500/50 ring-offset-2 ring-offset-black" : ""}`}
+              className={`flex-1 overflow-y-auto rounded-lg transition-all ${dragging ? "ring-2 ring-primary/50 ring-offset-2 ring-offset-black" : ""}`}
               style={{ scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.1) transparent" }}
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 pb-4">
@@ -715,7 +715,7 @@ export default function ProjectTest({ dataset, jobs }) {
                 {/* Add more tile */}
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  className="aspect-[4/3] rounded-none border-2 border-dashed border-white/10 hover:border-violet-500/40 hover:bg-violet-400/5 flex flex-col items-center justify-center gap-2 text-gray-500 hover:text-violet-400 transition-all"
+                  className="aspect-[4/3] rounded-lg border-2 border-dashed border-border hover:border-primary/40 hover:bg-accent flex flex-col items-center justify-center gap-2 text-muted-foreground hover:text-primary transition-all"
                 >
                   <Upload className="w-6 h-6" />
                   <span className="text-xs">Add More</span>
@@ -736,9 +736,9 @@ function ImageCard({ img, selectedModel, onRun, onRemove, onView }) {
   const detCount  = img.result?.predictions?.length || 0;
 
   return (
-    <div className="group relative rounded-none overflow-hidden border border-white/8 bg-white/[0.03] hover:border-white/15 transition-all">
+    <div className="group relative rounded-lg overflow-hidden border border-border bg-muted hover:border-border transition-all">
       {/* image */}
-      <div className="aspect-[4/3] relative overflow-hidden bg-black/40">
+      <div className="aspect-[4/3] relative overflow-hidden bg-muted">
         <WorkspaceImage
           src={img.url}
           alt={img.name}
@@ -748,18 +748,18 @@ function ImageCard({ img, selectedModel, onRun, onRemove, onView }) {
         {/* loading overlay */}
         {img.loading && (
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center gap-2">
-            <div className="w-8 h-8 border-2 border-indigo-400 border-t-transparent rounded-none animate-spin" />
-            <span className="text-xs text-indigo-300">Detecting...</span>
+            <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-lg animate-spin" />
+            <span className="text-xs text-primary">Detecting...</span>
           </div>
         )}
 
         {/* success badge */}
         {hasResult && !img.loading && (
           <div className="absolute top-2 left-2">
-            <div className={`flex items-center gap-1 px-2 py-0.5 rounded-none text-[10px] font-semibold border ${
+            <div className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${
               detCount > 0
-                ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-                : "bg-gray-500/20 text-gray-400 border-gray-500/30"
+                ? "bg-emerald-500/20 text-emerald-700 border-emerald-500/30"
+                : "bg-gray-500/20 text-muted-foreground border-gray-500/30"
             }`}>
               {detCount > 0 ? <><Target className="w-2.5 h-2.5" /> {detCount}</> : "0 det."}
             </div>
@@ -781,7 +781,7 @@ function ImageCard({ img, selectedModel, onRun, onRemove, onView }) {
             onClick={() => onView(img)}
             className="absolute inset-0 bg-black/0 hover:bg-black/40 flex items-center justify-center opacity-0 hover:opacity-100 transition-all cursor-pointer"
           >
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-none bg-white/15 backdrop-blur-sm text-white text-xs font-medium border border-white/20">
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card backdrop-blur-sm text-foreground text-xs font-medium border border-border">
               <Eye className="w-3.5 h-3.5" /> Inspect
             </div>
           </div>
@@ -790,12 +790,12 @@ function ImageCard({ img, selectedModel, onRun, onRemove, onView }) {
 
       {/* card footer */}
       <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-        <p className="text-xs text-gray-400 truncate min-w-0">{img.name}</p>
+        <p className="text-xs text-muted-foreground truncate min-w-0">{img.name}</p>
 
         {hasResult ? (
           <button
             onClick={() => onView(img)}
-            className="flex-shrink-0 flex items-center gap-1 text-[10px] text-indigo-300 hover:text-indigo-200 transition-colors"
+            className="flex-shrink-0 flex items-center gap-1 text-[11px] text-primary hover:text-primary transition-colors"
           >
             <Maximize2 className="w-3 h-3" /> View
           </button>
@@ -803,7 +803,7 @@ function ImageCard({ img, selectedModel, onRun, onRemove, onView }) {
           <button
             onClick={() => onRun(img.id)}
             disabled={img.loading || !selectedModel}
-            className="flex-shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-none bg-violet-500 hover:bg-violet-400 disabled:opacity-40 text-white text-[10px] font-semibold transition-all"
+            className="flex-shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary hover:bg-blue-700 disabled:opacity-40 text-white text-[11px] font-semibold transition-all"
           >
             {img.loading
               ? <Loader2 className="w-3 h-3 animate-spin" />

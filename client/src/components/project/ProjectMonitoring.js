@@ -35,11 +35,16 @@ export default function ProjectMonitoring({ dataset }) {
 
     if (loading) return <div className="p-8 text-center text-muted-foreground">Loading monitoring data...</div>;
 
+    if (!stats) return <div className="workspace-panel text-center">
+        <p role="alert" className="mb-4">Monitoring data is unavailable.</p>
+        <Button onClick={fetchStats}>Try again</Button>
+    </div>;
+
     const hasData = stats && stats.total_inferences > 0;
 
     return (
         <div className="h-full flex flex-col gap-6">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 className="text-xl font-semibold">Production Monitoring</h2>
                     <p className="text-muted-foreground text-sm">Track model performance, confidence trends, and detect data drift</p>
@@ -51,10 +56,10 @@ export default function ProjectMonitoring({ dataset }) {
 
             {/* Drift Alert */}
             {drift?.drift_detected && (
-                <div className="p-4 rounded-none border border-amber-500/50 bg-amber-500/10 flex items-start gap-3">
-                    <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                <div className="p-4 rounded-lg border border-amber-500/50 bg-amber-500/10 flex items-start gap-3">
+                    <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                     <div>
-                        <p className="font-semibold text-amber-500">Data Drift Detected ({drift.severity})</p>
+                        <p className="font-semibold text-amber-700">Data Drift Detected ({drift.severity})</p>
                         <p className="text-sm text-muted-foreground mt-1">{drift.recommendation}</p>
                         <p className="text-xs text-muted-foreground mt-1">
                             Confidence shift: {(drift.confidence_shift * 100).toFixed(1)}% • Max class shift: {drift.max_class_shift}%
@@ -127,9 +132,9 @@ export default function ProjectMonitoring({ dataset }) {
                                                 <span className="font-medium">{className}</span>
                                                 <span className="text-muted-foreground">{count}</span>
                                             </div>
-                                            <div className="h-2 bg-muted rounded-none overflow-hidden">
+                                            <div className="h-2 bg-muted rounded-lg overflow-hidden">
                                                 <div
-                                                    className="h-full bg-primary rounded-none transition-all"
+                                                    className="h-full bg-primary rounded-lg transition-all"
                                                     style={{ width: `${pct}%` }}
                                                 />
                                             </div>
@@ -160,7 +165,7 @@ export default function ProjectMonitoring({ dataset }) {
                                         title={`Batch ${idx + 1}: ${(point.avg_confidence * 100).toFixed(1)}%`}
                                     >
                                         <div
-                                            className={`rounded-none transition-all ${isLow ? "bg-amber-500" : "bg-primary"} hover:opacity-80`}
+                                            className={`rounded-lg transition-all ${isLow ? "bg-amber-500" : "bg-primary"} hover:opacity-80`}
                                             style={{ height: `${barHeight}%` }}
                                         />
                                     </div>
@@ -207,7 +212,7 @@ export default function ProjectMonitoring({ dataset }) {
                                             <td className="py-2">
                                                 <div className="flex gap-1 flex-wrap">
                                                     {Object.entries(pred.class_counts || {}).map(([cls, cnt]) => (
-                                                        <Badge key={cls} variant="outline" className="text-[10px]">
+                                                        <Badge key={cls} variant="outline" className="text-[11px]">
                                                             {cls}: {cnt}
                                                         </Badge>
                                                     ))}

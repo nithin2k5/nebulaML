@@ -19,7 +19,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
-export default function ProjectImages({ dataset, onRefresh }) {
+export default function ProjectImages({ dataset, onRefresh, onNavigate }) {
     const confirm = useConfirm();
     const { token } = useAuth();
     const [deletingId, setDeletingId] = useState(null);
@@ -42,6 +42,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
     const [gallery, setGallery] = useState({ images: [], total: 0, page: 0 });
     const [revision, setRevision] = useState(0);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
     const filters = useMemo(() => ({
         status: filterStatus, split: filterSplit, hits: searchHits?.map(hit => hit.image_id),
     }), [filterStatus, filterSplit, searchHits]);
@@ -64,6 +65,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
     useEffect(() => {
         const controller = new AbortController();
         setLoading(true);
+        setFailed(false);
         galleryRequest("", { ...filters, page }, controller.signal)
             .then(res => res.json())
             .then(data => {
@@ -74,6 +76,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
             })
             .catch(err => {
                 if (err.name !== "AbortError") {
+                    setFailed(true);
                     setGallery({ images: [], total: 0, page: 0 });
                     toast.error(err.message);
                 }
@@ -339,6 +342,17 @@ export default function ProjectImages({ dataset, onRefresh }) {
     const isFullyIndexed = coverage ? indexedCount >= coverage.total_images : false;
     const searchReady = indexedCount > 0;
 
+    if (failed || (!loading && !filtered && !gallery.total)) {
+        return (
+            <section className="workspace-panel py-14 text-center">
+                <ImageIcon className="mx-auto mb-4 text-primary" size={32} />
+                <h2 className="text-xl font-semibold">{failed ? "Images unavailable" : "No images yet"}</h2>
+                <p className="page-summary mb-5">{failed ? "Check your connection and try again." : "Upload images, video or a labeled ZIP to start building this dataset."}</p>
+                {failed ? <Button onClick={refresh}>Try again</Button> : <Button onClick={() => onNavigate("upload")}>Upload data</Button>}
+            </section>
+        );
+    }
+
     return (
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -461,7 +475,7 @@ export default function ProjectImages({ dataset, onRefresh }) {
                 </div>
             </div>
 
-            <div className="mt-4 flex items-center justify-between">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
                 <Button variant="outline" disabled={loading || page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
                 <span aria-live="polite">{loading ? "Loading images…" : gallery.total
                     ? `Page ${page + 1} of ${Math.ceil(gallery.total / 60)}` : "No matching images"}</span>

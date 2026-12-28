@@ -13,7 +13,7 @@ import { API_BASE_URL, API_ENDPOINTS } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
-export default function ProjectGenerate({ dataset, stats, onGenerate }) {
+export default function ProjectGenerate({ dataset, stats, onGenerate, onSplit }) {
     const confirm = useConfirm();
     const { token } = useAuth();
     const [augmentations, setAugmentations] = useState({
@@ -48,50 +48,54 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
         finally { setQualityLoading(false); }
     }, [dataset?.id, token]);
 
+    const hasImages = stats?.total_images > 0;
     useEffect(() => {
-        if (dataset?.id) fetchQualityCheck();
-    }, [dataset?.id, fetchQualityCheck]);
+        if (dataset?.id && hasImages) fetchQualityCheck();
+    }, [dataset?.id, hasImages, fetchQualityCheck]);
 
+    // Manual and automatic previews share a single cancellable request.
+    const [previewRequest, setPreviewRequest] = useState(null);
     useEffect(() => {
-        if (!dataset?.id || !token) return;
-        const activeAugs = Object.values(augmentations).some(v => v);
-        if (!activeAugs) {
-            setPreviewData(null);
+        const manual = previewRequest?.options === augmentations;
+        setPreviewData(null);
+        if (!dataset?.id || !token || !hasImages || (!manual && !Object.values(augmentations).some(Boolean))) {
+            setPreviewLoading(false);
             return;
         }
 
+        const controller = new AbortController();
+        setPreviewLoading(true);
         const timer = setTimeout(async () => {
-            setPreviewLoading(true);
             try {
-                const res = await fetch(API_ENDPOINTS.TRAINING.PREVIEW_AUGMENTATION, {
+                const response = await fetch(API_ENDPOINTS.TRAINING.PREVIEW_AUGMENTATION, {
                     method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "Authorization": `Bearer ${token}`
-                    },
-                    body: JSON.stringify({
-                        dataset_id: dataset.id,
-                        augmentations: augmentations
-                    })
+                    signal: controller.signal,
+                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({ dataset_id: dataset.id, preprocessing: {}, augmentations })
                 });
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.success) {
-                        setPreviewData(data);
-                    }
+                const data = await response.json();
+                if (!response.ok || !data.original?.base64 || !data.augmented?.base64) {
+                    throw new Error(typeof data.detail === "string" ? data.detail : "Preview unavailable");
                 }
-            } catch (e) {
-                console.error("Preview error:", e);
+                if (!controller.signal.aborted) setPreviewData(data);
+            } catch (error) {
+                if (!controller.signal.aborted) toast.error("Preview failed. " + error.message);
             } finally {
-                setPreviewLoading(false);
+                if (!controller.signal.aborted) setPreviewLoading(false);
             }
-        }, 500);
-        
-        return () => clearTimeout(timer);
-    }, [augmentations, dataset?.id, token]);
+        }, manual ? 0 : 500);
+
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [augmentations, dataset?.id, token, previewRequest, hasImages]);
 
     const handleSplit = async () => {
         const total = splitRatios.train + splitRatios.val + splitRatios.test;
+        if (Object.values(splitRatios).some(value => value < 0 || value > 100)) {
+            return toast.error("Each split must be between 0% and 100%.");
+        }
         if (total !== 100) {
             return toast.error("Split percentages must sum up to exactly 100%");
         }
@@ -113,7 +117,8 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
             const data = await response.json();
             if (response.ok) {
                 toast.success(data.message);
-                if (onGenerate) onGenerate(); // Refreshes stats
+                onSplit();
+                fetchQualityCheck();
             } else {
                 toast.error(data.detail || "Failed to split dataset");
             }
@@ -183,35 +188,6 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
         }
     };
 
-    const handlePreview = async () => {
-        setPreviewLoading(true);
-        try {
-            const response = await fetch(API_ENDPOINTS.TRAINING.PREVIEW_AUGMENTATION, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    dataset_id: dataset.id,
-                    preprocessing: {},
-                    augmentations: augmentations
-                })
-            });
-
-            if (response.ok) {
-                const data = await response.json();
-                setPreviewData(data);
-            } else {
-                toast.error("Preview failed");
-            }
-        } catch (e) {
-            toast.error("Preview error: " + e.message);
-        } finally {
-            setPreviewLoading(false);
-        }
-    };
-
     const handleDownloadFormat = async () => {
         try {
             const url = API_ENDPOINTS.DATASETS.DOWNLOAD_FORMAT(dataset.id, exportFormat);
@@ -243,40 +219,41 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
 
     return (
         <div className="h-full flex flex-col gap-6">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div>
                     <h2 className="text-xl font-semibold">Generate Version</h2>
                     <p className="text-muted-foreground text-sm">Apply augmentations, preview, and freeze your dataset for training.</p>
                 </div>
-                <div className="flex gap-2">
-                    <Button variant="outline" onClick={handlePreview} disabled={previewLoading}>
+                <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" onClick={() => setPreviewRequest({ options: augmentations })} disabled={previewLoading || !stats?.total_images}>
                         {previewLoading ? <RefreshCw className="mr-2 animate-spin w-4 h-4" /> : <Eye className="mr-2 w-4 h-4" />}
                         Preview
                     </Button>
-                    <Button onClick={handleGenerate} disabled={generating || (qualityCheck?.blockers?.length > 0)}>
+                    <Button onClick={handleGenerate} disabled={generating || isSplitting || qualityLoading || !stats?.total_images || (qualityCheck?.blockers?.length > 0)}>
                         {generating ? <RefreshCw className="mr-2 animate-spin w-4 h-4" /> : <Layers className="mr-2 w-4 h-4" />}
                         {generating ? "Generating..." : "Generate Version"}
                     </Button>
                 </div>
             </div>
 
+            {!stats?.total_images && <p role="status" className="rounded-md bg-accent p-4 text-sm text-accent-foreground">Upload and label images before previewing or generating a version.</p>}
             {/* Dataset Quality Gate */}
             {qualityLoading && (
-                <div className="p-3 rounded-none border border-border bg-muted/30 flex items-center gap-2 text-sm text-muted-foreground">
+                <div className="p-3 rounded-lg border border-border bg-muted/30 flex items-center gap-2 text-sm text-muted-foreground">
                     <RefreshCw className="w-4 h-4 animate-spin" /> Checking dataset quality...
                 </div>
             )}
-            {qualityCheck && !qualityLoading && (
+            {hasImages && Number.isFinite(qualityCheck?.quality_score) && !qualityLoading && (
                 <div className="space-y-2">
-                    <div className={`p-3 rounded-none border flex items-center justify-between ${
+                    <div className={`p-3 rounded-lg border flex items-center justify-between ${
                         qualityCheck.quality_score >= 70 ? 'border-emerald-500/30 bg-emerald-500/5' :
                         qualityCheck.quality_score >= 40 ? 'border-amber-500/30 bg-amber-500/5' :
                         'border-red-500/30 bg-red-500/5'
                     }`}>
                         <div className="flex items-center gap-2">
                             <ShieldCheck className={`w-4 h-4 ${
-                                qualityCheck.quality_score >= 70 ? 'text-emerald-500' :
-                                qualityCheck.quality_score >= 40 ? 'text-amber-500' : 'text-red-500'
+                                qualityCheck.quality_score >= 70 ? 'text-emerald-700' :
+                                qualityCheck.quality_score >= 40 ? 'text-amber-700' : 'text-red-700'
                             }`} />
                             <span className="text-sm font-medium">Dataset Quality Score</span>
                         </div>
@@ -285,27 +262,27 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                         </Badge>
                     </div>
                     {qualityCheck.blockers?.map((b, i) => (
-                        <div key={i} className="p-3 rounded-none border border-red-500/40 bg-red-500/10 flex items-start gap-2">
-                            <XCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                        <div key={i} className="p-3 rounded-lg border border-red-500/40 bg-red-500/10 flex items-start gap-2">
+                            <XCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
                             <div className="text-sm">
-                                <span className="font-medium text-red-500">Blocker: </span>{b.message}
+                                <span className="font-medium text-red-700">Blocker: </span>{b.message}
                                 <p className="text-muted-foreground text-xs mt-1">{b.suggestion}</p>
                             </div>
                         </div>
                     ))}
                     {qualityCheck.warnings?.map((w, i) => (
-                        <div key={i} className="p-3 rounded-none border border-amber-500/30 bg-amber-500/5 flex items-start gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                        <div key={i} className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 flex items-start gap-2">
+                            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                             <div className="text-sm">
-                                <span className="font-medium text-amber-500">Warning: </span>{w.message}
+                                <span className="font-medium text-amber-700">Warning: </span>{w.message}
                                 <p className="text-muted-foreground text-xs mt-1">{w.suggestion}</p>
                             </div>
                         </div>
                     ))}
-                    {qualityCheck.blockers?.length === 0 && qualityCheck.warnings?.length === 0 && (
-                        <div className="p-3 rounded-none border border-emerald-500/30 bg-emerald-500/5 flex items-center gap-2 text-sm">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                            <span className="text-emerald-600 font-medium">Dataset ready — all quality checks passed.</span>
+                    {qualityCheck.can_train && qualityCheck.blockers?.length === 0 && qualityCheck.warnings?.length === 0 && (
+                        <div className="p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 flex items-center gap-2 text-sm">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                            <span className="text-emerald-700 font-medium">Dataset ready — all quality checks passed.</span>
                         </div>
                     )}
                 </div>
@@ -320,53 +297,53 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                 <CardContent className="space-y-6">
                     <div className="grid grid-cols-3 gap-4 mb-2">
                         <div className="space-y-2">
-                            <Label>Train (%)</Label>
+                            <Label htmlFor="split-train">Train (%)</Label>
                             <input 
                                 type="number" 
                                 min="0" max="100" 
-                                value={splitRatios.train}
+                                id="split-train" value={splitRatios.train}
                                 onChange={(e) => setSplitRatios(s => ({ ...s, train: parseInt(e.target.value) || 0 }))}
-                                className="flex h-9 w-full rounded-none border border-input bg-transparent px-3 py-1 text-sm shadow-none transition-colors"
+                                className="flex h-9 w-full rounded-lg border border-input bg-transparent px-3 py-1 text-sm shadow-none transition-colors"
                             />
                         </div>
                         <div className="space-y-2">
-                            <Label>Valid (%)</Label>
+                            <Label htmlFor="split-val">Valid (%)</Label>
                             <input 
                                 type="number" 
                                 min="0" max="100" 
-                                value={splitRatios.val}
+                                id="split-val" value={splitRatios.val}
                                 onChange={(e) => setSplitRatios(s => ({ ...s, val: parseInt(e.target.value) || 0 }))}
-                                className="flex h-9 w-full rounded-none border border-input bg-transparent px-3 py-1 text-sm shadow-none transition-colors"
+                                className="flex h-9 w-full rounded-lg border border-input bg-transparent px-3 py-1 text-sm shadow-none transition-colors"
                             />
                         </div>
                         <div className="space-y-2">
-                            <Label>Test (%)</Label>
+                            <Label htmlFor="split-test">Test (%)</Label>
                             <input 
                                 type="number" 
                                 min="0" max="100" 
-                                value={splitRatios.test}
+                                id="split-test" value={splitRatios.test}
                                 onChange={(e) => setSplitRatios(s => ({ ...s, test: parseInt(e.target.value) || 0 }))}
-                                className="flex h-9 w-full rounded-none border border-input bg-transparent px-3 py-1 text-sm shadow-none transition-colors"
+                                className="flex h-9 w-full rounded-lg border border-input bg-transparent px-3 py-1 text-sm shadow-none transition-colors"
                             />
                         </div>
                     </div>
 
-                    <div className="flex h-4 w-full rounded-none overflow-hidden bg-muted">
-                        <div className="bg-violet-400 transition-all" style={{ width: `${splitRatios.train}%` }} title={`Train: ${splitRatios.train}%`} />
-                        <div className="bg-violet-500 transition-all" style={{ width: `${splitRatios.val}%` }} title={`Val: ${splitRatios.val}%`} />
-                        <div className="bg-purple-500 transition-all" style={{ width: `${splitRatios.test}%` }} title={`Test: ${splitRatios.test}%`} />
+                    <div className="flex h-4 w-full rounded-lg overflow-hidden bg-muted">
+                        <div className="bg-primary transition-all" style={{ width: `${splitRatios.train}%` }} title={`Train: ${splitRatios.train}%`} />
+                        <div className="bg-teal-600 transition-all" style={{ width: `${splitRatios.val}%` }} title={`Val: ${splitRatios.val}%`} />
+                        <div className="bg-amber-500 transition-all" style={{ width: `${splitRatios.test}%` }} title={`Test: ${splitRatios.test}%`} />
                     </div>
                     
-                    <div className="flex items-center justify-between text-sm">
-                        <div className="flex gap-4">
-                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-none bg-violet-400"/>Train ({stats?.split_counts?.train || 0})</div>
-                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-none bg-violet-500"/>Val ({stats?.split_counts?.val || 0})</div>
-                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-none bg-purple-500"/>Test ({stats?.split_counts?.test || 0})</div>
+                    <div className="flex flex-wrap gap-2 items-center justify-between text-sm">
+                        <div className="flex flex-wrap gap-3">
+                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-lg bg-primary"/>Train ({stats?.split_counts?.train || 0})</div>
+                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-lg bg-teal-600"/>Val ({stats?.split_counts?.val || 0})</div>
+                            <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-lg bg-amber-500"/>Test ({stats?.split_counts?.test || 0})</div>
                         </div>
                         <div className="font-mono text-muted-foreground">Sum: {splitRatios.train + splitRatios.val + splitRatios.test}%</div>
                     </div>
 
-                    <Button onClick={handleSplit} disabled={isSplitting} className="w-full">
+                    <Button onClick={handleSplit} disabled={isSplitting || !hasImages || generating} className="w-full">
                         {isSplitting ? <RefreshCw className="mr-2 animate-spin w-4 h-4" /> : <Layers className="mr-2 w-4 h-4" />}
                         Re-balance Splits
                     </Button>
@@ -439,14 +416,14 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                             </button>
                         ))}
                         {task === "ocr" && (
-                            <p className="text-xs text-amber-400">
+                            <p className="text-xs text-amber-700">
                                 Needs boxes with their text typed in the annotator. Flips are
                                 never applied, since a mirrored number is a different number.
                                 Train a detector and a recognizer on the same version.
                             </p>
                         )}
                         {task === "segment" && (
-                            <p className="text-xs text-amber-400">
+                            <p className="text-xs text-amber-700">
                                 Needs polygon annotations — a dataset with only boxes is refused,
                                 because its masks would all be rectangles.
                             </p>
@@ -532,7 +509,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
                                     <p className="text-sm font-medium mb-2 text-center">Original</p>
-                                    <div className="rounded-none overflow-hidden border border-border bg-muted">
+                                    <div className="rounded-lg overflow-hidden border border-border bg-muted">
                                         <WorkspaceImage
                                             src={`data:image/jpeg;base64,${previewData.original.base64}`}
                                             alt="Original"
@@ -545,7 +522,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                                 </div>
                                 <div>
                                     <p className="text-sm font-medium mb-2 text-center">Augmented</p>
-                                    <div className="rounded-none overflow-hidden border border-primary/50 bg-muted">
+                                    <div className="rounded-lg overflow-hidden border border-primary/50 bg-muted">
                                         <WorkspaceImage
                                             src={`data:image/jpeg;base64,${previewData.augmented.base64}`}
                                             alt="Augmented"
@@ -574,7 +551,7 @@ export default function ProjectGenerate({ dataset, stats, onGenerate }) {
                             <button
                                 key={fmt.value}
                                 onClick={() => setExportFormat(fmt.value)}
-                                className={`px-3 py-2 rounded-none border text-sm transition-all ${exportFormat === fmt.value
+                                className={`px-3 py-2 rounded-lg border text-sm transition-all ${exportFormat === fmt.value
                                         ? "border-primary bg-primary/10 text-primary"
                                         : "border-border hover:border-primary/50"
                                     }`}

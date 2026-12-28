@@ -91,9 +91,11 @@ export function AuthProvider({ children }) {
       setToken(accessToken);
     }
     if (refreshToken) writeStored("refresh_token", refreshToken);
+    else removeStored("refresh_token");
   }, []);
 
   const clearTokens = useCallback(() => {
+    setUser(null);
     removeStored("token");
     removeStored("refresh_token");
     setToken(null);
@@ -124,22 +126,10 @@ export function AuthProvider({ children }) {
     }
   }, [storeTokens, clearTokens]);
 
-  const refreshUserPermissions = useCallback(async (newToken) => {
-    try {
-      const permResponse = await fetch(`${API_BASE_URL}/api/auth/permissions`, {
-        headers: { "Authorization": `Bearer ${newToken}` }
-      });
-      if (permResponse.ok) {
-        const permData = await permResponse.json();
-        setUser((prev) => ({ ...(prev || {}), permissions: permData.permissions }));
-      }
-    } catch {}
-  }, []);
-
   const extendSession = useCallback(async () => {
     if (!token) return { success: false, error: "No token" };
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/extend-session`, {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/api/auth/extend-session`, {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${token}`
@@ -154,12 +144,11 @@ export function AuthProvider({ children }) {
       const data = await response.json();
       storeTokens(data.access_token, data.refresh_token);
       setUser(data.user || null);
-      if (data.access_token) await refreshUserPermissions(data.access_token);
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
     }
-  }, [token, storeTokens, refreshUserPermissions]);
+  }, [token, storeTokens]);
 
   // Resolving this is what takes the app off its loading screen, so every path
   // through it — including a thrown storage error or a request that never
@@ -171,32 +160,18 @@ export function AuthProvider({ children }) {
       const defaultToken = readStored("token");
       if (!defaultToken) {
         setToken(null);
+        setUser(null);
         return;
       }
 
-      setToken(defaultToken);
       const response = await fetchWithTimeout(`${API_BASE_URL}/api/auth/me`, {
         headers: { Authorization: `Bearer ${defaultToken}` },
       });
 
       if (response.ok) {
-        const userData = await response.json();
-        setUser(userData);
-
-        // Permissions are supplementary — a failure here must not decide
-        // whether the user is considered signed in.
-        try {
-          const permResponse = await fetchWithTimeout(
-            `${API_BASE_URL}/api/auth/permissions`,
-            { headers: { Authorization: `Bearer ${defaultToken}` } }
-          );
-          if (permResponse.ok) {
-            const permData = await permResponse.json();
-            setUser((prev) => ({ ...prev, permissions: permData.permissions }));
-          }
-        } catch (permError) {
-          console.error("Could not load permissions:", permError);
-        }
+        const account = await response.json();
+        setToken(defaultToken);
+        setUser(account);
       } else {
         // The access token is stale. It is short-lived now, so this is the
         // normal path on any page load more than an hour after sign-in —
@@ -235,7 +210,7 @@ export function AuthProvider({ children }) {
       if (!exp) return;
       const nowSec = Math.floor(Date.now() / 1000);
       const remaining = exp - nowSec;
-      if (remaining > thresholdSeconds || remaining <= 0) return;
+      if (remaining > thresholdSeconds) return;
       if (Date.now() - promptRef.current < pollMs) return;
       promptRef.current = Date.now();
 
@@ -245,6 +220,11 @@ export function AuthProvider({ children }) {
       const renewed = await refreshSession();
       if (renewed) return;
 
+      if (remaining <= 0) {
+        clearTokens();
+        setUser(null);
+        return;
+      }
       const ok = await confirm({
         title: "Session expiring",
         description: "Your session expires shortly. Extend it to stay signed in.",
@@ -252,12 +232,9 @@ export function AuthProvider({ children }) {
         cancelLabel: "Sign out",
         variant: "default",
       });
-      if (ok) {
-        await extendSession();
-      } else {
+      if (!ok || !(await extendSession()).success) {
         clearTokens();
         setUser(null);
-        router.push("/login");
       }
     }, pollMs);
 
@@ -266,7 +243,7 @@ export function AuthProvider({ children }) {
 
   const login = async (email) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/api/auth/login`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -284,20 +261,7 @@ export function AuthProvider({ children }) {
       if (data.access_token) {
         storeTokens(data.access_token, data.refresh_token);
 
-        // Fetch permissions
-        const permResponse = await fetch(`${API_BASE_URL}/api/auth/permissions`, {
-          headers: {
-            "Authorization": `Bearer ${data.access_token}`
-          }
-        });
-
-        if (permResponse.ok) {
-          const permData = await permResponse.json();
-          setUser({ ...data.user, permissions: permData.permissions });
-        } else {
-          setUser(data.user);
-        }
-
+        setUser(data.user);
         return { success: true, isFastPass: true };
       }
 
@@ -309,7 +273,7 @@ export function AuthProvider({ children }) {
 
   const register = async (username, email, role = "user") => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/api/auth/register`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -330,7 +294,7 @@ export function AuthProvider({ children }) {
 
   const verifyOtp = async (email, otp) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/verify`, {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/api/auth/verify`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -346,19 +310,7 @@ export function AuthProvider({ children }) {
       const data = await response.json();
       storeTokens(data.access_token, data.refresh_token);
 
-      const permResponse = await fetch(`${API_BASE_URL}/api/auth/permissions`, {
-        headers: {
-          "Authorization": `Bearer ${data.access_token}`
-        }
-      });
-
-      if (permResponse.ok) {
-        const permData = await permResponse.json();
-        setUser({ ...data.user, permissions: permData.permissions });
-      } else {
-        setUser(data.user);
-      }
-
+      setUser(data.user);
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -367,7 +319,7 @@ export function AuthProvider({ children }) {
 
   const resendOtp = async (email) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/resend-otp`, {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/api/auth/resend-otp`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"

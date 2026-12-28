@@ -217,62 +217,38 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                 {percent !== null && <Progress aria-label="Files processed" value={percent} />}
             </div>}
             {failures.length > 0 && <details open className="rounded-xl border border-amber-500/40 p-3 text-sm">
-                <summary className="cursor-pointer text-amber-300">Upload issues ({failures.length})</summary>
+                <summary className="cursor-pointer text-amber-700">Upload issues ({failures.length})</summary>
                 <ul className="max-h-32 overflow-auto break-all">{failures.map((message, index) => <li key={index}>{message}</li>)}</ul>
             </details>}
             <Tabs defaultValue="upload" className="w-full h-full flex flex-col">
-                <TabsList className="mb-4 w-full grid grid-cols-2 max-w-[400px]">
+                <TabsList className="mb-4 self-start">
                     <TabsTrigger value="upload">Images & video</TabsTrigger>
                     <TabsTrigger value="import">Import ZIP</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="upload" className="flex-1 flex flex-col gap-4 m-0 h-full">
-                    {/* Video Settings */}
-                    <Card className="border-border">
-                        <CardContent className="p-4">
-                            <div className="flex items-center gap-4">
-                                <Film className="w-5 h-5 text-primary shrink-0" />
-                                <div className="flex-1 space-y-1">
-                                    <Label className="text-sm font-medium">Video Frame Extraction Interval: Every {frameInterval} frames</Label>
-                                    <Slider
-                                        min={1}
-                                        max={120}
-                                        step={1}
-                                        value={[frameInterval]}
-                                        onValueChange={([v]) => setFrameInterval(v)}
-                                        className="w-full"
-                                    />
-                                    <p className="text-xs text-muted-foreground">
-                                        At 30fps: extracts ~{Math.max(1, Math.round(30 / frameInterval))} frame/sec.
-                                        Lower = more frames, higher = fewer but more varied.
-                                    </p>
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
-
                     <div
                         onDragOver={handleDragOver}
                         onDragLeave={handleDragLeave}
                         onDrop={(e) => handleDrop(e, false)}
-                        className={`flex-1 min-h-[300px] border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-5 sm:p-12 transition-all ${isDragging
+                        className={`flex-1 min-h-[300px] bg-card border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-5 sm:p-12 transition-all ${isDragging
                             ? "border-primary bg-primary/5 scale-[0.99]"
                             : "border-border hover:border-primary/50 hover:bg-muted/30"
                             }`}
                     >
-                        <div className="w-20 h-20 bg-muted rounded-xl flex items-center justify-center mb-6">
+                        <div className="w-16 h-16 bg-accent rounded-xl flex items-center justify-center mb-6">
                             <Upload className={`text-3xl ${isDragging ? "text-primary" : "text-muted-foreground"}`} />
                         </div>
                         <h3 className="text-lg font-medium mb-2">
                             {uploading ? uploadProgress || "Processing..." : "Drag and drop files here"}
                         </h3>
                         <p className="text-muted-foreground mb-4 max-w-sm text-center">
-                            Support for images (JPG, PNG) and videos (MP4, MOV). Videos will be automatically converted to frames.
+                            Choose JPG or PNG images, or an MP4 or MOV video. Videos are converted to frames.
                         </p>
                         <div className="flex gap-4">
-                            <label className="relative cursor-pointer flex items-center rounded-lg border px-3 py-2 text-sm focus-within:ring-2 focus-within:ring-violet-400">
+                            <label className="relative cursor-pointer flex items-center rounded-md bg-primary text-white px-4 py-3 text-sm font-semibold hover:bg-blue-700 focus-within:ring-2 focus-within:ring-primary">
                                 <ImageIcon className="w-4 h-4 mr-2" />
-                                Browse Images & Videos
+                                Browse files
                                 <input
                                     type="file"
                                     multiple
@@ -284,6 +260,29 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                             </label>
                         </div>
                     </div>
+                    {/* Video Settings */}
+                    <Card className="border-border">
+                        <CardContent className="p-4">
+                            <div className="flex items-center gap-4">
+                                <Film className="w-5 h-5 text-primary shrink-0" />
+                                <div className="flex-1 space-y-1">
+                                    <Label className="text-sm font-medium">Sample video every {frameInterval} {frameInterval === 1 ? "frame" : "frames"}</Label>
+                                    <Slider
+                                        aria-label="Frame interval" min={1}
+                                        max={120}
+                                        step={1}
+                                        value={[frameInterval]}
+                                        onValueChange={([v]) => setFrameInterval(v)}
+                                        className="w-full"
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        At 30 fps, this extracts about {Number((30 / frameInterval).toFixed(2))} frames per second.
+                                        Increase the interval to extract fewer frames.
+                                    </p>
+                                </div>
+                            </div>
+                        </CardContent>
+                    </Card>
                 </TabsContent>
 
                 <TabsContent value="import" className="flex-1 flex flex-col gap-4 m-0 h-full">
@@ -314,12 +313,12 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                         onDragOver={handleDragOver}
                         onDragLeave={handleDragLeave}
                         onDrop={(e) => handleDrop(e, true)}
-                        className={`flex-1 min-h-[300px] border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-5 sm:p-12 transition-all ${isDragging
+                        className={`flex-1 min-h-[300px] bg-card border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-5 sm:p-12 transition-all ${isDragging
                             ? "border-primary bg-primary/5 scale-[0.99]"
                             : "border-border hover:border-primary/50 hover:bg-muted/30"
                             }`}
                     >
-                        <div className="w-20 h-20 bg-muted rounded-xl flex items-center justify-center mb-6">
+                        <div className="w-16 h-16 bg-accent rounded-xl flex items-center justify-center mb-6">
                             <Upload className={`text-3xl ${isDragging ? "text-primary" : "text-muted-foreground"}`} />
                         </div>
                         <h3 className="text-lg font-medium mb-2">
@@ -329,7 +328,7 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                             Upload a .zip file containing your {importFormat.toUpperCase()} dataset structure.
                         </p>
                         <div className="flex gap-4">
-                            <label className="relative cursor-pointer flex items-center rounded-lg border px-3 py-2 text-sm focus-within:ring-2 focus-within:ring-violet-400">
+                            <label className="relative cursor-pointer flex items-center rounded-md bg-primary text-white px-4 py-3 text-sm font-semibold hover:bg-blue-700 focus-within:ring-2 focus-within:ring-primary">
                                 Browse ZIP
                                 <input
                                     type="file"

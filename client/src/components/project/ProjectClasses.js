@@ -222,7 +222,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
 
     return (
         <div className="space-y-6">
-            <Card className="rounded-none">
+            <Card className="rounded-lg">
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                         <Tags className="w-4 h-4 text-primary" />
@@ -236,7 +236,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                 </CardHeader>
                 <CardContent className="space-y-4">
                     {unused.length > 0 && (
-                        <div className="flex items-start gap-2 p-3 border border-amber-500/30 bg-amber-500/10 text-amber-400 text-sm">
+                        <div className="flex items-start gap-2 p-3 border border-amber-500/30 bg-amber-500/10 text-amber-700 text-sm">
                             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                             <span>
                                 {plural(unused.length, "class")} with no boxes at all
@@ -252,7 +252,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                                 key={cls.index}
                                 className="flex items-center gap-3 px-3 py-2 text-sm"
                             >
-                                <Badge variant="outline" className="rounded-none font-mono shrink-0">
+                                <Badge variant="outline" className="rounded-lg font-mono shrink-0">
                                     {cls.index}
                                 </Badge>
 
@@ -266,13 +266,13 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                                                 if (e.key === "Escape") setEditingIndex(null);
                                             }}
                                             autoFocus
-                                            className="h-8 rounded-none flex-1"
+                                            className="h-8 rounded-lg flex-1"
                                             aria-label={`New name for ${cls.name}`}
                                         />
                                         <Button
                                             size="icon"
                                             variant="ghost"
-                                            className="w-8 h-8 rounded-none"
+                                            className="w-8 h-8 rounded-lg"
                                             disabled={busy}
                                             onClick={() => handleRename(cls.index)}
                                             aria-label="Save name"
@@ -282,7 +282,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                                         <Button
                                             size="icon"
                                             variant="ghost"
-                                            className="w-8 h-8 rounded-none"
+                                            className="w-8 h-8 rounded-lg"
                                             onClick={() => setEditingIndex(null)}
                                             aria-label="Cancel rename"
                                         >
@@ -300,7 +300,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                                         <Button
                                             size="icon"
                                             variant="ghost"
-                                            className="w-8 h-8 rounded-none"
+                                            className="w-8 h-8 rounded-lg"
                                             onClick={() => {
                                                 setEditingIndex(cls.index);
                                                 setEditingName(cls.name);
@@ -312,7 +312,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                                         <Button
                                             size="icon"
                                             variant="ghost"
-                                            className="w-8 h-8 rounded-none text-red-400 hover:text-red-300"
+                                            className="w-8 h-8 rounded-lg text-red-700 hover:text-red-700"
                                             disabled={busy || classes.length === 1}
                                             onClick={() => handleDelete(cls)}
                                             aria-label={`Delete ${cls.name}`}
@@ -335,13 +335,13 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                             value={newClass}
                             onChange={(e) => setNewClass(e.target.value)}
                             placeholder="Add a class…"
-                            className="rounded-none"
+                            className="rounded-lg"
                             aria-label="New class name"
                         />
                         <Button
                             type="submit"
                             disabled={busy || !newClass.trim()}
-                            className="rounded-none shrink-0"
+                            className="rounded-lg shrink-0"
                         >
                             <Plus className="w-4 h-4 mr-1" />
                             Add
@@ -351,7 +351,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
             </Card>
 
             {classes.length > 1 && (
-                <Card className="rounded-none">
+                <Card className="rounded-lg">
                     <CardHeader>
                         <CardTitle className="flex items-center gap-2">
                             <Merge className="w-4 h-4 text-primary" />
@@ -398,7 +398,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                                 Keep as
                             </Label>
                             <Select value={mergeTarget} onValueChange={setMergeTarget}>
-                                <SelectTrigger className="rounded-none">
+                                <SelectTrigger className="rounded-lg">
                                     <SelectValue placeholder="Pick the surviving class" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -414,7 +414,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                         <Button
                             onClick={handleMerge}
                             disabled={busy || !mergeTargetChosen || effectiveSources.length === 0}
-                            className="rounded-none"
+                            className="rounded-lg"
                         >
                             <Merge className="w-4 h-4 mr-1" />
                             {effectiveSources.length > 0 && mergeTargetChosen
@@ -425,7 +425,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                 </Card>
             )}
 
-            <Card className="rounded-none">
+            <Card className="rounded-lg">
                 <CardHeader>
                     <CardTitle>Project details</CardTitle>
                     <CardDescription>
@@ -440,7 +440,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                                 id="project-name"
                                 value={projectName}
                                 onChange={(e) => setProjectName(e.target.value)}
-                                className="rounded-none"
+                                className="rounded-lg"
                                 maxLength={100}
                             />
                         </div>
@@ -450,7 +450,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                                 id="project-description"
                                 value={projectDescription}
                                 onChange={(e) => setProjectDescription(e.target.value)}
-                                className="rounded-none"
+                                className="rounded-lg"
                                 placeholder="What this project is for"
                             />
                         </div>
@@ -462,7 +462,7 @@ export default function ProjectClasses({ dataset, onRefresh }) {
                                 (projectName === (dataset.name || "") &&
                                     projectDescription === (dataset.description || ""))
                             }
-                            className="rounded-none"
+                            className="rounded-lg"
                         >
                             Save
                         </Button>

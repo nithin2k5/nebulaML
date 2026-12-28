@@ -1,0 +1,56 @@
+.art { position: relative; container-type: inline-size; width: 100%; }
+.art img { display: block; width: 100%; height: auto; mix-blend-mode: multiply; }
+.annotations { position: absolute; inset: 0; color: #164bff; }
+.frame {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid;
+  outline: 1px solid #ffffff90;
+  box-shadow: inset 0 0 0 1px #ffffff90;
+}
+.frame::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  --edge: linear-gradient(currentColor 0 0);
+  background:
+    var(--edge) left top, var(--edge) right top, var(--edge) left bottom, var(--edge) right bottom,
+    var(--edge) left top, var(--edge) right top, var(--edge) left bottom, var(--edge) right bottom;
+  background-repeat: no-repeat;
+  background-size: 12px 3px, 12px 3px, 12px 3px, 12px 3px, 3px 12px, 3px 12px, 3px 12px, 3px 12px;
+}
+.frame span {
+  position: absolute;
+  left: -2px;
+  bottom: 100%;
+  background: #164bff;
+  color: white;
+  padding: .35em .7em;
+  font: 500 clamp(11px, 1.7cqw, 15px)/1.25 ui-monospace, monospace;
+  border-radius: 4px 4px 0 0;
+}
+.annotations button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.annotations button span {
+  display: block;
+  background: currentColor;
+  width: clamp(11px, 2cqw, 15px);
+  aspect-ratio: 1;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px #fff5, 0 1px 5px #071f89a8;
+  transition: transform .2s;
+}
+.annotations button:hover span, .annotations button:focus-visible span { transform: scale(1.35); }
+.annotations button[aria-pressed=true] span { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .frame { animation: lock .35s ease-out; }
+  @keyframes lock { from { transform: scale(1.15); opacity: 0; } }
+}

@@ -177,7 +177,7 @@ export default function ProjectWebhooks({ dataset }) {
     return (
         <div className="space-y-6">
             {newSecret && (
-                <Card className="rounded-none border-primary/40 bg-primary/5">
+                <Card className="rounded-lg border-primary/40 bg-primary/5">
                     <CardHeader>
                         <CardTitle className="text-base">Signing secret</CardTitle>
                         <CardDescription>
@@ -194,7 +194,7 @@ export default function ProjectWebhooks({ dataset }) {
                             <Button
                                 size="sm"
                                 variant="outline"
-                                className="rounded-none"
+                                className="rounded-lg"
                                 onClick={() => {
                                     navigator.clipboard
                                         ?.writeText(newSecret)
@@ -207,7 +207,7 @@ export default function ProjectWebhooks({ dataset }) {
                             </Button>
                             <Button
                                 size="sm"
-                                className="rounded-none"
+                                className="rounded-lg"
                                 onClick={() => setNewSecret(null)}
                             >
                                 Done
@@ -217,7 +217,7 @@ export default function ProjectWebhooks({ dataset }) {
                 </Card>
             )}
 
-            <Card className="rounded-none">
+            <Card className="rounded-lg">
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                         <Webhook className="w-4 h-4 text-primary" />
@@ -249,7 +249,7 @@ export default function ProjectWebhooks({ dataset }) {
                                                     <Badge
                                                         key={e}
                                                         variant="outline"
-                                                        className="rounded-none text-[10px]"
+                                                        className="rounded-lg text-[11px]"
                                                     >
                                                         {EVENT_LABELS[e] || e}
                                                     </Badge>
@@ -267,7 +267,7 @@ export default function ProjectWebhooks({ dataset }) {
                                             <Button
                                                 size="icon"
                                                 variant="ghost"
-                                                className="w-8 h-8 rounded-none"
+                                                className="w-8 h-8 rounded-lg"
                                                 disabled={busy}
                                                 onClick={() => handleTest(hook)}
                                                 aria-label="Send a test delivery"
@@ -278,7 +278,7 @@ export default function ProjectWebhooks({ dataset }) {
                                             <Button
                                                 size="icon"
                                                 variant="ghost"
-                                                className="w-8 h-8 rounded-none text-red-400 hover:text-red-300"
+                                                className="w-8 h-8 rounded-lg text-red-700 hover:text-red-700"
                                                 onClick={() => handleDelete(hook)}
                                                 aria-label="Delete webhook"
                                             >
@@ -294,8 +294,8 @@ export default function ProjectWebhooks({ dataset }) {
                                         <div className="text-xs flex items-start gap-1.5">
                                             {hook.last_error ? (
                                                 <>
-                                                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 mt-0.5 shrink-0" />
-                                                    <span className="text-amber-400">
+                                                    <AlertTriangle className="w-3.5 h-3.5 text-amber-700 mt-0.5 shrink-0" />
+                                                    <span className="text-amber-700">
                                                         Last attempt failed: {hook.last_error}
                                                         {hook.consecutive_failures > 1 &&
                                                             ` (${hook.consecutive_failures} in a row)`}
@@ -305,7 +305,7 @@ export default function ProjectWebhooks({ dataset }) {
                                                 </>
                                             ) : (
                                                 <>
-                                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 mt-0.5 shrink-0" />
+                                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 mt-0.5 shrink-0" />
                                                     <span className="text-muted-foreground">
                                                         Last delivery accepted
                                                         {hook.last_status ? ` (HTTP ${hook.last_status})` : ""}
@@ -329,7 +329,7 @@ export default function ProjectWebhooks({ dataset }) {
                                 value={url}
                                 onChange={(e) => setUrl(e.target.value)}
                                 placeholder="https://example.com/hooks/nebulaml"
-                                className="rounded-none font-mono text-sm"
+                                className="rounded-lg font-mono text-sm"
                             />
                             <p className="text-xs text-muted-foreground">
                                 Must be https and resolve to a public address.
@@ -361,7 +361,7 @@ export default function ProjectWebhooks({ dataset }) {
                         <Button
                             type="submit"
                             disabled={busy || !url.trim() || selected.length === 0}
-                            className="rounded-none"
+                            className="rounded-lg"
                         >
                             Add webhook
                         </Button>

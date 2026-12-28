@@ -34,6 +34,7 @@ function formatDistanceToNow(isoOrDate) {
 export default function ProjectTeam({ dataset }) {
     const confirm = useConfirm();
     const { token } = useAuth();
+    const canInvite = ["owner", "admin"].includes(dataset.your_role);
     const [members, setMembers] = useState([]);
     const [activities, setActivities] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -90,7 +91,7 @@ export default function ProjectTeam({ dataset }) {
                 fetchData();
             } else {
                 const err = await res.json();
-                toast.error(err.detail || "Failed to add member");
+                toast.error(typeof err.detail === "string" ? err.detail : "Failed to add member");
             }
         } catch (e) {
             toast.error("Error: " + e.message);
@@ -126,9 +127,9 @@ export default function ProjectTeam({ dataset }) {
 
     const getRoleIcon = (role) => {
         switch (role) {
-            case 'owner': return <ShieldAlert className="w-4 h-4 text-purple-500" />;
-            case 'admin': return <ShieldCheck className="w-4 h-4 text-blue-500" />;
-            case 'annotator': return <Shield className="w-4 h-4 text-emerald-500" />;
+            case 'owner': return <ShieldAlert className="w-4 h-4 text-primary" />;
+            case 'admin': return <ShieldCheck className="w-4 h-4 text-primary" />;
+            case 'annotator': return <Shield className="w-4 h-4 text-emerald-700" />;
             default: return <Shield className="w-4 h-4 text-muted-foreground" />;
         }
     };
@@ -168,13 +169,13 @@ export default function ProjectTeam({ dataset }) {
                         <CardDescription>Manage who has access to this project</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-6">
-                        <form onSubmit={handleAddMember} className="flex gap-4 items-end bg-muted/30 p-4 rounded-none border">
-                            <div className="space-y-2 flex-1">
-                                <Label>Username or Email</Label>
+                        {canInvite && <form onSubmit={handleAddMember} className="flex flex-col gap-4 sm:flex-row sm:items-end bg-muted/30 p-4 rounded-lg border">
+                            <div className="space-y-2 flex-1 min-w-0">
+                                <Label htmlFor="member">Username or email</Label>
                                 <div className="relative">
                                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
                                     <Input
-                                        type="text"
+                                        type="text" id="member"
                                         placeholder="john_doe or colleague@company.com"
                                         value={newMemberQuery}
                                         onChange={e => setNewMemberQuery(e.target.value)}
@@ -183,10 +184,10 @@ export default function ProjectTeam({ dataset }) {
                                     />
                                 </div>
                             </div>
-                            <div className="space-y-2 w-[180px]">
-                                <Label>Role</Label>
+                            <div className="space-y-2 sm:w-36">
+                                <Label htmlFor="member-role">Role</Label>
                                 <Select value={newMemberRole} onValueChange={setNewMemberRole}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="member-role">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -199,13 +200,13 @@ export default function ProjectTeam({ dataset }) {
                             <Button type="submit" disabled={addingMember}>
                                 {addingMember ? "Adding..." : "Invite"}
                             </Button>
-                        </form>
+                        </form>}
 
-                        <div className="rounded-none border divide-y">
+                        <div className="rounded-lg border divide-y">
                             {members.map(member => (
-                                <div key={member.id} className="p-4 flex items-center justify-between">
+                                <div key={member.id} className="p-4 flex flex-wrap gap-3 items-center justify-between">
                                     <div className="flex items-center gap-4">
-                                        <div className="w-10 h-10 rounded-none bg-primary/10 flex items-center justify-center">
+                                        <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
                                             <Mail className="w-5 h-5 text-primary" />
                                         </div>
                                         <div>
@@ -220,7 +221,7 @@ export default function ProjectTeam({ dataset }) {
                                             {getRoleIcon(member.role)}
                                             {member.role}
                                         </Badge>
-                                        {member.role !== 'owner' && (
+                                        {canInvite && member.role !== 'owner' && (
                                             <Button variant="ghost" size="icon" aria-label="Remove member" className="text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => handleRemoveMember(member.user_id)}>
                                                 <Trash2 className="w-4 h-4" />
                                             </Button>
@@ -249,13 +250,13 @@ export default function ProjectTeam({ dataset }) {
                         <div className="space-y-4">
                             {activities.map(log => (
                                 <div key={log.id} className="flex gap-3 items-start">
-                                    <div className="mt-0.5 w-2 h-2 rounded-none bg-primary ring-4 ring-primary/10" />
+                                    <div className="mt-0.5 w-2 h-2 rounded-lg bg-primary ring-4 ring-primary/10" />
                                     <div className="flex-1 space-y-1">
                                         <p className="text-sm">
                                             <span className="font-medium text-foreground">{log.username || "System"}: </span>
                                             <span className="text-muted-foreground">{formatAction(log)}</span>
                                         </p>
-                                        <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                                        <p className="text-[11px] text-muted-foreground flex items-center gap-1">
                                             <Clock className="w-3 h-3" />
                                             {formatDistanceToNow(log.created_at)}
                                         </p>

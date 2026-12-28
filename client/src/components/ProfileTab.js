@@ -10,34 +10,34 @@ import {
     Layers, Clock, Zap, Lock, CheckCircle2
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { API_ENDPOINTS } from "@/lib/config";
+import { API_BASE_URL, API_ENDPOINTS } from "@/lib/config";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 const USERNAME_RE = /^[a-z0-9_]+$/;
 
 const ROLE_CONFIG = {
-    admin:  { label: "Admin",  bg: "bg-blue-500/10 text-blue-400 border-blue-500/20" },
-    user:   { label: "User",   bg: "bg-zinc-500/10 text-zinc-300 border-zinc-500/20" },
-    viewer: { label: "Viewer", bg: "bg-gray-500/10 text-gray-300 border-gray-500/20" },
+    admin:  { label: "Admin",  bg: "bg-blue-500/10 text-primary border-blue-500/20" },
+    user:   { label: "User",   bg: "bg-zinc-500/10 text-foreground border-zinc-500/20" },
+    viewer: { label: "Viewer", bg: "bg-gray-500/10 text-foreground border-gray-500/20" },
 };
 
 function StatCard({ icon: Icon, label, value }) {
     return (
-        <div className="flex flex-col p-4 rounded-none border border-zinc-800/60 bg-zinc-900/30">
+        <div className="flex flex-col p-4 rounded-lg border border-border bg-card">
             <div className="flex items-center gap-2 mb-2">
-                <Icon className="w-4 h-4 text-zinc-400" />
-                <p className="text-xs font-medium text-zinc-400 uppercase tracking-wider">{label}</p>
+                <Icon className="w-4 h-4 text-muted-foreground" />
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</p>
             </div>
-            <p className="text-2xl font-semibold tabular-nums text-zinc-100">{value ?? "—"}</p>
+            <p className="text-2xl font-semibold tabular-nums text-foreground">{value ?? "—"}</p>
         </div>
     );
 }
 
 function InfoRow({ icon: Icon, label, children }) {
     return (
-        <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-6 py-4 border-b border-zinc-800/40 last:border-0">
-            <div className="flex items-center gap-2 w-48 shrink-0 text-zinc-400 sm:mt-1.5">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-6 py-4 border-b border-border last:border-0">
+            <div className="flex items-center gap-2 w-48 shrink-0 text-muted-foreground sm:mt-1.5">
                 <Icon className="w-4 h-4" />
                 <span className="text-sm font-medium">{label}</span>
             </div>
@@ -160,7 +160,7 @@ export default function ProfileTab() {
 
     const verifyCurrentEmailOtp = async () => {
         setEmailError("");
-        if (!emailOtp) return setEmailError("Please enter the OTP");
+        if (emailOtp.length !== 6) return setEmailError("Enter the six-digit code.");
         
         setEmailSaving(true);
         try {
@@ -189,7 +189,7 @@ export default function ProfileTab() {
 
     const verifyNewEmailOtp = async () => {
         setEmailError("");
-        if (!emailOtp) return setEmailError("Please enter the OTP");
+        if (emailOtp.length !== 6) return setEmailError("Enter the six-digit code.");
         
         setEmailSaving(true);
         try {
@@ -220,37 +220,37 @@ export default function ProfileTab() {
     return (
         <div className="space-y-6 max-w-5xl mx-auto">
             {/* Header Section */}
-            <div className="pb-5 border-b border-zinc-800">
-                <h1 className="text-2xl font-semibold text-zinc-100">Profile Settings</h1>
-                <p className="text-sm text-zinc-400 mt-1">Manage your account details and security preferences.</p>
+            <div className="pb-5 border-b border-border">
+                <h1 className="text-2xl font-semibold text-foreground">Profile Settings</h1>
+                <p className="text-sm text-muted-foreground mt-1">Manage your account details and security preferences.</p>
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
                 
                 <div className="xl:col-span-2 space-y-6">
                     {/* User Hero Classic */}
-                    <div className="rounded-none border border-zinc-800 bg-zinc-900/30 p-6 flex flex-col sm:flex-row items-center gap-6">
-                        <div className="w-20 h-20 rounded-none bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0 shadow-none">
-                            <span className="text-zinc-300 text-2xl font-medium select-none">{initials}</span>
+                    <div className="rounded-lg border border-border bg-card p-6 flex flex-col sm:flex-row items-center gap-6">
+                        <div className="w-20 h-20 rounded-lg bg-card border border-border flex items-center justify-center shrink-0 shadow-none">
+                            <span className="text-foreground text-2xl font-medium select-none">{initials}</span>
                         </div>
                         <div className="text-center sm:text-left space-y-1.5 flex-1">
                             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-                                <h2 className="text-xl font-semibold text-zinc-100 tracking-tight">{user?.username}</h2>
+                                <h2 className="text-xl font-semibold text-foreground tracking-tight">{user?.username}</h2>
                                 <Badge variant="outline" className={cn("px-2 py-0.5", roleCfg.bg)}>
                                     {roleCfg.label}
                                 </Badge>
                             </div>
-                            <p className="text-sm text-zinc-400">{user?.email}</p>
+                            <p className="text-sm text-muted-foreground">{user?.email}</p>
                             {memberSince && (
-                                <p className="text-xs text-zinc-500 pt-1">Member since {memberSince}</p>
+                                <p className="text-xs text-muted-foreground pt-1">Member since {memberSince}</p>
                             )}
                         </div>
                     </div>
 
                     {/* Account Details */}
-                    <div className="rounded-none border border-zinc-800 bg-zinc-900/30">
-                        <div className="px-6 py-4 border-b border-zinc-800/60">
-                            <h3 className="text-base font-medium text-zinc-100">Account Details</h3>
+                    <div className="rounded-lg border border-border bg-card">
+                        <div className="px-6 py-4 border-b border-border">
+                            <h3 className="text-base font-medium text-foreground">Account Details</h3>
                         </div>
                         <div className="px-6 py-2">
                             {/* Username */}
@@ -263,31 +263,31 @@ export default function ProfileTab() {
                                                 onChange={(e) => setNewUsername(e.target.value)}
                                                 placeholder="lowercase_only"
                                                 className={cn(
-                                                    "flex-1 bg-zinc-950 border-zinc-700 text-sm h-9 max-w-xs focus:ring-zinc-600 focus:border-zinc-500",
+                                                    "flex-1 bg-card border-border text-sm h-9 max-w-xs focus:ring-zinc-600 focus:border-zinc-500",
                                                     usernameError && "border-red-500/50 focus:border-red-500/50 focus:ring-red-500/20"
                                                 )}
                                                 autoFocus
                                             />
-                                            <Button type="submit" size="icon" aria-label="Save name" className="h-9 w-9 bg-zinc-100 hover:bg-white text-zinc-900" disabled={saving}>
+                                            <Button type="submit" size="icon" aria-label="Save name" className="h-9 w-9 bg-primary text-white hover:bg-blue-700" disabled={saving}>
                                                 <Check className="w-4 h-4" />
                                             </Button>
-                                            <Button type="button" size="icon" aria-label="Cancel editing" variant="ghost" className="h-9 w-9 text-zinc-400 hover:text-white" onClick={cancelEdit} disabled={saving}>
+                                            <Button type="button" size="icon" aria-label="Cancel editing" variant="ghost" className="h-9 w-9 text-muted-foreground hover:text-primary" onClick={cancelEdit} disabled={saving}>
                                                 <X className="w-4 h-4" />
                                             </Button>
                                         </div>
                                         {usernameError && (
-                                            <p className="text-xs text-red-400 mt-1">{usernameError}</p>
+                                            <p className="text-xs text-red-700 mt-1">{usernameError}</p>
                                         )}
                                         {!usernameError && (
-                                            <p className="text-[11px] text-zinc-500 mt-1.5">Lowercase letters, digits, underscores only</p>
+                                            <p className="text-[11px] text-muted-foreground mt-1.5">Lowercase letters, digits, underscores only</p>
                                         )}
                                     </form>
                                 ) : (
                                     <div className="flex items-center justify-between sm:justify-start gap-4">
-                                        <span className="text-sm font-medium text-zinc-200">{user?.username}</span>
+                                        <span className="text-sm font-medium text-foreground">{user?.username}</span>
                                         <button
                                             onClick={startEdit}
-                                            className="text-xs text-zinc-400 hover:text-zinc-300 flex items-center gap-1 transition-colors"
+                                            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
                                         >
                                             <Pencil className="w-3 h-3" /> Edit
                                         </button>
@@ -302,20 +302,20 @@ export default function ProfileTab() {
                                         {emailStep === 0 && (
                                             <div className="flex flex-col gap-2">
                                                 <Input
-                                                    value={newEmail}
+                                                    type="email" aria-label="New email address" value={newEmail}
                                                     onChange={(e) => setNewEmail(e.target.value)}
                                                     placeholder="Enter new email address"
                                                     className={cn(
-                                                        "bg-zinc-950 border-zinc-700 text-sm h-9 focus:ring-zinc-600 focus:border-zinc-500",
+                                                        "bg-card border-border text-sm h-9 focus:ring-zinc-600 focus:border-zinc-500",
                                                         emailError && "border-red-500/50 focus:border-red-500/50 focus:ring-red-500/20"
                                                     )}
                                                     autoFocus
                                                 />
                                                 <div className="flex gap-2 pt-1">
-                                                    <Button type="button" onClick={requestCurrentEmailOtp} className="h-8 text-xs bg-zinc-100 hover:bg-white text-zinc-900" disabled={emailSaving}>
+                                                    <Button type="button" onClick={requestCurrentEmailOtp} className="h-8 text-xs bg-primary text-white hover:bg-blue-700" disabled={emailSaving}>
                                                         Verify Current Email
                                                     </Button>
-                                                    <Button type="button" variant="ghost" onClick={cancelEmailEdit} className="h-8 text-xs text-zinc-400 hover:text-white" disabled={emailSaving}>
+                                                    <Button type="button" variant="ghost" onClick={cancelEmailEdit} className="h-8 text-xs text-muted-foreground hover:text-primary" disabled={emailSaving}>
                                                         Cancel
                                                     </Button>
                                                 </div>
@@ -323,22 +323,22 @@ export default function ProfileTab() {
                                         )}
                                         {emailStep === 1 && (
                                             <div className="flex flex-col gap-2">
-                                                <p className="text-xs text-zinc-400">Enter the OTP sent to {user?.email}</p>
+                                                <p className="text-xs text-muted-foreground">Enter the OTP sent to {user?.email}</p>
                                                 <Input
-                                                    value={emailOtp}
-                                                    onChange={(e) => setEmailOtp(e.target.value)}
+                                                    aria-label="Verification code" inputMode="numeric" autoComplete="one-time-code" value={emailOtp}
+                                                    onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                                                     placeholder="OTP for current email"
                                                     className={cn(
-                                                        "bg-zinc-950 border-zinc-700 text-sm h-9 focus:ring-zinc-600 focus:border-zinc-500",
+                                                        "bg-card border-border text-sm h-9 focus:ring-zinc-600 focus:border-zinc-500",
                                                         emailError && "border-red-500/50 focus:border-red-500/50 focus:ring-red-500/20"
                                                     )}
                                                     autoFocus
                                                 />
                                                 <div className="flex gap-2 pt-1">
-                                                    <Button type="button" onClick={verifyCurrentEmailOtp} className="h-8 text-xs bg-zinc-100 hover:bg-white text-zinc-900" disabled={emailSaving}>
+                                                    <Button type="button" onClick={verifyCurrentEmailOtp} className="h-8 text-xs bg-primary text-white hover:bg-blue-700" disabled={emailSaving}>
                                                         Verify & Continue
                                                     </Button>
-                                                    <Button type="button" variant="ghost" onClick={cancelEmailEdit} className="h-8 text-xs text-zinc-400 hover:text-white" disabled={emailSaving}>
+                                                    <Button type="button" variant="ghost" onClick={cancelEmailEdit} className="h-8 text-xs text-muted-foreground hover:text-primary" disabled={emailSaving}>
                                                         Cancel
                                                     </Button>
                                                 </div>
@@ -346,37 +346,37 @@ export default function ProfileTab() {
                                         )}
                                         {emailStep === 2 && (
                                             <div className="flex flex-col gap-2">
-                                                <p className="text-xs text-zinc-400">Enter the OTP sent to {newEmail}</p>
+                                                <p className="text-xs text-muted-foreground">Enter the OTP sent to {newEmail}</p>
                                                 <Input
-                                                    value={emailOtp}
-                                                    onChange={(e) => setEmailOtp(e.target.value)}
+                                                    aria-label="Verification code" inputMode="numeric" autoComplete="one-time-code" value={emailOtp}
+                                                    onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                                                     placeholder="OTP for new email"
                                                     className={cn(
-                                                        "bg-zinc-950 border-zinc-700 text-sm h-9 focus:ring-zinc-600 focus:border-zinc-500",
+                                                        "bg-card border-border text-sm h-9 focus:ring-zinc-600 focus:border-zinc-500",
                                                         emailError && "border-red-500/50 focus:border-red-500/50 focus:ring-red-500/20"
                                                     )}
                                                     autoFocus
                                                 />
                                                 <div className="flex gap-2 pt-1">
-                                                    <Button type="button" onClick={verifyNewEmailOtp} className="h-8 text-xs bg-zinc-100 hover:bg-white text-zinc-900" disabled={emailSaving}>
+                                                    <Button type="button" onClick={verifyNewEmailOtp} className="h-8 text-xs bg-primary text-white hover:bg-blue-700" disabled={emailSaving}>
                                                         Confirm Email Change
                                                     </Button>
-                                                    <Button type="button" variant="ghost" onClick={cancelEmailEdit} className="h-8 text-xs text-zinc-400 hover:text-white" disabled={emailSaving}>
+                                                    <Button type="button" variant="ghost" onClick={cancelEmailEdit} className="h-8 text-xs text-muted-foreground hover:text-primary" disabled={emailSaving}>
                                                         Cancel
                                                     </Button>
                                                 </div>
                                             </div>
                                         )}
                                         {emailError && (
-                                            <p className="text-xs text-red-400 mt-1">{emailError}</p>
+                                            <p className="text-xs text-red-700 mt-1">{emailError}</p>
                                         )}
                                     </div>
                                 ) : (
                                     <div className="flex items-center justify-between sm:justify-start gap-4">
-                                        <span className="text-sm text-zinc-300 truncate">{user?.email}</span>
+                                        <span className="text-sm text-foreground truncate">{user?.email}</span>
                                         <button
                                             onClick={startEmailEdit}
-                                            className="text-xs text-zinc-400 hover:text-zinc-300 flex items-center gap-1 transition-colors shrink-0"
+                                            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors shrink-0"
                                         >
                                             <Pencil className="w-3 h-3" /> Edit
                                         </button>
@@ -390,7 +390,7 @@ export default function ProfileTab() {
                                     <Badge variant="outline" className={cn("px-2 py-0.5", roleCfg.bg)}>
                                         {roleCfg.label}
                                     </Badge>
-                                    <span className="text-xs text-zinc-500">Managed by administrators</span>
+                                    <span className="text-xs text-muted-foreground">Managed by administrators</span>
                                 </div>
                             </InfoRow>
                         </div>
@@ -400,8 +400,8 @@ export default function ProfileTab() {
                 <div className="space-y-6">
                     {/* Stats */}
                     {stats && (
-                        <div className="rounded-none border border-zinc-800 bg-zinc-900/30 p-6">
-                            <h3 className="text-base font-medium text-zinc-100 mb-4">Activity Overview</h3>
+                        <div className="rounded-lg border border-border bg-card p-6">
+                            <h3 className="text-base font-medium text-foreground mb-4">Activity Overview</h3>
                             <div className="grid grid-cols-2 gap-4">
                                 <StatCard icon={FolderOpen} label="Projects" value={stats.projects_owned} />
                                 <StatCard icon={Tag} label="Annotations" value={stats.annotations_saved} />
@@ -410,18 +410,18 @@ export default function ProfileTab() {
                     )}
 
                     {/* Security */}
-                    <div className="rounded-none border border-zinc-800 bg-zinc-900/30 p-6">
-                        <div className="flex items-center gap-2 mb-4 text-zinc-100">
-                            <KeyRound className="w-4 h-4 text-zinc-400" />
+                    <div className="rounded-lg border border-border bg-card p-6">
+                        <div className="flex items-center gap-2 mb-4 text-foreground">
+                            <KeyRound className="w-4 h-4 text-muted-foreground" />
                             <h3 className="text-base font-medium">Security</h3>
                         </div>
                         
-                        <div className="rounded-none border border-zinc-800 bg-zinc-950/50 p-4 mb-5">
+                        <div className="rounded-lg border border-border bg-card p-4 mb-5">
                             <div className="flex items-center gap-3 mb-2">
-                                <Mail className="w-4 h-4 text-zinc-400" />
-                                <p className="text-sm font-medium text-zinc-200">Email OTP Authentication</p>
+                                <Mail className="w-4 h-4 text-muted-foreground" />
+                                <p className="text-sm font-medium text-foreground">Email OTP Authentication</p>
                             </div>
-                            <p className="text-xs text-zinc-500 leading-relaxed">
+                            <p className="text-xs text-muted-foreground leading-relaxed">
                                 You use passwordless login. A secure one-time code is sent to your inbox each time you sign in.
                             </p>
                         </div>
@@ -433,8 +433,8 @@ export default function ProfileTab() {
                                 { icon: Lock,         text: "Rate limited to 5 attempts per minute" },
                                 { icon: CheckCircle2, text: "Tokens never stored in plain text" },
                             ].map(({ icon: Icon, text }) => (
-                                <div key={text} className="flex items-center gap-3 text-xs text-zinc-400">
-                                    <Icon className="w-3.5 h-3.5 text-zinc-500" />
+                                <div key={text} className="flex items-center gap-3 text-xs text-muted-foreground">
+                                    <Icon className="w-3.5 h-3.5 text-muted-foreground" />
                                     <span>{text}</span>
                                 </div>
                             ))}

@@ -24,12 +24,12 @@ function modelFitsTask(model, versionTask) {
 }
 
 const PRESET_META = {
-    fast: { icon: Zap, color: "text-amber-500", label: "Fast", desc: "25 epochs · Quick iteration", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
-    balanced: { icon: Scale, color: "text-blue-500", label: "Balanced", desc: "100 epochs · General purpose", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
-    accurate: { icon: Target, color: "text-emerald-500", label: "Accurate", desc: "300 epochs · High resolution", epochs: 300, batch_size: 8, img_size: 1024, model_name: "yolov8m.pt", learning_rate: 0.001, patience: 80 },
-    rtdetr: { icon: ShieldCheck, color: "text-teal-500", label: "RT-DETR", desc: "Apache 2.0 • Transformer detector, great accuracy", epochs: 50, batch_size: 4, img_size: 640, model_name: "rtdetr-r50", learning_rate: 0.00005, patience: 20 },
-    dfine: { icon: ShieldCheck, color: "text-sky-500", label: "D-FINE", desc: "Apache 2.0 • Real-time transformer", epochs: 50, batch_size: 8, img_size: 640, model_name: "dfine-m", learning_rate: 0.00005, patience: 15 },
-    opensource: { icon: ShieldCheck, color: "text-violet-500", label: "Open Source", desc: "BSD License • Faster R-CNN, fully open", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
+    fast: { icon: Zap, color: "text-amber-700", label: "Fast", desc: "25 epochs · Quick iteration", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
+    balanced: { icon: Scale, color: "text-primary", label: "Balanced", desc: "100 epochs · General purpose", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
+    accurate: { icon: Target, color: "text-emerald-700", label: "Accurate", desc: "300 epochs · High resolution", epochs: 300, batch_size: 8, img_size: 1024, model_name: "yolov8m.pt", learning_rate: 0.001, patience: 80 },
+    rtdetr: { icon: ShieldCheck, color: "text-teal-700", label: "RT-DETR", desc: "Apache 2.0 • Transformer detector, great accuracy", epochs: 50, batch_size: 4, img_size: 640, model_name: "rtdetr-r50", learning_rate: 0.00005, patience: 20 },
+    dfine: { icon: ShieldCheck, color: "text-sky-700", label: "D-FINE", desc: "Apache 2.0 • Real-time transformer", epochs: 50, batch_size: 8, img_size: 640, model_name: "dfine-m", learning_rate: 0.00005, patience: 15 },
+    opensource: { icon: ShieldCheck, color: "text-primary", label: "Open Source", desc: "BSD License • Faster R-CNN, fully open", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },
 };
 
 export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJobs, onTrainingStarted, onDeploy, onDatasetChange, versionRefreshKey = 0 }) {
@@ -295,7 +295,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
             <div className="flex justify-between items-center">
                 <div>
                     <h2 className="text-xl font-semibold">Train Model</h2>
-                    <p className="text-muted-foreground text-sm">Train a YOLO model on your dataset version.</p>
+                    <p className="text-muted-foreground text-sm">Choose a dataset version, model and training settings.</p>
                 </div>
             </div>
 
@@ -309,7 +309,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
             {activeJobs.length > 0 && (
                 <div className="space-y-2">
                     <div className="flex items-center gap-2 text-sm font-semibold">
-                        <Activity className="w-4 h-4 text-blue-500 animate-pulse" />
+                        <Activity className="w-4 h-4 text-primary animate-pulse" />
                         <span>Active Runs ({activeJobs.length})</span>
                     </div>
                     {activeJobs.map(job => (
@@ -318,7 +318,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                                 <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-2">
                                         <span className="font-medium text-sm">{job.config?.model_name || "Model"}</span>
-                                        <Badge className="bg-blue-500/10 text-blue-400 border-blue-500/20 text-xs flex items-center gap-1">
+                                        <Badge className="bg-blue-500/10 text-primary border-blue-500/20 text-xs flex items-center gap-1">
                                             {job.status === "running"
                                                 ? <><Loader2 className="w-3 h-3 animate-spin" /> Running</>
                                                 : <><Clock className="w-3 h-3" /> Pending</>}
@@ -330,13 +330,13 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                                     </p>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
-                                    <span className="text-sm font-bold text-blue-400 tabular-nums">
+                                    <span className="text-sm font-bold text-primary tabular-nums">
                                         {Math.round(job.progress || 0)}%
                                     </span>
                                     <Button
                                         size="sm"
                                         variant="ghost"
-                                        className="h-7 px-2 text-amber-500 hover:text-amber-400 hover:bg-amber-500/10"
+                                        className="h-7 px-2 text-amber-700 hover:text-amber-700 hover:bg-amber-500/10"
                                         aria-label={"Stop run " + job.job_id}
                                         onClick={() => cancelJob(job.job_id)}
                                     >
@@ -366,7 +366,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                 </div>
             )}
 
-            {preflight && !preflightLoading && (
+            {Number.isFinite(preflight?.quality_score) && !preflightLoading && (
                 <div className="space-y-2">
                     {/* Quality Score */}
                     <div className={`p-3 rounded-xl border flex items-center justify-between ${
@@ -376,8 +376,8 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                     }`}>
                         <div className="flex items-center gap-2">
                             <ShieldCheck className={`w-4 h-4 ${
-                                preflight.quality_score >= 70 ? 'text-emerald-500' :
-                                preflight.quality_score >= 40 ? 'text-amber-500' : 'text-red-500'
+                                preflight.quality_score >= 70 ? 'text-emerald-700' :
+                                preflight.quality_score >= 40 ? 'text-amber-700' : 'text-red-700'
                             }`} />
                             <span className="text-sm font-medium">Dataset Quality Score</span>
                         </div>
@@ -389,9 +389,9 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                     {/* Blockers */}
                     {preflight.blockers?.map((b, i) => (
                         <div key={`b-${i}`} className="p-3 rounded-xl border border-red-500/40 bg-red-500/10 flex items-start gap-2">
-                            <XCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                            <XCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
                             <div className="text-sm">
-                                <span className="font-medium text-red-500">Blocker: </span>
+                                <span className="font-medium text-red-700">Blocker: </span>
                                 {b.message}
                                 <p className="text-muted-foreground text-xs mt-1">{b.suggestion}</p>
                             </div>
@@ -401,9 +401,9 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                     {/* Warnings */}
                     {preflight.warnings?.map((w, i) => (
                         <div key={`w-${i}`} className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 flex items-start gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                             <div className="text-sm">
-                                <span className="font-medium text-amber-500">Warning: </span>
+                                <span className="font-medium text-amber-700">Warning: </span>
                                 {w.message}
                                 <p className="text-muted-foreground text-xs mt-1">{w.suggestion}</p>
                             </div>
@@ -412,8 +412,8 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
 
                     {preflight.can_train && preflight.warnings?.length === 0 && preflight.blockers?.length === 0 && (
                         <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex items-center gap-2 text-sm">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                            <span className="text-emerald-600 font-medium">All pre-flight checks passed!</span>
+                            <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                            <span className="text-emerald-700 font-medium">All pre-flight checks passed!</span>
                         </div>
                     )}
                 </div>
@@ -431,7 +431,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                             <div className="flex items-start justify-between gap-4 mb-4 p-3 border border-border">
                                 <div className="space-y-0.5">
                                     <Label htmlFor="license-policy" className="flex items-center gap-2">
-                                        <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                                        <ShieldCheck className="w-4 h-4 text-emerald-700" />
                                         Commercial-safe models only
                                     </Label>
                                     <p className="text-xs text-muted-foreground">
@@ -504,7 +504,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                                     )}
                                 </div>
                                 {mixedTasks && (
-                                    <div className="flex items-start text-amber-500 text-sm mt-2">
+                                    <div className="flex items-start text-amber-700 text-sm mt-2">
                                         <AlertCircle className="w-4 h-4 mr-2 mt-0.5 shrink-0" />
                                         <span>
                                             These versions hold different label types (detection and
@@ -514,7 +514,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                                     </div>
                                 )}
                                 {versions.length === 0 ? (
-                                    <div className="flex items-center text-amber-500 text-sm mt-2">
+                                    <div className="flex items-center text-amber-700 text-sm mt-2">
                                         <AlertCircle className="w-4 h-4 mr-2" />
                                         No dataset versions created yet. Please go to the Generate tab to create one before training.
                                     </div>
@@ -543,7 +543,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                                                                 </div>
                                                                 {ver.augmentations?._val_is_train && (
                                                                     <div
-                                                                        className="text-xs text-amber-600 mt-0.5"
+                                                                        className="text-xs text-amber-700 mt-0.5"
                                                                         title="This version has no validation images, so training validates on its own training images and the metrics will look better than the model is."
                                                                     >
                                                                         No val split: metrics measured on training images
@@ -557,7 +557,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                                                                     if (checked) setSelectedVersionIds(selectedVersionIds.filter(id => id !== verId));
                                                                     else setSelectedVersionIds([...selectedVersionIds, verId]);
                                                                 }}
-                                                                className="h-4 w-4 accent-indigo-500"
+                                                                className="h-4 w-4 accent-primary"
                                                             />
                                                         </div>
                                                     );
@@ -608,7 +608,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                                                             {family}
                                                             <Badge
                                                                 variant="outline"
-                                                                className={`text-[10px] px-1 py-0 ${models[0]?.permissive ? "text-emerald-600 border-emerald-600/40" : "text-amber-600 border-amber-600/40"}`}
+                                                                className={`text-[11px] px-1 py-0 ${models[0]?.permissive ? "text-emerald-700 border-emerald-600/40" : "text-amber-700 border-amber-600/40"}`}
                                                             >
                                                                 {models[0]?.license}
                                                             </Badge>
@@ -739,7 +739,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                                         <Badge variant="outline" className="text-xs">{PRESET_META[activePreset]?.label}</Badge>
                                     </div>
                                 )}
-                                {preflight && (
+                                {Number.isFinite(preflight?.quality_score) && (
                                     <div className="flex justify-between">
                                         <span className="text-muted-foreground">Quality</span>
                                         <Badge variant={preflight.quality_score >= 70 ? "default" : "destructive"} className="text-xs">
@@ -752,7 +752,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                                         <span className="text-muted-foreground flex items-center gap-2">
                                             <ListOrdered className="w-4 h-4" /> Queue
                                         </span>
-                                        <span className={`text-xs font-medium ${queueStatus.slots_available > 0 ? "text-emerald-500" : "text-amber-500"}`}>
+                                        <span className={`text-xs font-medium ${queueStatus.slots_available > 0 ? "text-emerald-700" : "text-amber-700"}`}>
                                             {queueStatus.slots_available > 0
                                                 ? `${queueStatus.slots_available} slot${queueStatus.slots_available > 1 ? "s" : ""} free`
                                                 : `${queueStatus.pending} waiting`}

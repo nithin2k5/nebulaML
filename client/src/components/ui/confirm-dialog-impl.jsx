@@ -25,10 +25,10 @@ export default function ConfirmDialogImpl({ open, options, onSettle }) {
           ) : null}
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onSettle(false)}>
+          <Button autoFocus={options.variant === "destructive"} variant="outline" onClick={() => onSettle(false)}>
             {options.cancelLabel}
           </Button>
-          <Button variant={options.variant} onClick={() => onSettle(true)} autoFocus>
+          <Button variant={options.variant} onClick={() => onSettle(true)} autoFocus={options.variant !== "destructive"}>
             {options.confirmLabel}
           </Button>
         </DialogFooter>

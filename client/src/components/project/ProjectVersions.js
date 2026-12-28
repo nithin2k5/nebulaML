@@ -19,13 +19,13 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 
 function StatusBadge({ status }) {
     if (status === "running")
-        return <Badge className="bg-blue-500/10 text-blue-500 border-blue-500/20 flex items-center gap-1.5 shrink-0"><RefreshCw className="h-3 w-3 animate-spin" /> Running</Badge>;
+        return <Badge className="bg-blue-500/10 text-primary border-blue-500/20 flex items-center gap-1.5 shrink-0"><RefreshCw className="h-3 w-3 animate-spin" /> Running</Badge>;
     if (status === "completed" || status === "success")
-        return <Badge className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 flex items-center gap-1.5 shrink-0"><CheckCircle2 className="h-3 w-3" /> Completed</Badge>;
+        return <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-500/20 flex items-center gap-1.5 shrink-0"><CheckCircle2 className="h-3 w-3" /> Completed</Badge>;
     if (status === "failed")
-        return <Badge className="bg-red-500/10 text-red-500 border-red-500/20 flex items-center gap-1.5 shrink-0"><AlertCircle className="h-3 w-3" /> Failed</Badge>;
+        return <Badge className="bg-red-500/10 text-red-700 border-red-500/20 flex items-center gap-1.5 shrink-0"><AlertCircle className="h-3 w-3" /> Failed</Badge>;
     if (status === "cancelled")
-        return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/20 shrink-0">Stopped</Badge>;
+        return <Badge className="bg-amber-500/10 text-amber-700 border-amber-500/20 shrink-0">Stopped</Badge>;
     return <Badge variant="outline" className="text-muted-foreground flex items-center gap-1.5 shrink-0"><Clock className="h-3 w-3" /> Pending</Badge>;
 }
 
@@ -147,7 +147,7 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
                                 {usedVersion?.augmentations?._val_is_train && (
                                     <Badge
                                         variant="outline"
-                                        className="text-xs border-amber-500/30 text-amber-600"
+                                        className="text-xs border-amber-500/30 text-amber-700"
                                         title="The version this run trained on had no validation images, so these metrics were measured on the training images and overstate accuracy."
                                     >
                                         Validated on training data
@@ -178,7 +178,7 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
                         {isCompleted && (
                             <>
                                 <Button size="sm" variant="outline" onClick={downloadPt}
-                                    className="gap-1.5 text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/10">
+                                    className="gap-1.5 text-emerald-700 border-emerald-500/30 hover:bg-emerald-500/10">
                                     <Download className="h-3.5 w-3.5" /> Download .pt
                                 </Button>
                                 <Button size="sm" onClick={onDeploy} className="gap-1.5">
@@ -188,13 +188,13 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
                         )}
                         {isRunning && (
                             <Button size="sm" variant="outline" onClick={onCancel}
-                                className="text-amber-600 border-amber-500/30 hover:bg-amber-500/10">
+                                className="text-amber-700 border-amber-500/30 hover:bg-amber-500/10">
                                 Stop Training
                             </Button>
                         )}
                         {!isRunning && (
                             <Button size="sm" variant="ghost" onClick={onDelete}
-                                className="text-muted-foreground hover:text-red-400 hover:bg-red-500/10">
+                                className="text-muted-foreground hover:text-red-700 hover:bg-red-500/10">
                                 <Trash2 className="h-4 w-4" />
                             </Button>
                         )}
@@ -208,8 +208,8 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
                     {finalMetrics.map(([label, val]) => (
                         <div key={label}
                             className="rounded-xl border border-emerald-500/20    px-4 py-3.5 flex flex-col gap-1.5">
-                            <span className="text-xs font-medium text-emerald-400/70 uppercase tracking-wide">{label}</span>
-                            <span className="text-2xl font-bold font-mono tabular-nums text-emerald-400 leading-none">
+                            <span className="text-xs font-medium text-emerald-700 uppercase tracking-wide">{label}</span>
+                            <span className="text-2xl font-bold font-mono tabular-nums text-emerald-700 leading-none">
                                 {formatMetricValue(val)}
                             </span>
                         </div>
@@ -251,10 +251,10 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
             {/* ── Failed error ── */}
             {job.status === "failed" && (
                 <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4">
-                    <div className="flex items-center gap-1.5 text-red-400 font-semibold text-sm mb-1.5">
+                    <div className="flex items-center gap-1.5 text-red-700 font-semibold text-sm mb-1.5">
                         <AlertCircle className="h-4 w-4 shrink-0" /> Training Failed
                     </div>
-                    <p className="font-mono text-xs text-red-300/80 break-words">{job.error || "Unknown error"}</p>
+                    <p className="font-mono text-xs text-red-700 break-words">{job.error || "Unknown error"}</p>
                 </div>
             )}
 
@@ -323,8 +323,8 @@ function JobDetail({ job, token, dataset, versions, onBack, onDeploy, onCancel, 
                                         <td className="px-4 py-3 font-medium">{cls.class_name}</td>
                                         <td className="px-4 py-3 font-mono text-xs text-right tabular-nums text-foreground/70">{formatMetricValue(cls.precision)}</td>
                                         <td className="px-4 py-3 font-mono text-xs text-right tabular-nums text-foreground/70">{formatMetricValue(cls.recall)}</td>
-                                        <td className="px-4 py-3 font-mono text-xs text-right tabular-nums font-semibold text-emerald-400">{formatMetricValue(cls.mAP50)}</td>
-                                        <td className="px-4 py-3 font-mono text-xs text-right tabular-nums font-semibold text-emerald-400">{formatMetricValue(cls.mAP50_95)}</td>
+                                        <td className="px-4 py-3 font-mono text-xs text-right tabular-nums font-semibold text-emerald-700">{formatMetricValue(cls.mAP50)}</td>
+                                        <td className="px-4 py-3 font-mono text-xs text-right tabular-nums font-semibold text-emerald-700">{formatMetricValue(cls.mAP50_95)}</td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -453,7 +453,7 @@ export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs, su
 
     return (
         <div className="h-full flex flex-col gap-6 overflow-y-auto pb-10 custom-scrollbar pr-2">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 className="text-xl font-semibold">Model Registry</h2>
                     <p className="text-muted-foreground text-sm mt-0.5">Click a run to inspect details, metrics, and download weights.</p>
@@ -495,7 +495,7 @@ export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs, su
                                         key={job.job_id || `job-${jobIdx}`}
                                         type="button"
                                         onClick={() => setSelectedJob(job)}
-                                        className="group border rounded-xl p-5 bg-card/50 text-left hover:border-primary/50 hover:shadow-none transition-all flex flex-col min-h-[160px]"
+                                        className="group border rounded-xl p-5 bg-card text-left hover:border-primary/50 hover:shadow-none transition-all flex flex-col min-h-[160px]"
                                     >
                                         {/* title row */}
                                         <div className="flex items-start justify-between gap-2 mb-3">
@@ -556,8 +556,8 @@ export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs, su
                                                 {quickMetrics.map(([label, val]) => (
                                                     <div key={label}
                                                         className="flex-1 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-2 py-1.5 flex flex-col items-center">
-                                                        <span className="text-[10px] text-emerald-500/60 leading-none mb-0.5">{label}</span>
-                                                        <span className="text-sm font-bold font-mono tabular-nums text-emerald-400">
+                                                        <span className="text-[11px] text-emerald-700 leading-none mb-0.5">{label}</span>
+                                                        <span className="text-sm font-bold font-mono tabular-nums text-emerald-700">
                                                             {formatMetricValue(val)}
                                                         </span>
                                                     </div>
@@ -567,7 +567,7 @@ export default function ProjectVersions({ dataset, onDeploy, jobs, fetchJobs, su
 
                                         {/* failed snippet */}
                                         {job.status === "failed" && (
-                                            <div className="mt-auto text-xs text-red-400 px-2.5 py-2 bg-red-500/10 border border-red-500/20 rounded-xl flex items-start gap-1.5">
+                                            <div className="mt-auto text-xs text-red-700 px-2.5 py-2 bg-red-500/10 border border-red-500/20 rounded-xl flex items-start gap-1.5">
                                                 <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                                                 <span className="line-clamp-2">
                                                     {job.error ? job.error.substring(0, 80) + (job.error.length > 80 ? "…" : "") : "Training failed"}
