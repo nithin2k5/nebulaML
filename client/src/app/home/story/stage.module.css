@@ -1,6 +1,8 @@
 /* The stage is measured in hundredths of its own width (cqw). */
 .stage { position: absolute; inset: 0; container-type: inline-size; }
 .photo { position: absolute; z-index: 2; left: 0; top: 0; width: 100%; aspect-ratio: 3 / 2; transform-origin: 0 0; transition: transform var(--slow) var(--ease); }
+.shot { position: absolute; inset: 0; opacity: 0; transition: opacity .35s; }
+.shot[data-on=true] { opacity: 1; }
 .layer { position: absolute; inset: 0; }
 .scene { animation: arrive .55s .12s var(--ease) backwards; }
 @keyframes arrive { from { opacity: 0; } }
@@ -8,6 +10,7 @@
 
 .box { position: absolute; border: 1.5px solid white; box-shadow: 0 0 0 1px rgb(8 27 94 / .35); }
 .box span { position: absolute; left: -1.5px; bottom: 100%; padding: 4px 7px; background: white; color: var(--navy); font: 500 12px/1.1 var(--mono); white-space: nowrap; }
+.box[data-below=true] span { bottom: auto; top: 100%; }
 .box[data-kind=active] { border-color: var(--sky); background: rgb(143 176 255 / .24); }
 .box[data-kind=active] span { background: var(--blue); color: white; }
 .box[data-kind=active]::after { content: ""; position: absolute; right: -5px; bottom: -5px; width: 9px; height: 9px; background: white; border: 2px solid var(--blue); }

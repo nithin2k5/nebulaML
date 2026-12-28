@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Play } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import Photo from "../shared/Photo";
-import { response } from "../data/samples";
+import { flockResponse } from "../data/samples";
 import s from "./developer.module.css";
 
 const url = API_ENDPOINTS.INFERENCE.PREDICT;
@@ -13,11 +13,11 @@ const examples = {
   -H "X-API-Key: $SEEFOLD_API_KEY" \\
   -F "job_id=$JOB_ID" \\
   -F "confidence=${c}" \\
-  -F "file=@race.jpg"`,
+  -F "file=@flock.jpg"`,
   Python: c => `import os
 import requests
 
-with open("race.jpg", "rb") as image:
+with open("flock.jpg", "rb") as image:
     response = requests.post(
         "${url}",
         headers={"X-API-Key": os.environ["SEEFOLD_API_KEY"]},
@@ -32,7 +32,7 @@ for found in response.json()["detections"]:
   JavaScript: c => `import { openAsBlob } from "node:fs";
 
 const form = new FormData();
-form.append("file", await openAsBlob("race.jpg"), "race.jpg");
+form.append("file", await openAsBlob("flock.jpg"), "flock.jpg");
 form.append("job_id", process.env.JOB_ID);
 form.append("confidence", "${c}");
 
@@ -61,7 +61,7 @@ export default function Console() {
   const root = useRef(null);
   const timer = useRef(null);
   const code = examples[language](confidence.toFixed(2));
-  const result = sent === null ? null : response(sent);
+  const result = sent === null ? null : flockResponse(sent);
 
   function run(value) {
     clearTimeout(timer.current);
@@ -105,7 +105,7 @@ export default function Console() {
       </div>
       <div className={s.reply}>
         <div className={s.frame} data-busy={busy}>
-          <Photo alt="Race photo sent in the request" />
+          <Photo src="/samples/flock.webp" alt="Seven sheep in a field, the photo sent in the request" />
           {!busy && result?.detections.map(({ bbox: [x, y, x2, y2], class_name }, i) => (
             <button key={sent + "-" + i} aria-label={`${class_name}, detection ${i + 1}`} aria-pressed={active === i} onClick={() => setActive(i)} onPointerEnter={() => setActive(i)}
               style={{ left: x / 15.36 + "%", top: y / 10.24 + "%", width: (x2 - x) / 15.36 + "%", height: (y2 - y) / 10.24 + "%", animationDelay: i * 55 + "ms", zIndex: x2 - x < 60 ? 2 : 1 }} />

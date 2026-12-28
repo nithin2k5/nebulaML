@@ -76,7 +76,7 @@ export default function ModelMap() {
           <dl>
             <div><dt>Parameters</dt><dd>{model.params}M</dd></div>
             <div><dt>Default image size</dt><dd>{model.size} px</dd></div>
-            <div><dt>Licence</dt><dd>{model.licence === "Unspecified" ? "Not declared" : model.licence}</dd></div>
+            <div><dt>License</dt><dd>{model.licence === "Unspecified" ? "Not declared" : model.licence}</dd></div>
             <div><dt>Commercial-safe projects</dt><dd>{/AGPL|Unspecified/.test(model.licence) ? "Blocked" : "Allowed"}</dd></div>
           </dl>
           <p>{yolo ? "Exports to ONNX, TensorRT, Core ML, OpenVINO, TorchScript, TFLite, Paddle and NCNN." : "Runs on your Seefold server. File export covers YOLO runs only."}</p>

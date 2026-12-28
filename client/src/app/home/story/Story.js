@@ -9,7 +9,7 @@ const Stage = dynamic(() => import("./Stage"), { loading: Pending });
 
 const steps = [
   { id: "raw-data", name: "Raw data", title: "Bring in the raw data.",
-    text: "Upload images, pull frames from video or import a labelled dataset. Assign train, validation and test splits, and watch the class balance as it grows." },
+    text: "Upload images, pull frames from video or import a labeled dataset. Assign train, validation and test splits, and watch the class balance as it grows." },
   { id: "annotation", name: "Annotation", title: "Mark what matters.",
     text: "Draw boxes for detection and polygons for segmentation. Let an existing model label the easy ones, or find objects with a text prompt." },
   { id: "training", name: "Training", title: "Train on a frozen version.",

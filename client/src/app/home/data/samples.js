@@ -1,64 +1,93 @@
-// Illustrative annotations for /track.webp, in the photograph's own 1536 × 1024
-// pixel coordinates. Boxes are [x, y, width, height].
+// The sample photos in /public/samples and their labels. Every photo is 3:2 and its labels use
+// a 1536 × 1024 pixel frame. Boxes are [x, y, width, height]. Sources: /public/samples/SOURCES.md.
 export const FRAME = [1536, 1024];
-export const CLASSES = ["Runner", "Shoe", "Shadow"];
-
-const masks = [
-  "M315 288 L305 273 Q296 229 336 236 L351 243 353 255 361 279 356 288 371 302 382 339 390 311 401 312 403 337 396 351 Q382 389 363 355 L355 339 320 406 363 437 Q384 458 357 475 L282 532 280 552 282 572 Q252 576 254 514 L274 507 320 461 280 450 218 487 160 538 148 567 148 579 Q124 581 130 547 L133 518 139 511 155 513 184 471 221 450 249 408 256 382 271 360 270 333 226 324 202 363 196 398 180 409 170 390 183 368 196 319 210 301 255 295 281 299 Z",
-  "M741 510 Q713 468 757 458 Q790 455 792 479 L798 506 790 513 791 529 802 570 815 545 827 550 829 571 806 603 Q789 614 775 577 L730 651 780 684 Q809 710 769 731 L705 775 714 815 Q692 832 681 793 L671 770 676 758 698 750 734 712 690 692 676 713 648 736 604 775 555 813 541 843 542 854 Q518 864 520 831 L525 797 541 791 574 751 617 711 651 645 660 620 678 603 690 558 650 550 619 593 614 624 598 633 589 616 602 591 620 542 633 527 680 519 705 522 Z",
-  "M1207 251 L1199 232 1163 226 1183 212 1168 199 1203 204 Q1242 183 1253 225 L1258 245 1251 261 1264 302 1278 273 1290 277 1293 294 1271 323 Q1248 348 1236 304 L1207 365 1263 404 Q1286 431 1244 449 L1181 484 1184 520 Q1174 539 1158 510 L1149 469 1159 463 1178 461 1223 425 1170 410 1122 452 1057 491 1029 523 1031 551 Q1014 568 1008 535 L1011 516 1008 495 1018 489 1035 486 1066 449 1101 427 1132 380 1136 351 1156 333 1162 298 1122 294 1093 335 1090 362 1071 376 1064 356 1077 334 1093 291 1109 272 1150 263 1177 264 Z",
-];
+export const FULL = [0, 0, ...FRAME];
 
 const box = (cls, x, y, w, h, extra) => ({ cls, box: [x, y, w, h], ...extra });
 
-export const truth = [
-  box(0, 124, 232, 282, 350, { mask: masks[0] }),
-  box(0, 517, 455, 316, 406, { mask: masks[1] }),
-  box(0, 1005, 190, 291, 370, { mask: masks[2] }),
-  box(1, 128, 508, 36, 73),
-  box(1, 251, 505, 35, 69),
-  box(1, 517, 788, 38, 74),
-  box(1, 668, 753, 51, 70),
-  box(1, 1005, 485, 38, 75),
-  box(1, 1147, 460, 41, 69),
-  box(2, 148, 521, 398, 97),
-  box(2, 545, 765, 466, 116),
-  box(2, 1031, 505, 466, 93),
+/* Street taxis: the dataset that the product story follows. */
+export const CLASSES = ["Taxi", "Car", "Person"];
+
+// How many labels of each class a photo has.
+export const taxis = [
+  { name: "barcelona", split: "train", counts: [8, 2, 22] },
+  { name: "broadway", split: "train", counts: [5, 2, 4] },
+  { name: "san-francisco", split: "val", counts: [1, 11, 1] },
+  { name: "london", split: "train", counts: [3, 0, 1] },
+  { name: "brooklyn", split: "train", counts: [1, 0, 0] },
+  { name: "bangkok", split: "train", counts: [1, 0, 0] },
+  { name: "regent-street", split: "val", counts: [0, 2, 24] },
+  { name: "toronto", split: "train", counts: [11, 0, 2] },
+  { name: "hong-kong", split: "test", counts: [2, 4, 5] },
 ];
 
-// What a detector might plausibly return for the same frame: eleven correct boxes,
-// one missed shoe, a shoe found in a hand and a runner found in a shadow.
-export const predictions = [
-  box(0, 520, 452, 312, 412, { score: 0.98, mask: masks[1] }),
-  box(0, 121, 235, 287, 345, { score: 0.97, mask: masks[0] }),
-  box(0, 1009, 187, 285, 376, { score: 0.95, mask: masks[2] }),
-  box(1, 520, 790, 37, 71, { score: 0.93 }),
-  box(1, 670, 756, 48, 68, { score: 0.9 }),
-  box(1, 1007, 488, 37, 70, { score: 0.88 }),
-  box(2, 551, 770, 455, 108, { score: 0.86 }),
-  box(1, 130, 511, 35, 68, { score: 0.81 }),
-  box(2, 1040, 509, 452, 87, { score: 0.78 }),
-  box(2, 156, 525, 384, 90, { score: 0.71 }),
-  box(1, 1146, 463, 42, 64, { score: 0.64 }),
-  box(1, 384, 306, 24, 38, { score: 0.41 }),
-  box(0, 1190, 507, 300, 90, { score: 0.33 }),
+export const broadway = [
+  box(0, 28, 657, 422, 366, { mask: "M370 749L356 740L335 736L326 730L311 737L295 735L284 700L272 676L259 666L239 661L218 664L206 686L206 709L198 713L196 724L189 732L132 732L102 747L72 782L72 788L64 794L53 811L38 843L37 898L25 946L40 1023L90 1023L98 997L128 995L134 990L149 990L158 995L259 992L266 995L266 1005L279 1005L292 997L300 997L302 1004L307 1005L313 994L339 996L347 1001L347 1016L362 1018L364 1023L383 1023L390 988L410 973L422 972L430 956L434 937L441 932L443 888L438 868L419 841L416 825L406 810L400 792Z" }),
+  box(0, 436, 711, 658, 312),
+  box(0, 843, 652, 293, 371),
+  box(0, 1283, 690, 252, 184),
+  box(0, 1201, 723, 106, 94),
+  box(1, 282, 673, 317, 173),
+  box(1, 602, 698, 92, 47),
+  box(2, 1136, 695, 69, 117),
+  box(2, 1109, 679, 39, 66),
+  box(2, 127, 682, 32, 50),
+  box(2, 1, 716, 15, 209),
 ];
 
-// Crops of the same photo, used as the sample dataset.
-export const crops = [
-  { name: "lane-1.jpg", view: [0, 130, 690, 460], split: "train" },
-  { name: "lane-2.jpg", view: [330, 410, 720, 480], split: "train" },
-  { name: "lane-3.jpg", view: [860, 110, 676, 451], split: "val" },
-  { name: "start.jpg", view: [0, 0, 840, 560], split: "train" },
-  { name: "bend.jpg", view: [696, 60, 840, 560], split: "train" },
-  { name: "stride.jpg", view: [420, 410, 540, 360], split: "test" },
-  { name: "shadow.jpg", view: [880, 400, 656, 437], split: "train" },
-  { name: "arms.jpg", view: [60, 210, 480, 320], split: "val" },
+export const sanFrancisco = [
+  box(0, 651, 694, 242, 308),
+  box(1, 453, 681, 171, 139), // yellow, but not a taxi
+  box(1, 540, 631, 121, 106),
+  box(1, 1123, 679, 210, 129),
+  box(1, 1011, 597, 137, 100),
+  box(1, 979, 591, 78, 67),
+  box(1, 950, 580, 74, 53),
+  box(1, 907, 558, 53, 39),
+  box(1, 649, 565, 64, 57),
+  box(1, 891, 543, 55, 44),
+  box(1, 696, 539, 43, 32),
+  box(1, 766, 528, 34, 29),
+  box(2, 829, 522, 14, 23),
 ];
 
-// An object belongs to a crop when its centre is inside it.
-export const inside = ({ box: [x, y, w, h] }, [vx, vy, vw, vh]) =>
-  x + w / 2 > vx && x + w / 2 < vx + vw && y + h / 2 > vy && y + h / 2 < vy + vh;
+// What a detector might return for it: the yellow car is taken for a taxi, two
+// parked scooters for a car, and two cars are missed.
+export const sanFranciscoFound = [
+  box(0, 648, 690, 248, 314, { score: 0.96 }),
+  box(1, 1126, 677, 205, 133, { score: 0.93 }),
+  box(1, 1014, 599, 133, 97, { score: 0.9 }),
+  box(1, 543, 628, 117, 109, { score: 0.88 }),
+  box(1, 952, 578, 71, 56, { score: 0.84 }),
+  box(1, 650, 567, 62, 54, { score: 0.82 }),
+  box(1, 908, 559, 51, 37, { score: 0.79 }),
+  box(1, 697, 540, 41, 31, { score: 0.71 }),
+  box(1, 892, 544, 53, 42, { score: 0.66 }),
+  box(2, 829, 521, 14, 24, { score: 0.62 }),
+  box(0, 455, 683, 167, 135, { score: 0.58 }),
+  box(1, 614, 606, 65, 49, { score: 0.44 }),
+];
+
+const hongKong = [
+  box(0, 108, 666, 651, 357, { score: 0.94 }),
+  box(1, 712, 664, 106, 89, { score: 0.92 }),
+  box(0, 965, 680, 74, 61, { score: 0.9 }),
+  box(1, 834, 668, 69, 62, { score: 0.89 }),
+  box(1, 807, 683, 40, 62, { score: 0.85 }),
+  box(1, 1208, 657, 104, 171, { score: 0.82 }),
+  box(2, 1142, 675, 28, 84, { score: 0.76 }),
+];
+
+/* A flock of sheep: the photo in the API example. */
+const flock = [
+  box(0, 946, 368, 220, 331, { score: 0.96 }),
+  box(0, 1187, 275, 233, 437, { score: 0.95 }),
+  box(0, 100, 364, 269, 422, { score: 0.95 }),
+  box(0, 661, 342, 272, 382, { score: 0.95 }),
+  box(0, 388, 352, 249, 453, { score: 0.92 }),
+  box(0, 1072, 273, 145, 260, { score: 0.9 }),
+  box(0, 841, 365, 167, 347, { score: 0.56 }),
+];
 
 export function iou([ax, ay, aw, ah], [bx, by, bw, bh]) {
   const w = Math.min(ax + aw, bx + bw) - Math.max(ax, bx);
@@ -97,7 +126,7 @@ export function score(found, labels, threshold) {
   const kept = found.filter(f => f.score >= threshold);
   const { results, missed } = match(kept, labels);
   const correct = results.filter(r => r.correct).length;
-  const present = CLASSES.map((_, i) => i).filter(i => labels.some(l => l.cls === i));
+  const present = [...new Set(labels.map(l => l.cls))];
   return {
     results, missed, correct,
     precision: kept.length ? correct / kept.length : 0,
@@ -108,13 +137,15 @@ export function score(found, labels, threshold) {
 }
 
 // The exact response shape of POST /api/inference/predict.
-export function response(threshold) {
-  const detections = predictions.filter(p => p.score >= threshold).map(({ cls, score: confidence, box: [x, y, w, h] }) => ({
+function response(name, classes, found, threshold) {
+  const detections = found.filter(p => p.score >= threshold).map(({ cls, score: confidence, box: [x, y, w, h] }) => ({
     class_id: cls,
-    class_name: CLASSES[cls],
+    class_name: classes[cls],
     confidence,
     bbox: [x, y, x + w, y + h],
     bbox_normalized: [(x + w / 2) / 1536, (y + h / 2) / 1024, w / 1536, h / 1024].map(n => +n.toFixed(4)),
   }));
-  return { success: true, detections, image_name: "race.jpg", num_detections: detections.length };
+  return { success: true, detections, image_name: name + ".jpg", num_detections: detections.length };
 }
+export const hongKongResponse = response("hong-kong", CLASSES, hongKong, .5);
+export const flockResponse = threshold => response("flock", ["Sheep"], flock, threshold);

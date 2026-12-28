@@ -1,40 +1,47 @@
 "use client";
 
-import { useMemo } from "react";
 import Photo from "../shared/Photo";
-import { CLASSES, FRAME, crops, inside, predictions, response, score, truth } from "../data/samples";
+import { CLASSES, FULL, broadway, hongKongResponse, iou, sanFrancisco, sanFranciscoFound, score, taxis } from "../data/samples";
 import s from "./stage.module.css";
 
-const FULL = [0, 0, ...FRAME];
-const CLOSE = [330, 432, 675, 450];
+const CLOSE = [0, 624, 600, 400];
 const clamp = n => Math.min(1, Math.max(0, n));
 const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const smooth = t => t * t * (3 - 2 * t);
 const percent = n => (n * 100).toFixed(1) + "%";
 
-const counts = [FULL, ...crops.map(c => c.view)].map(view => CLASSES.map((_, c) => truth.filter(t => t.cls === c && inside(t, view)).length));
+// The photo on each stage.
+const photos = [
+  ["barcelona", "Taxis on a square in Barcelona, next to the other photos of the dataset"],
+  ["broadway", "Taxis on Broadway in New York, being labeled"],
+  ["brooklyn", "Taxi on the Brooklyn Bridge, in a training batch"],
+  ["san-francisco", "Street in San Francisco, with predictions compared to labels"],
+  ["hong-kong", "Taxi in Hong Kong, with the returned detections"],
+];
+const source = name => `/samples/${name}.webp`;
+const others = taxis.slice(1);
 
 // Where the shared photo sits in each stage: [x, y, scale] in percent of the frame.
 const places = [[0, 0, .49], [0, 0, 1], [0, 0, .235], [0, 0, 1], [0, 0, .56]];
 
-function Box({ item, view = FULL, kind, label, grow = 1 }) {
+function Box({ item, view = FULL, kind, label, below, grow = 1 }) {
   const [x, y, w, h] = item.box;
   const place = {
     left: (x - view[0]) / view[2] * 100 + "%", top: (y - view[1]) / view[3] * 100 + "%",
     width: w * grow / view[2] * 100 + "%", height: h * grow / view[3] * 100 + "%",
   };
-  return <div className={s.box} data-kind={kind} style={place}>{label && <span>{label}</span>}</div>;
+  return <div className={s.box} data-kind={kind} data-below={below} style={place}>{label && <span>{label}</span>}</div>;
 }
 
 function Dataset({ progress }) {
-  const shown = Math.round(clamp(progress * 1.5) * crops.length);
-  const totals = CLASSES.map((_, c) => counts.slice(0, shown + 1).reduce((sum, row) => sum + row[c], 0));
-  const splits = ["train", "val", "test"].map(name => [name, crops.slice(0, shown).filter(c => c.split === name).length + (name === "train")]);
+  const shown = Math.round(clamp(progress * 1.5) * others.length);
+  const totals = CLASSES.map((_, c) => taxis.slice(0, shown + 1).reduce((sum, { counts }) => sum + counts[c], 0));
+  const splits = ["train", "val", "test"].map(name => [name, taxis.slice(0, shown + 1).filter(t => t.split === name).length]);
   return (
     <>
       <div className={s.sheet}>
-        {crops.map(({ view, split }, i) => (
-          <div key={i} data-shown={i < shown}><Photo view={view} /><span>{split}</span></div>
+        {others.map(({ name, split }, i) => (
+          <div key={name} data-shown={i < shown}><Photo src={source(name)} /><span>{split}</span></div>
         ))}
       </div>
       <div className={s.deck} style={{ "--top": 54 }}>
@@ -45,7 +52,7 @@ function Dataset({ progress }) {
           </div>
           <dl>
             {CLASSES.map((name, c) => (
-              <div key={name}><dt>{name}</dt><dd><i style={{ transform: `scaleX(${totals[c] / 40})` }} /></dd><dd>{totals[c]}</dd></div>
+              <div key={name}><dt>{name}</dt><dd><i style={{ transform: `scaleX(${totals[c] / 64})` }} /></dd><dd>{totals[c]}</dd></div>
             ))}
           </dl>
         </div>
@@ -54,9 +61,8 @@ function Dataset({ progress }) {
   );
 }
 
-const order = [0, 1, 2, 9, 10, 11, 3, 4, 5, 6, 7, 8];
 function annotate(progress) {
-  const drawing = clamp(progress / .5) * order.length;
+  const drawing = clamp(progress / .5) * broadway.length;
   const zoom = smooth(clamp((progress - .5) / .14));
   const trace = clamp((progress - .64) / .3);
   return { drawing, zoom, trace, view: lerp(FULL, CLOSE, zoom) };
@@ -64,17 +70,17 @@ function annotate(progress) {
 
 function Annotation({ progress }) {
   const { drawing, zoom, trace, view } = annotate(progress);
-  const last = Math.min(order.length - 1, Math.floor(drawing));
+  const last = Math.min(broadway.length - 1, Math.floor(drawing));
   return (
     <>
-      {zoom < 1 && order.slice(0, last + 1).map((n, i) => {
+      {zoom < 1 && broadway.slice(0, last + 1).map((item, i) => {
         const grow = i === last ? smooth(clamp(drawing - i)) : 1;
-        return grow > .02 && <Box key={n} item={truth[n]} view={view} grow={grow} kind={i === last && drawing < order.length ? "active" : undefined}
-          label={truth[n].cls === 0 || i === last ? CLASSES[truth[n].cls] : null} />;
+        return grow > .02 && <Box key={i} item={item} view={view} grow={grow} kind={i === last && drawing < broadway.length ? "active" : undefined}
+          label={item.box[2] > 200 || i === last ? CLASSES[item.cls] : null} />;
       })}
       {zoom > 0 && (
         <svg viewBox={view.join(" ")} className={s.mask}>
-          <path d={truth[1].mask} pathLength="1" strokeDasharray="1" strokeDashoffset={1 - trace} fillOpacity={clamp((trace - .9) * 10) * .6} />
+          <path d={broadway[0].mask} pathLength="1" strokeDasharray="1" strokeDashoffset={1 - trace} fillOpacity={clamp((trace - .9) * 10) * .6} />
         </svg>
       )}
     </>
@@ -83,7 +89,7 @@ function Annotation({ progress }) {
 
 function AnnotationDeck({ progress }) {
   const { drawing, zoom } = annotate(progress);
-  const item = zoom > 0 ? truth[1] : truth[order[Math.min(order.length - 1, Math.floor(drawing))]];
+  const item = zoom > 0 ? broadway[0] : broadway[Math.min(broadway.length - 1, Math.floor(drawing))];
   const [x, y, w, h] = item.box;
   return (
     <div className={s.deck} style={{ "--top": 69 }}>
@@ -95,7 +101,7 @@ function AnnotationDeck({ progress }) {
   );
 }
 
-const augmented = [["flip", "scaleX(-1)"], ["brightness", "none", "brightness(1.45)"], ["blur", "none", "blur(1.6px)"]];
+const augmented = [["flip", "london", "scaleX(-1)"], ["brightness", "toronto", "none", "brightness(1.6)"], ["blur", "bangkok", "none", "blur(1.6px)"]];
 const EPOCHS = 100;
 const history = Array.from({ length: EPOCHS + 1 }, (_, i) => {
   const t = i / EPOCHS, noise = Math.sin(i * 1.7) * Math.cos(i * .61) * (1 - t);
@@ -111,8 +117,8 @@ function Training({ progress, narrow }) {
   return (
     <>
       <div className={s.batch}>
-        {augmented.map(([name, transform, filter]) => (
-          <div key={name}><Photo style={{ transform, filter }} /><span>{name}</span></div>
+        {augmented.map(([name, photo, transform, filter]) => (
+          <div key={name}><Photo src={source(photo)} style={{ transform, filter }} /><span>{name}</span></div>
         ))}
       </div>
       <div className={s.deck} style={{ "--top": narrow ? 22 : 24 }}>
@@ -135,21 +141,24 @@ function Training({ progress, narrow }) {
   );
 }
 
-const verdict = score(predictions, truth, .25);
+const verdict = score(sanFranciscoFound, sanFrancisco, .25);
+const overlaps = (a, b) => iou(a.box, b.box) > .5;
+const mistake = item => sanFrancisco.some(label => overlaps(label, item)) ? "wrong class" : "background";
+const missed = verdict.missed.filter(item => !verdict.results.some(found => overlaps(found, item)));
 function Evaluation({ progress }) {
   const wipe = smooth(clamp(progress / .42)) * 100;
   const errors = progress > .52;
   return (
     <>
       <div className={s.layer} style={{ clipPath: `inset(0 0 0 ${wipe}%)` }}>
-        {truth.map((item, i) => <Box key={i} item={item} kind="truth" label={item.cls === 0 && "label"} />)}
+        {sanFrancisco.map((item, i) => <Box key={i} item={item} kind="truth" label={item.cls === 0 && "label"} />)}
       </div>
       <div className={s.layer} style={{ clipPath: `inset(0 ${100 - wipe}% 0 0)` }}>
         {verdict.results.map((item, i) => (
-          <Box key={i} item={item} kind={errors ? item.correct ? "quiet" : "error" : undefined}
-            label={errors ? !item.correct && (item.cls ? "background" : "wrong class") : item.cls === 0 && "Runner " + item.score.toFixed(2)} />
+          <Box key={i} item={item} below={mistake(item) === "wrong class" && !item.correct} kind={errors ? item.correct ? "quiet" : "error" : undefined}
+            label={errors ? !item.correct && mistake(item) : item.cls === 0 && "Taxi " + item.score.toFixed(2)} />
         ))}
-        {errors && verdict.missed.map((item, i) => <Box key={i} item={item} kind="error" label="missed" />)}
+        {errors && missed.map((item, i) => <Box key={i} item={item} kind="error" label="missed" />)}
       </div>
       {wipe > 0 && wipe < 100 && <i className={s.divider} style={{ left: wipe + "%" }} />}
     </>
@@ -169,7 +178,7 @@ function EvaluationDeck({ progress }) {
   );
 }
 
-const result = response(.75).detections;
+const result = hongKongResponse.detections;
 const formats = ["ONNX", "TensorRT", "Core ML", "OpenVINO", "TorchScript", "TFLite", "Paddle", "NCNN"];
 const active = progress => Math.min(result.length - 1, Math.floor(clamp((progress - .08) / .75) * result.length));
 
@@ -202,11 +211,13 @@ function DeploymentDeck({ progress }) {
 export default function Stage({ index, progress, narrow = false }) {
   const [x, y, scale] = narrow && index === 4 ? [0, 0, 1] : places[index];
   const view = index === 1 ? annotate(progress).view : FULL;
-  const alt = useMemo(() => ["Race photo among cropped samples", "Race photo being labelled", "Race photo in a training batch", "Predictions compared with labels", "Race photo with returned detections"][index], [index]);
   return (
     <div className={s.stage} data-narrow={narrow}>
       <div className={s.photo} style={{ transform: `translate(${x}%, ${y}%) scale(${scale})` }}>
-        <Photo view={view} alt={alt} />
+        {/* All of them are loaded with the first, so that no stage opens on an empty frame. */}
+        {photos.map(([name, alt], i) => (i === index || !narrow) && (
+          <div key={name} className={s.shot} data-on={i === index}><Photo src={source(name)} view={i === index ? view : FULL} alt={i === index ? alt : ""} /></div>
+        ))}
         {index === 1 && <Annotation progress={progress} />}
         {index === 3 && <Evaluation progress={progress} />}
         {index === 4 && <Deployment progress={progress} narrow={narrow} />}

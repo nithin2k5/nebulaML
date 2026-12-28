@@ -1,7 +1,7 @@
 import Image from "next/image";
-import { FRAME, truth } from "@/app/home/data/samples";
 
-const runners = truth.filter(item => item.cls === 0).map(item => item.box);
+const FRAME = [1536, 1024];
+const runners = [[124, 232, 282, 350], [517, 455, 316, 406], [1005, 190, 291, 370]]; // x, y, width, height
 const percent = (value, axis) => (value / FRAME[axis]) * 100 + "%";
 
 /**

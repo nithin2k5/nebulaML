@@ -52,17 +52,17 @@ export default function HomePage() {
 
         <section id="product" className={slots.product}>
           <div className={s.wrap}>
-            <h2 className={s.h2}>Follow one photo from raw file to live endpoint.</h2>
+            <h2 className={s.h2}>Follow a dataset from raw photos to live endpoint.</h2>
           </div>
           <Story />
-          <p className={s.wrap}>Sample photo and labels. Predictions and training curves are simulated for this page.</p>
+          <p className={s.wrap}>Sample photos and labels. Predictions and training curves are simulated for this page.</p>
         </section>
 
         <section id="workspace" className={s.workspace}>
           <div className={s.wrap}>
             <div className={s.split}>
               <h2 className={s.h2}>Now you try.</h2>
-              <p className={s.lead}>Move a box, trace a runner or raise the confidence until the mistakes disappear. No account needed.</p>
+              <p className={s.lead}>Move a box, trace a wheel or raise the confidence until the mistakes disappear. No account needed.</p>
             </div>
             <Near className={slots.workspace}><Workspace /></Near>
           </div>

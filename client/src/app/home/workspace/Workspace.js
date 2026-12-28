@@ -4,12 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Cpu, Eye, EyeOff, Images, Pause, Play, Plus, RotateCcw, SquareDashedMousePointer, TestTube2, Upload, X } from "lucide-react";
 import Photo from "../shared/Photo";
 import { families } from "../data/registry";
-import { CLASSES, FRAME, crops, inside, predictions, score, truth } from "../data/samples";
+import { FRAME, score } from "../data/samples";
+import { BIKE_CLASSES as CLASSES, bikes as images } from "../data/bikes";
 import Canvas, { strokeFor } from "./Canvas";
 import s from "./workspace.module.css";
 
-const images = [{ name: "race.jpg", view: [0, 0, ...FRAME], split: "train" }, ...crops];
-const start = images.map(({ view }) => truth.filter(item => inside(item, view)).map(item => ({ ...item, drawn: item.box })));
+const start = images.map(({ labels }) => labels.map(item => ({ ...item, drawn: item.box })));
 const tabs = [["images", "Images", Images], ["annotate", "Annotate", SquareDashedMousePointer], ["train", "Train", Cpu], ["test", "Test", TestTube2]];
 const trainable = families.filter(f => f.task !== "ocr");
 const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
@@ -28,10 +28,10 @@ function ImagesView({ count, setCount, splits, setSplit, labels, open, current }
         {images.slice(0, count).map((image, i) => (
           <li key={image.name} data-current={current === i}>
             <button aria-label={"Annotate " + image.name} onClick={() => open(i)}>
-              <Photo view={image.view} />
+              <Photo src={image.src} />
               <span>{labels[i].map((item, n) => {
-                const [x, y, w, h] = item.box, [vx, vy, vw, vh] = image.view;
-                return item.cls === 0 && <i key={n} style={{ left: (x - vx) / vw * 100 + "%", top: (y - vy) / vh * 100 + "%", width: w / vw * 100 + "%", height: h / vh * 100 + "%" }} />;
+                const [x, y, w, h] = item.box, [vw, vh] = FRAME;
+                return item.cls === 0 && <i key={n} style={{ left: x / vw * 100 + "%", top: y / vh * 100 + "%", width: w / vw * 100 + "%", height: h / vh * 100 + "%" }} />;
               })}</span>
             </button>
             <div>
@@ -158,7 +158,7 @@ function TrainView({ config, setConfig, run, setRun, labels, test }) {
           <div><dt>Backend</dt><dd>{model.family.backend}</dd></div>
           <div><dt>Parameters</dt><dd>{model.params}M</dd></div>
           <div><dt>Image size</dt><dd>{model.size}</dd></div>
-          <div><dt>Licence</dt><dd>{model.licence}</dd></div>
+          <div><dt>License</dt><dd>{model.licence}</dd></div>
         </dl>
       </div>
       <div className={s.progress}>
@@ -227,18 +227,14 @@ export default function Workspace() {
     },
   };
 
-  const found = useMemo(() => {
-    const local = truth.filter(item => inside(item, image.view));
-    const output = predictions.filter(item => inside(item, image.view));
-    return { ...score(output, local, threshold), labels: local.length };
-  }, [image, threshold]);
+  const found = useMemo(() => ({ ...score(image.found, image.labels, threshold), labels: image.labels.length }), [image, threshold]);
   const shown = masks ? found.results.filter(r => r.mask) : found.results;
 
   function openImage(i) { setCurrent(i); setSelected(null); setPick(null); setCompare(false); }
   const strip = (
     <div className={s.strip} role="group" aria-label="Sample images">
       {images.slice(0, count).map((item, i) => (
-        <button key={item.name} aria-label={item.name} aria-pressed={current === i} onClick={() => openImage(i)}><Photo view={item.view} /></button>
+        <button key={item.name} aria-label={item.name} aria-pressed={current === i} onClick={() => openImage(i)}><Photo src={item.src} /></button>
       ))}
     </div>
   );
@@ -246,7 +242,7 @@ export default function Workspace() {
   return (
     <div className={s.app}>
       <aside className={s.side}>
-        <p><b>Track meet</b><span>Sample project</span></p>
+        <p><b>Bike share</b><span>Sample project</span></p>
         <nav aria-label="Sample project">
           {tabs.map(([id, name, Icon]) => (
             <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
@@ -278,7 +274,7 @@ export default function Workspace() {
                     <span>{classes[item.cls]}</span><code>{item.box.slice(2).map(Math.round).join(" × ")}</code>
                   </button></li>
                 ))}
-                {!items.length && <li className={s.note}>Nothing labelled yet. Draw a box to begin.</li>}
+                {!items.length && <li className={s.note}>Nothing labeled yet. Draw a box to begin.</li>}
               </ul>
             </section>
           </div>
@@ -286,7 +282,7 @@ export default function Workspace() {
         {tab === "train" && <TrainView {...{ config, setConfig, run, setRun }} labels={labels.some(row => row.length)} test={() => setTab("test")} />}
         {tab === "test" && <>
           <div className={s.work}>
-            <Canvas key={image.name} image={image} items={shown.map(r => ({ ...r, origin: r.box }))} classes={CLASSES} masks={masks}
+            <Canvas key={image.name} image={image} items={shown} classes={CLASSES} masks={masks}
               selected={pick} onSelect={setPick} label={item => CLASSES[item.cls] + " " + item.score.toFixed(2)} compare={compare} onCompare={setCompare}
               extra={[["Detection", false], ["Segmentation", true]].map(([name, value]) => (
                 <button key={name} className={s.mode} aria-pressed={masks === value} onClick={() => { setMasks(value); setPick(null); }}>{name}</button>

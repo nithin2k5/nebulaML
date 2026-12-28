@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Columns2, Hand, Maximize, Minus, MousePointer2, Plus, Spline, SquareDashed, Trash2, Undo2 } from "lucide-react";
 import Photo from "../shared/Photo";
+import { FULL } from "../data/samples";
 import s from "./workspace.module.css";
 
 const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 const MINIMUM = 14;
+const bounds = FULL;
 const styles = [["#ffffff"], ["#8fe0ff"], ["#c3d1ff", "7 5"], ["#5aa8ff"], ["#e4f1ff", "3 4"]];
 export const strokeFor = cls => styles[cls % styles.length];
 
@@ -28,7 +30,6 @@ function fit([x, y, w], [bx, by, bw, bh]) {
 }
 
 export default function Canvas({ image, items, classes, hidden, selected, onSelect, edit, cls = 0, masks, label, compare, onCompare, extra }) {
-  const bounds = image.view;
   const [view, setView] = useState(bounds);
   const [tool, setTool] = useState(edit ? "select" : "pan");
   const [draft, setDraft] = useState([]);
@@ -50,7 +51,7 @@ export default function Canvas({ image, items, classes, hidden, selected, onSele
     const [px, py] = at || [x + w / 2, y + h / 2];
     const next = clamp(w * factor, bounds[2] / 6, bounds[2]);
     return fit([px - (px - x) * next / w, py - (py - y) * next / w, next], bounds);
-  }), [bounds]);
+  }), []);
 
   // Pinch, or hold Ctrl or Command, to zoom. A plain wheel keeps scrolling the page.
   useEffect(() => {
@@ -67,7 +68,7 @@ export default function Canvas({ image, items, classes, hidden, selected, onSele
     }
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
-  }, [bounds]);
+  }, []);
 
   function choose(next) { setTool(next); setDraft([]); if (compare) onCompare(false); }
   function locate(event, base = view) {
@@ -179,7 +180,7 @@ export default function Canvas({ image, items, classes, hidden, selected, onSele
         </div>
       </div>
       <div ref={area} className={s.canvas} data-tool={tool} data-zoomed={zoomed > 100}>
-        <Photo view={view} alt={"Sample image " + image.name} />
+        <Photo src={image.src} view={view} alt={"Sample image " + image.name} />
         <svg viewBox={view.join(" ")} preserveAspectRatio="none" tabIndex={0} role="application"
           aria-label={edit ? "Annotation canvas. V, D, L and H switch tools. Arrow keys move the selected box, Shift and arrow keys resize it, Delete removes it."
             : "Prediction canvas"}
@@ -191,7 +192,7 @@ export default function Canvas({ image, items, classes, hidden, selected, onSele
             if (hidden?.includes(item.cls)) return null;
             const [x, y, w, h] = item.box, on = selected === i;
             const [color, dash] = strokeFor(item.cls);
-            const from = item.drawn || item.origin || item.box;
+            const from = item.drawn || item.box;
             const text = label(item), up = y - 21 * unit > vy;
             return (
               <g key={i} data-index={i} data-on={on} data-quiet={item.quiet} stroke={color}>
