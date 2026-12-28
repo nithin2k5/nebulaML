@@ -2,7 +2,7 @@
 
 import io
 import time
-from typing import Optional
+from typing import List, Optional
 
 from anyio import to_thread
 from fastapi import (
@@ -27,7 +27,7 @@ from app.api.v1.endpoints.monitoring import InferenceLog, _save_log
 from app.api.v1.endpoints.training import _get_owned_job, _require_dataset_role
 from app.core.license_policy import require_run_allowed
 from app.core.logging import logger
-from app.services import deployments
+from app.services import deployments, upgrades
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -35,6 +35,17 @@ limiter = Limiter(key_func=get_remote_address)
 
 class LiveModel(BaseModel):
     job_id: str
+    # Go live although a check found it worse than the current model.
+    accept_worse: bool = False
+
+
+class CheckRequest(BaseModel):
+    job_id: str
+
+
+class CheckSettings(BaseModel):
+    confidence: float = Field(ge=0.05, le=0.95)
+    ignored_classes: List[str] = Field(default=[], max_length=1000)
 
 
 class CaptureSettings(BaseModel):
@@ -54,6 +65,8 @@ def _describe(dataset_id: str) -> dict:
         "waiting": deployments.count_waiting(dataset_id),
         "max_waiting": deployments.MAX_WAITING,
         "keep_days": deployments.KEEP_DAYS,
+        "check_confidence": round(row.get("check_confidence", 0.25), 2),
+        "ignored_classes": row.get("ignored_classes", []),
     }
 
 
@@ -66,20 +79,60 @@ def get_live_model(dataset_id: str, current_user: dict = Depends(get_current_use
 
 @router.put("/{dataset_id}")
 def set_live_model(dataset_id: str, request: LiveModel, current_user: dict = Depends(get_current_user)):
-    """Serve one of the project's finished runs. Going back is the same call."""
+    """Serve one of the project's finished runs. Going back is the same call.
+
+    409 if a check found the run worse than the live model, unless `accept_worse`.
+    """
+    job = _require_candidate(dataset_id, request.job_id, current_user)
+    check = upgrades.get(dataset_id, request.job_id) or {}
+    worse = check.get("verdict") == "worse"
+    if worse and not request.accept_worse:
+        raise HTTPException(
+            status_code=409,
+            detail="This model did worse than the live one. Set accept_worse to true to use it anyway.")
+    deployments.make_live(dataset_id, request.job_id)
+    log_activity(dataset_id, current_user["id"], "model_live", {
+        "job_id": request.job_id, "model": (job.get("config") or {}).get("model_name", ""),
+        "accepted_worse": worse,
+    })
+    return _describe(dataset_id)
+
+
+def _require_candidate(dataset_id: str, job_id: str, current_user: dict) -> dict:
+    """The run, if the caller may put it live and it can be."""
     _require_dataset_role(dataset_id, current_user, "admin")
-    job = _get_owned_job(request.job_id, current_user)
+    job = _get_owned_job(job_id, current_user)
     if job.get("dataset_id") != dataset_id:
         raise HTTPException(status_code=400, detail="That run belongs to another project")
     if job.get("status") != "completed":
         raise HTTPException(status_code=400, detail="Only a finished run can go live")
-    inference.require_detector_run(request.job_id)
+    inference.require_detector_run(job_id)
     require_run_allowed(job)
-    inference._resolve_job_weights(request.job_id)  # 404 if the model's files are gone
-    deployments.make_live(dataset_id, request.job_id)
-    log_activity(dataset_id, current_user["id"], "model_live", {
-        "job_id": request.job_id, "model": (job.get("config") or {}).get("model_name", ""),
-    })
+    inference._resolve_job_weights(job_id)  # 404 if the model's files are gone
+    return job
+
+
+@router.get("/{dataset_id}/check/{job_id}")
+def get_check(dataset_id: str, job_id: str, current_user: dict = Depends(get_current_user)):
+    """How a run compares with the model that is live now. `check` is null if nobody has compared them."""
+    _require_dataset_role(dataset_id, current_user, "viewer")
+    return {"check": upgrades.get(dataset_id, job_id)}
+
+
+@router.post("/{dataset_id}/check", status_code=202)
+def start_check(dataset_id: str, request: CheckRequest, current_user: dict = Depends(get_current_user)):
+    """Compare a finished run with the live model, in the background."""
+    _require_candidate(dataset_id, request.job_id, current_user)
+    if not upgrades.request_check(dataset_id, request.job_id):
+        raise HTTPException(status_code=409, detail="There is no other live model to compare this one with.")
+    return {"check": upgrades.get(dataset_id, request.job_id)}
+
+
+@router.put("/{dataset_id}/check")
+def set_check(dataset_id: str, request: CheckSettings, current_user: dict = Depends(get_current_user)):
+    """Choose the confidence to compare at, and the classes that may get worse."""
+    _require_dataset_role(dataset_id, current_user, "admin")
+    deployments.set_check(dataset_id, request.confidence, request.ignored_classes)
     return _describe(dataset_id)
 
 

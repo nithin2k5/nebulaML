@@ -293,6 +293,26 @@ previous one there. The caller needs at least the viewer role in the project.
 The address accepts 120 requests a minute from one IP address. Every prediction
 is logged for Monitoring, which keeps the newest 10,000 for these projects.
 
+**Safe upgrades.** When a detection run completes in a project with a live model,
+the two are compared on the same images (`server/app/services/upgrades.py`), and
+the result replaces the "training finished" email. Only labeled test images that
+neither model trained on or was tuned with count, at most 500, with their current
+labels. If there are none, other labeled images neither trained on are used and
+the verdict cannot be better than `unclear`.
+
+- `GET /api/live/{project_id}/check/{job_id}` returns the comparison with the
+  current live model, with a `verdict` of `better`, `same`, `worse` or `unclear`.
+- `POST /api/live/{project_id}/check` with `job_id` starts one (admin).
+- `PUT /api/live/{project_id}/check` sets the `confidence` to compare at and the
+  `ignored_classes` that may get worse (admin).
+- `PUT /api/live/{project_id}` answers 409 for a run that did worse, unless
+  `accept_worse` is true. The activity log records that choice.
+
+A class counts as worse or better when an exact sign test over images says so at
+5%, corrected for the number of classes. Fewer than 20 images of a class, or a
+drop that could be chance, gives `unclear`. Checks wait in `upgrade_checks` and
+the API process runs them one at a time, also when training runs in workers.
+
 **Saving uncertain images** is off until an admin turns it on. The server then
 keeps a copy of an image when a detection scores below the chosen threshold and
 at least 15%. Tell the people whose images you process. Saved images wait under
@@ -320,7 +340,8 @@ no limits.
 
 ## ✉️ Email alerts
 
-NebulaML emails whoever started a training run when it finishes or fails, and
+NebulaML emails whoever started a training run when it finishes or fails (with
+the comparison, if the project has a live model), and
 a project owner when 80% of a plan limit is used. Alerts use the same `SMTP_*`
 settings as sign-in codes, and link to `FRONTEND_URL`. Without `SMTP_HOST` they
 are only written to the server log. Each account can turn them off in its

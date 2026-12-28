@@ -50,6 +50,11 @@ def training_ended(job_id: str) -> None:
     _submit(_send_training_ended, job_id)
 
 
+def upgrade_checked(job_id: str, check: dict) -> None:
+    """Tell whoever started the run how it compares with the live model."""
+    _submit(_send_upgrade_checked, job_id, check)
+
+
 def plan_nearly_used(usage) -> None:
     """Send the alert that `plans.claim_alert` returned, if it returned one."""
     if usage is not None:
@@ -102,6 +107,43 @@ def _send_training_ended(job_id: str) -> None:
     path = f"/project/{job['dataset_id']}?tab=versions" if job["dataset_id"] else "/dashboard?tab=training"
     send_alert_email(job["email"], f"{heading}: {project}", heading, text, facts,
                      "View the run", _page(path), _page("/dashboard?tab=profile"))
+
+
+_VERDICTS = {
+    "better": ("Your new model is better", "It did better than your live model on images neither has trained on. Switch when you are ready."),
+    "same": ("Your new model is about the same", "We found no clear difference from your live model on images neither has trained on."),
+    "worse": ("Keep your live model", "The new model did worse than your live one, so it will not go live unless you choose it anyway."),
+    "unclear": ("Your new model needs a closer look", "The test images are not enough to say that it is safe to replace your live model."),
+}
+
+
+def _send_upgrade_checked(job_id: str, check: dict) -> None:
+    with db_cursor(dictionary=True) as cursor:
+        cursor.execute("""
+            SELECT j.model_name, j.dataset_id, d.name AS project, u.email
+            FROM training_jobs j JOIN users u ON u.id = j.user_id JOIN datasets d ON d.id = j.dataset_id
+            WHERE j.id = %s AND u.email_alerts
+        """, (job_id,))
+        job = cursor.fetchone()
+    if not job:
+        return
+    heading, text = _VERDICTS[check["verdict"]]
+    counted = [c for c in check["result"]["classes"] if not c["ignored"]]
+    worse = [c["name"] for c in counted if c["status"] in ("worse", "missing", "maybe")]
+
+    def total(key: str) -> int:
+        return sum(c[key] for c in counted)
+
+    facts = [
+        ("Project", job["project"]), ("New model", job["model_name"]), ("Images compared", f"{check['result']['images']:,}"),
+        ("Labeled objects", f"{total('labeled'):,}"),
+        ("Found", f"{total('live_found'):,} by the live model, {total('new_found'):,} by the new one"),
+        ("False alarms", f"{total('live_false'):,} by the live model, {total('new_false'):,} by the new one"),
+    ]
+    if worse:
+        facts.append(("Look at", ", ".join(worse[:5]) + (f" and {len(worse) - 5} more" if len(worse) > 5 else "")))
+    send_alert_email(job["email"], f"{heading}: {job['project']}", heading, text, facts, "Compare the models",
+                     _page(f"/project/{job['dataset_id']}?tab=deploy&model={job_id}"), _page("/dashboard?tab=profile"))
 
 
 def _send_plan_nearly_used(usage) -> None:

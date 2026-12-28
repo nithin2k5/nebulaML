@@ -140,7 +140,7 @@ export default function ProjectTeam({ dataset }) {
             case 'classes_merged':
                 return `Merged ${(log.details?.sources || []).join(", ")} into "${log.details?.target}"`;
             case 'model_live':
-                return `Made ${log.details?.model || "a model"} live`;
+                return `Made ${log.details?.model || "a model"} live${log.details?.accepted_worse ? ", although it did worse than the one before" : ""}`;
             case 'project_updated':
                 return `Updated the project ${(log.details?.fields || []).join(" and ")}`;
             default:

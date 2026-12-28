@@ -40,6 +40,7 @@ def get(dataset_id: str) -> Optional[Dict]:
         row = cursor.fetchone()
     if row:
         row["capture"] = bool(row["capture"])
+        row["ignored_classes"] = json.loads(row["ignored_classes"] or "[]")
     return row
 
 
@@ -62,6 +63,14 @@ def set_capture(dataset_id: str, enabled: bool, below: float) -> None:
             INSERT INTO deployments (dataset_id, capture, capture_below) VALUES (%s, %s, %s)
             ON DUPLICATE KEY UPDATE capture = VALUES(capture), capture_below = VALUES(capture_below)
         """, (dataset_id, enabled, below))
+
+
+def set_check(dataset_id: str, confidence: float, ignored_classes: List[str]) -> None:
+    with db_cursor(commit=True) as cursor:
+        cursor.execute("""
+            INSERT INTO deployments (dataset_id, check_confidence, ignored_classes) VALUES (%s, %s, %s)
+            ON DUPLICATE KEY UPDATE check_confidence = VALUES(check_confidence), ignored_classes = VALUES(ignored_classes)
+        """, (dataset_id, confidence, json.dumps(ignored_classes)))
 
 
 def is_live(job_id: str) -> bool:

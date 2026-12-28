@@ -46,6 +46,7 @@ from app.core.logging import logger
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.session import initialize_database
 from app.services import deployments as deployment_service
+from app.services import upgrades
 
 # Rate limiter — keyed by client IP
 limiter = Limiter(key_func=get_remote_address, default_limits=["200/minute"])
@@ -67,9 +68,10 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("🚀 Starting NebulaML API...")
     initialize_database()
-    cleanup = asyncio.create_task(housekeeping())
+    tasks = [asyncio.create_task(housekeeping()), asyncio.create_task(upgrades.run_forever())]
     yield
-    cleanup.cancel()
+    for task in tasks:
+        task.cancel()
     logger.info("👋 Shutting down NebulaML API...")
 
 

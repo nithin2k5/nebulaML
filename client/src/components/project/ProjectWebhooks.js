@@ -17,6 +17,7 @@ const EVENT_LABELS = {
     "training.failed": "Training failed",
     "drift.detected": "Drift detected",
     "autoretrain.triggered": "Auto-retrain started",
+    "model.checked": "New model compared with the live one",
 };
 
 /**

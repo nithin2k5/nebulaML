@@ -4,6 +4,7 @@ import { CodeBlock, EmptyState, PageHeader, Section } from "@/components/ui/page
 import WorkspaceImage from "@/components/WorkspaceImage";
 import LiveModel from "@/components/project/LiveModel";
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -16,7 +17,8 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 export default function ProjectDeploy({ dataset, jobs, onNavigate }) {
     const confirm = useConfirm();
     const { token } = useAuth();
-    const [selectedJob, setSelectedJob] = useState(null);
+    // The email about a finished run links to its comparison with ?model=.
+    const [selectedJob, setSelectedJob] = useState(useSearchParams().get("model"));
     const [selectedFile, setSelectedFile] = useState(null);
     const [previewUrl, setPreviewUrl] = useState(null);
     const [confidence, setConfidence] = useState(0.25);

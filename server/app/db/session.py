@@ -362,6 +362,23 @@ def migrate_evaluations(connection) -> None:
         raise
 
 
+def migrate_deployments(connection) -> None:
+    """Add the settings of the upgrade check to a `deployments` table without them."""
+    wanted = {"check_confidence": "FLOAT NOT NULL DEFAULT 0.25", "ignored_classes": "JSON NULL"}
+    try:
+        cur = connection.cursor()
+        for column, ddl in wanted.items():
+            cur.execute(f"SHOW COLUMNS FROM deployments LIKE '{column}'")
+            if not cur.fetchone():
+                cur.execute(f"ALTER TABLE deployments ADD COLUMN {column} {ddl}")
+                logger.info(f"Migrated: added deployments.{column}")
+        connection.commit()
+        cur.close()
+    except Error as e:
+        logger.error(f"migrate_deployments: {e}")
+        raise
+
+
 def migrate_training_jobs(connection) -> None:
     """Let `training_jobs.status` hold 'cancelled'.
 
@@ -845,6 +862,34 @@ def create_tables():
             )
         """)
         logger.info("✓ Tables 'deployments' and 'captured_images' ready")
+
+        # A new model compared with the live one, one row per pair of models.
+        migrate_deployments(connection)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS upgrade_checks (
+                id CHAR(36) PRIMARY KEY,
+                dataset_id VARCHAR(255) NOT NULL,
+                job_id VARCHAR(255) NOT NULL,
+                live_job_id VARCHAR(255) NOT NULL,
+                status ENUM('queued', 'running', 'done', 'failed') NOT NULL DEFAULT 'queued',
+                progress INT NOT NULL DEFAULT 0,
+                total INT NOT NULL DEFAULT 0,
+                attempts INT NOT NULL DEFAULT 0,
+                beat INT NOT NULL DEFAULT 0,
+                heartbeat DATETIME NULL,
+                notify BOOLEAN NOT NULL DEFAULT FALSE,
+                result JSON NULL,
+                error VARCHAR(500) NULL,
+                created_at DATETIME NOT NULL,
+                finished_at DATETIME NULL,
+                UNIQUE KEY unique_upgrade_pair (job_id, live_job_id),
+                FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE,
+                FOREIGN KEY (job_id) REFERENCES training_jobs(id) ON DELETE CASCADE,
+                FOREIGN KEY (live_job_id) REFERENCES training_jobs(id) ON DELETE CASCADE,
+                INDEX idx_upgrade_status (status, created_at)
+            )
+        """)
+        logger.info("✓ Table 'upgrade_checks' ready")
 
         # Auto-retrain configuration table
         cursor.execute("""

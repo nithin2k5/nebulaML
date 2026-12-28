@@ -17,7 +17,7 @@ from app.api.v1.endpoints.auth import get_current_user
 from app.core import plans
 from app.core.config import settings
 from app.core.license_policy import project_policy, require_model_allowed
-from app.services import notifications, training_queue
+from app.services import notifications, training_queue, upgrades
 from app.services import webhooks as webhook_service
 
 # Import trainer
@@ -721,7 +721,10 @@ async def run_training(job_id: str, data_yaml: str, config: TrainingConfig):
 
         # A worker that lost its lease stops as "cancelled", but the run is stored
         # as failed and whoever expired the lease has already sent the email.
-        if final_status != "cancelled":
+        # With a model live, the email waits for the comparison with it.
+        if final_status != "cancelled" and not (
+            final_status == "completed" and upgrades.after_training(job_id, training_jobs[job_id])
+        ):
             notifications.training_ended(job_id)
 
         # Notify subscribers. A run takes minutes to hours and nothing was

@@ -44,6 +44,7 @@ EVENTS = (
     "training.failed",
     "drift.detected",
     "autoretrain.triggered",
+    "model.checked",
 )
 
 SIGNATURE_HEADER = "X-NebulaML-Signature"

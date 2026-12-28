@@ -104,6 +104,8 @@ export const API_ENDPOINTS = {
     LIVE: {
         MODEL: (datasetId) => `${API_BASE_URL}/api/live/${datasetId}`,
         CAPTURE: (datasetId) => `${API_BASE_URL}/api/live/${datasetId}/capture`,
+        CHECK: (datasetId) => `${API_BASE_URL}/api/live/${datasetId}/check`,
+        CHECK_OF: (datasetId, jobId) => `${API_BASE_URL}/api/live/${datasetId}/check/${jobId}`,
         PREDICT: (datasetId) => `${API_BASE_URL}/api/live/${datasetId}/predict`,
     },
     AUTH: {

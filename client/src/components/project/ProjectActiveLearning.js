@@ -351,7 +351,7 @@ export default function ProjectActiveLearning({ dataset, onNavigate, completedJo
                 )}
             </section>
 
-            <Section title="Retrain automatically" summary="When enough new annotations are saved, freeze a version and train YOLOv8n on it for 50 epochs. It waits if the dataset checks fail or no training slot is free.">
+            <Section title="Retrain automatically" summary="When enough new annotations are saved, freeze a version and train YOLOv8n on it for 50 epochs. It waits if the dataset checks fail or no training slot is free. The new model is then compared with the live one.">
                 <div className="flex items-center justify-between gap-6 border-b pb-5">
                     <Label htmlFor="auto-retrain" className="flex-1 cursor-pointer text-base font-medium">Automatic retraining</Label>
                     <Switch id="auto-retrain" checked={!!retrainConfig?.enabled} disabled={!retrainConfig || savingRetrain || !canConfigureRetrain}

@@ -136,7 +136,7 @@ const content = {
       ["Accurate", "YOLOv8 M, up to 300 epochs at 1,024 px. The slowest of the three."],
     ]} />
     <p>There are {modelCount} models in the <A href="/#models">catalog</A>. Check the license before you build a product: YOLO models are AGPL-3.0, while RT-DETR, D-FINE and the torchvision models have permissive licenses. A project can be set to allow only permissive ones.</p>
-    <p>When a run ends, whoever started it gets an email. Two runs can train at the same time on one server.</p>
+    <p>When a run ends, whoever started it gets an email. If the project has a live model, the email says <a href="#safe-upgrades" className={link}>how the new one compares</a>. Two runs can train at the same time on one server.</p>
   </>,
 
   "evaluate-model": <>
@@ -159,6 +159,18 @@ const content = {
       <li>Send images to the address shown there.</li>
     </Steps>
     <p>If a new model does worse, make the earlier one live again. A model can’t be deleted while it is live. Text recognition models can’t go live: use <a href="#read-text" className={link}>the reading address</a> instead.</p>
+  </>,
+
+  "safe-upgrades": <>
+    <p>A higher score doesn’t always mean a better model for you: it can improve on average and still get worse at the one class you care about. So when a run finishes and the project has a live model, NebulaML compares the two and emails the result to whoever started the run. You can also start a comparison in <b>Deploy</b>.</p>
+    <p>Both models look at the same test images, up to 500, with today’s labels. Images that either model has trained on are left out, because a model always does better on those.</p>
+    <Rows items={[
+      ["Better", "At least one class, or all of them together, clearly improved, and none got clearly worse."],
+      ["No clear difference", "The images show no real change either way."],
+      ["Worse", "A class got clearly worse. The new model can still go live, but only if an admin confirms it."],
+      ["Not enough evidence", "There are too few test images, or a drop that could be chance. The page says which classes need more."],
+    ]} />
+    <p>Aim for at least 20 test images of every class. In <b>Comparison settings</b>, set the confidence your code sends, and untick classes that are allowed to get worse. A new model never goes live by itself.</p>
   </>,
 
   "prediction-api": <>
@@ -211,7 +223,7 @@ const content = {
     <p>An admin can turn on <b>Save uncertain images for review</b> in <b>Deploy</b>. The live model then keeps images it was unsure about, and they wait under <b>Active learning</b> until somebody approves or corrects them. Only then do they join the project and count toward the plan.</p>
     <p>It is off by default. Tell the people whose images you process before you turn it on. At most 200 images wait at a time, and each is deleted after 30 days.</p>
     <Heading>Retrain automatically</Heading>
-    <p>Under <b>Active learning</b>, you can start a new run each time enough labels have been added. It never replaces your live model: you choose when to switch.</p>
+    <p>Under <b>Active learning</b>, you can start a new run each time enough labels have been added. It never replaces your live model: it is <a href="#safe-upgrades" className={link}>compared with it</a>, and you choose when to switch.</p>
   </>,
 
   webhooks: <>
@@ -221,6 +233,7 @@ const content = {
       ["training.failed", "A run stopped with an error."],
       ["drift.detected", "Recent predictions look different from earlier ones."],
       ["autoretrain.triggered", "Automatic retraining started a run."],
+      ["model.checked", "A new model was compared with the live one. Includes the verdict and the counts for each class."],
     ]} />
     <Code label="webhook event" samples={event} />
     <Heading>Check that a request is genuine</Heading>
