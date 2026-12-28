@@ -207,6 +207,12 @@ def migrate_users_otp_columns(connection) -> None:
                 "ALTER TABLE users ADD COLUMN verification_attempts INT NOT NULL DEFAULT 0"
             )
             logger.info("Migrated: added users.verification_attempts")
+        cur.execute("SHOW COLUMNS FROM users LIKE 'verification_purpose'")
+        if not cur.fetchone():
+            cur.execute(
+                "ALTER TABLE users ADD COLUMN verification_purpose VARCHAR(16) NOT NULL DEFAULT 'sign_in'"
+            )
+            logger.info("Migrated: added users.verification_purpose")
         cur.execute("SHOW COLUMNS FROM pending_registrations LIKE 'verification_attempts'")
         if not cur.fetchone():
             cur.execute(
@@ -450,6 +456,7 @@ def create_tables():
                 verification_code VARCHAR(6),
                 verification_code_expires TIMESTAMP NULL,
                 verification_attempts INT NOT NULL DEFAULT 0,
+                verification_purpose VARCHAR(16) NOT NULL DEFAULT 'sign_in',
                 reset_token VARCHAR(255),
                 reset_token_expires TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

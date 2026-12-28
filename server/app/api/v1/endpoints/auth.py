@@ -344,7 +344,8 @@ async def login(request: Request, credentials: UserLogin):
             otp_expiry = datetime.now() + timedelta(minutes=10)
 
             cursor.execute(
-                "UPDATE users SET verification_code = %s, verification_code_expires = %s WHERE id = %s",
+                "UPDATE users SET verification_code = %s, verification_code_expires = %s, "
+                "verification_purpose = 'sign_in' WHERE id = %s",
                 (otp_code, otp_expiry, user["id"])
             )
             connection.commit()
@@ -428,6 +429,24 @@ def _register_failed_attempt(connection, cursor, table: str, row: dict) -> None:
 _OTP_REJECTED = "Invalid or expired code"
 
 
+def _check_account_code(connection, cursor, user_id: int, code: str, purpose: str) -> dict:
+    """The user row if *code* is the one sent for *purpose*; 400 otherwise.
+
+    A code proves only that its reader has the inbox it went to, so one sent
+    to the old address must not confirm a new one.
+    """
+    cursor.execute(
+        "SELECT * FROM users WHERE id = %s AND verification_purpose = %s AND verification_code_expires > NOW()",
+        (user_id, purpose),
+    )
+    user = cursor.fetchone()
+    if not user or not _otp_matches(user["verification_code"], code):
+        if user:
+            _register_failed_attempt(connection, cursor, "users", user)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_OTP_REJECTED)
+    return user
+
+
 @router.post("/verify", response_model=TokenResponse)
 @limiter.limit("5/minute")
 async def verify_otp(request: Request, verify_data: UserVerify):
@@ -476,7 +495,8 @@ async def verify_otp(request: Request, verify_data: UserVerify):
             user = cursor.fetchone()
         else:
             cursor.execute(
-                "SELECT * FROM users WHERE email = %s AND verification_code_expires > NOW()",
+                "SELECT * FROM users WHERE email = %s AND verification_code_expires > NOW() "
+                "AND verification_purpose = 'sign_in'",
                 (verify_data.email,)
             )
             user = cursor.fetchone()
@@ -528,7 +548,8 @@ async def resend_otp(request: Request, body: EmailRequest):
 
         if user:
             cursor.execute(
-                "UPDATE users SET verification_code = %s, verification_code_expires = %s WHERE id = %s",
+                "UPDATE users SET verification_code = %s, verification_code_expires = %s, "
+                "verification_purpose = 'sign_in' WHERE id = %s",
                 (otp_code, otp_expiry, user["id"])
             )
         else:
@@ -675,7 +696,8 @@ async def request_change_email_current(request: Request, current_user: dict = De
         otp_expiry = datetime.now() + timedelta(minutes=10)
 
         cursor.execute(
-            "UPDATE users SET verification_code = %s, verification_code_expires = %s WHERE id = %s",
+            "UPDATE users SET verification_code = %s, verification_code_expires = %s, "
+            "verification_purpose = 'change_email' WHERE id = %s",
             (otp_code, otp_expiry, current_user["id"])
         )
         connection.commit()
@@ -704,14 +726,7 @@ async def verify_change_email_current(request: Request, body: EmailChangeVerifyC
 
     try:
         cursor = connection.cursor(dictionary=True)
-        cursor.execute(
-            "SELECT * FROM users WHERE id = %s AND verification_code = %s AND verification_code_expires > NOW()",
-            (current_user["id"], body.otp)
-        )
-        user = cursor.fetchone()
-
-        if not user:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OTP for current email")
+        _check_account_code(connection, cursor, current_user["id"], body.otp, "change_email")
 
         cursor.execute("SELECT id FROM users WHERE email = %s UNION SELECT id FROM pending_registrations WHERE email = %s", (body.new_email, body.new_email))
         if cursor.fetchone():
@@ -721,7 +736,8 @@ async def verify_change_email_current(request: Request, body: EmailChangeVerifyC
         new_otp_expiry = datetime.now() + timedelta(minutes=10)
 
         cursor.execute(
-            "UPDATE users SET verification_code = %s, verification_code_expires = %s, pending_email = %s WHERE id = %s",
+            "UPDATE users SET verification_code = %s, verification_code_expires = %s, pending_email = %s, "
+            "verification_purpose = 'new_email', verification_attempts = 0 WHERE id = %s",
             (new_otp_code, new_otp_expiry, body.new_email, current_user["id"])
         )
         connection.commit()
@@ -752,19 +768,12 @@ async def verify_change_email_new(request: Request, body: EmailChangeVerifyNew, 
 
     try:
         cursor = connection.cursor(dictionary=True)
-        cursor.execute(
-            "SELECT * FROM users WHERE id = %s AND verification_code = %s AND verification_code_expires > NOW() AND pending_email IS NOT NULL",
-            (current_user["id"], body.otp)
-        )
-        user = cursor.fetchone()
-
-        if not user:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OTP for new email")
-
+        user = _check_account_code(connection, cursor, current_user["id"], body.otp, "new_email")
         new_email = user["pending_email"]
 
         cursor.execute(
-            "UPDATE users SET email = %s, verification_code = NULL, verification_code_expires = NULL, pending_email = NULL WHERE id = %s",
+            "UPDATE users SET email = %s, verification_code = NULL, verification_code_expires = NULL, "
+            "verification_attempts = 0, pending_email = NULL WHERE id = %s",
             (new_email, current_user["id"])
         )
         connection.commit()
