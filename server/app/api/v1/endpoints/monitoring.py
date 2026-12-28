@@ -87,11 +87,10 @@ def _load_logs(dataset_id: str, limit: int = 10000) -> List[Dict]:
         cursor.execute(
             """SELECT model_job_id, model_name, image_name, num_detections,
                       confidence_scores, avg_confidence, class_counts,
-                      inference_time_ms,
-                      DATE_FORMAT(created_at, '%%Y-%%m-%%dT%%H:%%i:%%s') AS timestamp
+                      inference_time_ms, created_at AS timestamp
                FROM monitoring_logs
                WHERE dataset_id = %s
-               ORDER BY created_at DESC
+               ORDER BY id DESC
                LIMIT %s""",
             (dataset_id, limit),
         )
@@ -101,6 +100,9 @@ def _load_logs(dataset_id: str, limit: int = 10000) -> List[Dict]:
         for row in rows:
             row["confidence_scores"] = json.loads(row["confidence_scores"] or "[]")
             row["class_counts"] = json.loads(row["class_counts"] or "{}")
+            # Not DATE_FORMAT in the query: the driver takes the %s of a
+            # seconds format for a parameter, and every load failed.
+            row["timestamp"] = row["timestamp"].isoformat()
         return list(reversed(rows))  # oldest-first for trend calcs
     except Exception as e:
         logger.error(f"Failed to load monitoring logs: {e}")
