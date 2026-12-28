@@ -8,6 +8,7 @@ from typing import Dict, List
 
 from PIL import Image as PILImage
 
+from app.core import plans
 from app.services.database import DatasetService
 
 # An uploaded archive is attacker-controlled, and extractall() will happily
@@ -246,6 +247,7 @@ class DatasetImporter:
 
     @staticmethod
     def _store(dataset_id, dest_dir, rows):
+        plans.require_image_room(dataset_id, len(rows))
         staged = []
         try:
             for row in rows:

@@ -2,12 +2,15 @@
 
 import { useRef, useState } from "react";
 import { ArrowUpRight, RefreshCw } from "lucide-react";
+import AssignPlan from "./AssignPlan";
 import { Button } from "./ui/button";
 import { PageHeader } from "./ui/page";
 import { API_BASE_URL, API_ENDPOINTS } from "@/lib/config";
+import { useAuth } from "@/context/AuthContext";
 import { usePolling } from "@/lib/usePolling";
 
 export default function SettingsTab({ onNavigate }) {
+  const { user } = useAuth();
   const [checking, setChecking] = useState(false);
   const [health, setHealth] = useState(null);
   const inFlight = useRef(false);
@@ -53,6 +56,7 @@ export default function SettingsTab({ onNavigate }) {
           <Button variant="outline" onClick={() => onNavigate("profile")}>Edit profile</Button>
         </div>
       </section>
+      {user?.role === "admin" && <AssignPlan />}
     </div>
   );
 }

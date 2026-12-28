@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ArrowRight, Check } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
+import { toastError } from "@/lib/plans";
 import { useAuth } from "@/context/AuthContext";
 import ProjectVersions from "@/components/project/ProjectVersions";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -274,8 +275,8 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
                 });
 
                 if (!response.ok) {
-                    const errText = await response.text();
-                    throw new Error(errText || `Server error ${response.status}`);
+                    const { detail } = await response.json().catch(() => ({}));
+                    throw Object.assign(new Error(typeof detail === "string" ? detail : `Server error ${response.status}`), { status: response.status });
                 }
                 const data = await response.json();
                 if (data.success && data.job_id) startedJobIds.push(data.job_id);
@@ -286,7 +287,7 @@ export default function ProjectTrain({ dataset, jobs, activeJobs, fetchActiveJob
             fetchActiveJobs();
             if (onTrainingStarted) onTrainingStarted();
         } catch (e) {
-            toast.error("Error: " + e.message);
+            toastError(e.status, e.message);
         } finally {
             setTraining(false);
         }

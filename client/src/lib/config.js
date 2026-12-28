@@ -1,6 +1,12 @@
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+export const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "support@nebulaml.com";
+
 export const API_ENDPOINTS = {
+    PLANS: {
+        ME: `${API_BASE_URL}/api/plans/me`,
+        ASSIGN: `${API_BASE_URL}/api/plans/assign`,
+    },
     DATASETS: {
         OVERVIEW: (id) => `${API_BASE_URL}/api/annotations/datasets/${id}/overview`,
         CARDS: `${API_BASE_URL}/api/annotations/datasets/cards`,

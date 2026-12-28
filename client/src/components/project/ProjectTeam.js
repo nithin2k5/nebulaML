@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ArrowRight, Trash2 } from "lucide-react";
 import { API_ENDPOINTS } from "@/lib/config";
 import { toast } from 'sonner';
+import { toastError } from "@/lib/plans";
 import { useAuth } from "@/context/AuthContext";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
@@ -90,7 +91,7 @@ export default function ProjectTeam({ dataset }) {
                 fetchData();
             } else {
                 const err = await res.json();
-                toast.error(typeof err.detail === "string" ? err.detail : "Failed to add member");
+                toastError(res.status, typeof err.detail === "string" ? err.detail : "Failed to add member");
             }
         } catch (e) {
             toast.error("Error: " + e.message);

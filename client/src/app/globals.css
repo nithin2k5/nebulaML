@@ -98,3 +98,9 @@ html [data-sonner-toaster][data-sonner-theme] {
   --warning-text: #854a0e;
   --error-text: #b42318;
 }
+html [data-sonner-toast][data-styled=true] [data-button] {
+  height: 36px;
+  padding-inline: 12px;
+  background: hsl(var(--primary));
+  color: white;
+}

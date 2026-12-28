@@ -81,7 +81,7 @@ async def test_worker_dispatch_and_api_visibility(isolated_mysql, monkeypatch, t
     config = training.TrainingConfig(epochs=2, device="cpu")
     training._submit("example", {
         "user_id": 1, "dataset_id": "d", "model_type": "yolo", "config": config.model_dump(),
-    }, {"yaml": str(yaml)}, tasks, config)
+    }, {"yaml": str(yaml)}, tasks, config, owner["id"])
     assert not tasks.tasks
     assert (await training.get_training_status("example", owner))["status"] == "pending"
     assert not await training_worker.run_one(1, "cuda")

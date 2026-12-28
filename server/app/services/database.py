@@ -9,6 +9,7 @@ from typing import Dict, List, Optional
 
 from mysql.connector import Error
 
+from app.core import plans
 from app.db.session import db_cursor, get_db_connection
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,7 @@ class DatasetService:
 
         try:
             cursor = connection.cursor()
+            plans.check_projects(cursor, user_id)
             cursor.execute("""
                 INSERT INTO datasets (id, user_id, name, description, classes, total_images, annotated_images)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
@@ -271,6 +273,7 @@ class DatasetService:
         if not images:
             return
         with db_cursor(commit=True) as cursor:
+            plans.check_images(cursor, dataset_id, len(images))
             labeled = sum(bool(img.get("boxes")) for img in images)
             cursor.execute("""
                 UPDATE datasets SET total_images = total_images + %s,

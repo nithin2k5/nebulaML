@@ -16,7 +16,12 @@ const stages = [
   ["Evaluation", "Scores and mistakes", "evaluation"],
   ["Deployment", "One endpoint, eight formats", "deployment"],
 ];
+// Section links point back to the homepage from any other page.
 const links = [["Workspace", "#workspace"], ["Models", "#models"], ["API", "#api"]];
+
+function Section({ home, href, ...props }) {
+  return home ? <a href={href} {...props} /> : <Link href={"/" + href} {...props} />;
+}
 
 export function StartLink({ className = s.primary }) {
   const { user } = useAuth();
@@ -27,7 +32,7 @@ export function StartLink({ className = s.primary }) {
   );
 }
 
-function ProductMenu({ current }) {
+function ProductMenu({ current, home }) {
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   useEffect(() => {
@@ -47,16 +52,16 @@ function ProductMenu({ current }) {
       {open && (
         <div id="product-menu" className={s.menu} onClick={event => { if (event.target.closest("a")) setOpen(false); }}>
           <ol>
-            {stages.map(([name, text, id]) => <li key={id}><a href={"#" + id}><strong>{name}</strong><span>{text}</span></a></li>)}
+            {stages.map(([name, text, id]) => <li key={id}><Section home={home} href={"#" + id}><strong>{name}</strong><span>{text}</span></Section></li>)}
           </ol>
-          <a href="#workspace"><ArrowDown size={20} aria-hidden="true" />Try the workspace with sample images</a>
+          <Section home={home} href="#workspace"><ArrowDown size={20} aria-hidden="true" />Try the workspace with sample images</Section>
         </div>
       )}
     </div>
   );
 }
 
-export default function Header() {
+export default function Header({ home = true }) {
   const { user } = useAuth();
   const [section, setSection] = useState(null);
   const header = useRef(null);
@@ -67,6 +72,7 @@ export default function Header() {
   useEffect(() => {
     const ids = ["product", "workspace", "models", "api"];
     function track() {
+      if (!header.current) return; // a last scroll event can arrive while leaving the page
       header.current.toggleAttribute("data-raised", scrollY > 12);
       const line = innerHeight * .4;
       const active = ids.findLast(id => document.getElementById(id)?.getBoundingClientRect().top < line);
@@ -95,12 +101,13 @@ export default function Header() {
   return (
     <header ref={header} className={s.header}>
       <div className={s.wrap}>
-        <Brand href="#top" className={s.brand} />
+        <Brand href={home ? "#top" : "/"} className={s.brand} />
         <nav ref={nav} aria-label="Main" className={s.nav}>
-          <ProductMenu current={section === "product"} />
+          <ProductMenu home={home} current={section === "product"} />
           {links.map(([name, href]) => (
-            <a key={href} href={href} data-section={href.slice(1)} aria-current={section === href.slice(1) ? "location" : undefined}>{name}</a>
+            <Section key={href} home={home} href={href} data-section={href.slice(1)} aria-current={section === href.slice(1) ? "location" : undefined}>{name}</Section>
           ))}
+          <Link href="/pricing" aria-current={home ? undefined : "page"}>Pricing</Link>
           <a href={DOCS} target="_blank" rel="noreferrer">Docs</a>
           <i ref={marker} className={s.marker} style={{ opacity: 0 }} aria-hidden="true" />
         </nav>
@@ -114,12 +121,13 @@ export default function Header() {
       <dialog ref={sheet} className={s.sheet} aria-label="Menu">
         <div>
           <header>
-            <Brand href="#top" className={s.brand} />
+            <Brand href={home ? "#top" : "/"} className={s.brand} />
             <button className={s.burger} aria-label="Close menu" onClick={close}><X size={23} aria-hidden="true" /></button>
           </header>
           <nav aria-label="Mobile" onClick={event => { if (event.target.closest("a")) close(); }}>
-            <a href="#product">Product</a>
-            {links.map(([name, href]) => <a key={href} href={href}>{name}</a>)}
+            <Section home={home} href="#product">Product</Section>
+            {links.map(([name, href]) => <Section key={href} home={home} href={href}>{name}</Section>)}
+            <Link href="/pricing">Pricing</Link>
             <a href={DOCS} target="_blank" rel="noreferrer">Docs</a>
             <a href={REPOSITORY} target="_blank" rel="noreferrer">GitHub</a>
           </nav>

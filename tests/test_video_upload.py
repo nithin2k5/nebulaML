@@ -9,6 +9,7 @@ from app.api.v1.endpoints import video
 def test_video_upload_streams_and_batches(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(video.DatasetService, "get_metadata", lambda ds: {"user_id": 1})
+    monkeypatch.setattr(video.plans.settings, "enforce_plan_limits", False)
     batch = MagicMock()
     monkeypatch.setattr(video.DatasetService, "insert_images", batch)
     capture = MagicMock()

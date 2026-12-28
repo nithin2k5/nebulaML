@@ -10,6 +10,7 @@ import { API_ENDPOINTS } from "@/lib/config";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from 'sonner';
+import { toastError } from "@/lib/plans";
 import { useAuth } from "@/context/AuthContext";
 
 export default function ProjectUpload({ dataset, onUploadComplete, onNavigate }) {
@@ -95,7 +96,7 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                     body: formData,
                 });
                 const data = await response.json();
-                if (!response.ok || (!data.success && !data.errors?.length)) throw new Error(data.detail || "Upload failed");
+                if (!response.ok || (!data.success && !data.errors?.length)) throw Object.assign(new Error(data.detail || "Upload failed"), { status: response.status });
                 uploaded += data.uploaded;
                 if (data.errors?.length) setFailures(prev => [...prev, ...data.errors]);
                 offset = end;
@@ -103,7 +104,8 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
             }
         } catch (error) {
             setFailures(prev => [...prev, "Stopped at " + files[offset].name + ". " + error.message]);
-            toast.error("Upload interrupted. Check the file list before retrying.");
+            if (error.status === 402) toastError(402, error.message);
+            else toast.error("Upload interrupted. Check the file list before retrying.");
         } finally {
             if (uploaded) {
                 toast.success("Uploaded " + uploaded + " images", {
@@ -151,7 +153,7 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                 );
                 if (onUploadComplete) onUploadComplete();
             } else {
-                toast.error(data.detail || "Frame extraction failed");
+                toastError(response.status, data.detail || "Frame extraction failed");
             }
         } catch (error) {
             toast.error("Video extraction error: " + error.message);
@@ -193,7 +195,7 @@ export default function ProjectUpload({ dataset, onUploadComplete, onNavigate })
                 });
                 if (onUploadComplete) onUploadComplete();
             } else {
-                toast.error(data.detail || "Import failed");
+                toastError(response.status, data.detail || "Import failed");
             }
         } catch (error) {
             toast.error("Import error: " + error.message);

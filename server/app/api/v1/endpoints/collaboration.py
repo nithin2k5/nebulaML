@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.api.v1.endpoints.auth import get_current_user
+from app.core import plans
 from app.core.access import require_role
 from app.core.config import settings
 from app.core.email import send_project_invite_email
@@ -99,6 +100,9 @@ async def add_member(dataset_id: str, req: AddMemberRequest, current_user: dict 
         if cursor.fetchone():
             raise HTTPException(status_code=400, detail="User is already a member")
 
+        # Accepting checks again; this saves sending an invitation nobody can use.
+        plans.check_teammates(cursor, dataset_id, ds['user_id'])
+
         # Generate JWT invite token
         invite_data = {
             "dataset_id": dataset_id,
@@ -181,9 +185,11 @@ async def accept_invite(req: AcceptInviteRequest, current_user: dict = Depends(g
             return {"success": True, "message": "Already a member", "dataset_id": dataset_id}
 
         # Verify dataset still exists
-        cursor.execute("SELECT id FROM datasets WHERE id = %s", (dataset_id,))
-        if not cursor.fetchone():
+        cursor.execute("SELECT user_id FROM datasets WHERE id = %s", (dataset_id,))
+        ds = cursor.fetchone()
+        if not ds:
             raise HTTPException(status_code=404, detail="Dataset no longer exists")
+        plans.check_teammates(cursor, dataset_id, ds["user_id"])
 
         cursor.execute(
             "INSERT INTO project_members (dataset_id, user_id, role) VALUES (%s, %s, %s)",
@@ -198,6 +204,9 @@ async def accept_invite(req: AcceptInviteRequest, current_user: dict = Depends(g
 
         conn.commit()
         return {"success": True, "message": "Successfully joined the project", "dataset_id": dataset_id}
+    except HTTPException:
+        conn.rollback()
+        raise
     except Exception as e:
         conn.rollback()
         raise HTTPException(status_code=500, detail=str(e)) from e

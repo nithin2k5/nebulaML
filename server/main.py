@@ -30,6 +30,7 @@ from app.api.v1.endpoints import (
     evaluation,
     inference,
     monitoring,
+    plans,
     publishing,
     search,
     smart_annotation,
@@ -103,6 +104,7 @@ app.include_router(chat.router, prefix="/api/chat", tags=["Chat"])
 app.include_router(search.router, prefix="/api/search", tags=["Semantic Search"])
 app.include_router(evaluation.router, prefix="/api/evaluation", tags=["Evaluation"])
 app.include_router(webhooks.router, prefix="/api/webhooks", tags=["Webhooks"])
+app.include_router(plans.router, prefix="/api/plans", tags=["Plans"])
 app.include_router(publishing.router, prefix="/api/publish", tags=["Publishing"])
 # The only anonymous router in the application: no auth dependency anywhere
 # in it, and the slug in the URL is the whole credential. Mounted under its

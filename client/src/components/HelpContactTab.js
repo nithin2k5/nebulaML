@@ -11,14 +11,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { API_BASE_URL } from "@/lib/config";
+import { API_BASE_URL, SUPPORT_EMAIL } from "@/lib/config";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { ArrowRight, Plus } from "lucide-react";
 import { PageHeader } from "@/components/ui/page";
-
-const SUPPORT_EMAIL =
-  process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "support@nebulaml.com";
 
 const FAQ_ITEMS = [
   {

@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
 from app.api.v1.endpoints.auth import get_current_user, require_permission
+from app.core import plans
 from app.core.access import require_role
 from app.db.session import db_cursor, get_db_connection
 from app.services import class_manager
@@ -419,6 +420,7 @@ async def upload_images_to_dataset(
     # Validate files list
     if not files or len(files) == 0:
         raise HTTPException(status_code=400, detail="No files provided")
+    await asyncio.to_thread(plans.require_image_room, dataset_id)
 
     # Create dataset directory if it doesn't exist
     dataset_dir = Path(f"datasets/{dataset_id}/images")
@@ -522,6 +524,8 @@ async def upload_images_to_dataset(
     except Exception as exc:
         for item in uploaded_files:
             Path(item["path"]).unlink(missing_ok=True)
+        if isinstance(exc, plans.PlanLimitError):
+            raise
         raise HTTPException(status_code=500, detail="Could not register uploaded images") from exc
 
     # Return response
@@ -699,8 +703,8 @@ async def save_annotation(
                     )
                 else:
                     logger.info(
-                        f"Auto-retrain for {dataset_id} deferred: training queue is full. "
-                        "It will start on the next save after a slot frees up."
+                        f"Auto-retrain for {dataset_id} deferred: the training queue is full or the "
+                        "owner's plan has no runs left. The next save tries again."
                     )
     except Exception as ar_err:
         # Never fail the annotation save because of auto-retrain errors

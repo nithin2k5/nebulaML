@@ -163,6 +163,7 @@ def retrain_due(patched, monkeypatch):
     monkeypatch.setattr(db.AutoRetrainConfigService, "reset_annotation_count",
                         staticmethod(lambda _d: state.__setitem__("resets", state["resets"] + 1)))
     monkeypatch.setattr(training, "_persist_job", lambda _j: None)
+    monkeypatch.setattr(training.plans, "reserve_training_run", lambda _owner: None)
     monkeypatch.setattr(training, "_jobs_loaded", True)
     monkeypatch.setattr(training, "training_jobs", {})
     return state

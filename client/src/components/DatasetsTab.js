@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { API_ENDPOINTS } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { toast } from 'sonner';
+import { toastError } from "@/lib/plans";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Plus, LayoutGrid, List, MoreHorizontal, Trash2, Download
@@ -104,7 +105,7 @@ export default function DatasetsTab({ initialCreate = false }) {
         router.push(`/project/${data.dataset_id}`);
       } else {
         const err = await response.json();
-        toast.error(Array.isArray(err.detail) ? err.detail.map(item => item.msg).join(", ") : err.detail || "Create failed");
+        toastError(response.status, Array.isArray(err.detail) ? err.detail.map(item => item.msg).join(", ") : err.detail || "Create failed");
       }
     } catch (error) {
       toast.error("Error: " + error.message);

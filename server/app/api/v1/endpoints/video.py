@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
 from app.api.v1.endpoints.auth import get_current_user
+from app.core import plans
 from app.core.access import require_role
 from app.services.database import DatasetService
 
@@ -76,6 +77,11 @@ def extract_frames(
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         fps = cap.get(cv2.CAP_PROP_FPS) or 30
         duration = total_frames / fps if fps > 0 else 0
+
+        # Refuse before writing hundreds of frames that would not be kept.
+        plans.require_image_room(
+            dataset_id, max(1, min(max_frames, -(-total_frames // frame_interval)))
+        )
 
         extracted = []
         frame_idx = 0

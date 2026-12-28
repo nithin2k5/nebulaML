@@ -1,8 +1,8 @@
 import dynamic from "next/dynamic";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { SiGithub } from "react-icons/si";
-import Brand from "@/components/Brand";
 import Header, { StartLink } from "./Header";
+import Footer from "./Footer";
 import FalconLab from "./hero/FalconLab";
 import FalconMark from "./closing/FalconMark";
 import Story from "./story/Story";
@@ -26,12 +26,6 @@ export const metadata = {
   openGraph: { title: "NebulaML: teach machines what to see", description, type: "website", siteName: "NebulaML" },
   twitter: { card: "summary", title: "NebulaML: teach machines what to see", description },
 };
-
-const footer = [
-  ["Product", [["Workspace demo", "#workspace"], ["Model catalogue", "#models"], ["Prediction API", "#api"]]],
-  ["Documentation", [["Getting started", DOCS], ["API reference", API_REFERENCE], ["Text recognition guide", REPOSITORY + "/blob/HEAD/docs/heat-number-ocr.md"]]],
-  ["Open source", [["GitHub", REPOSITORY], ["Issues", REPOSITORY + "/issues"], ["MIT licence", REPOSITORY + "/blob/HEAD/LICENSE"]]],
-];
 
 export default function HomePage() {
   return (
@@ -107,16 +101,7 @@ export default function HomePage() {
           </div>
         </section>
       </main>
-      <footer className={s.footer}>
-        <div className={s.wrap}>
-          <Brand href="#top" className={s.brand} />
-          <nav aria-label="Footer">
-            {footer.map(([title, links]) => (
-              <div key={title}><h2>{title}</h2><ul>{links.map(([name, href]) => <li key={name}><a href={href}>{name}</a></li>)}</ul></div>
-            ))}
-          </nav>
-        </div>
-      </footer>
+      <Footer />
     </div>
   );
 }

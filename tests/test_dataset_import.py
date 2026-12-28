@@ -148,6 +148,7 @@ def test_labeled_import(tmp_path, monkeypatch, fmt):
     else:
         files["example.txt"] = "0 0.5 0.5 0.2 0.2"
     path = _archive(files, tmp_path / "input.zip")
+    monkeypatch.setattr(dataset_importer.plans.settings, "enforce_plan_limits", False)
     service = dataset_importer.DatasetService
     monkeypatch.setattr(service, "get_metadata", lambda ds: {"classes": ["car"]})
     rows = []
@@ -171,6 +172,7 @@ def test_bulk_insert_one_transaction(monkeypatch):
 
     from app.services import database
 
+    monkeypatch.setattr(database.plans.settings, "enforce_plan_limits", False)
     context = MagicMock()
     monkeypatch.setattr(database, "db_cursor", context)
     rows = [{"id": str(i), "filename": "x", "original_name": "x", "path": "x"} for i in range(101)]

@@ -1,0 +1,5 @@
+[
+  { "id": "free", "name": "Free", "price": 0, "projects": 3, "images": 1000, "training_runs": 10, "teammates": 1 },
+  { "id": "pro", "name": "Pro", "price": 19, "projects": 20, "images": 25000, "training_runs": 100, "teammates": 3 },
+  { "id": "team", "name": "Team", "price": 79, "projects": null, "images": 200000, "training_runs": 500, "teammates": 25 }
+]

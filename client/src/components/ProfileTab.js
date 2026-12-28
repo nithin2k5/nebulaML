@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import PlanUsage from "@/components/PlanUsage";
 import { PageHeader, Stats } from "@/components/ui/page";
 import { Check, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -325,6 +326,7 @@ export default function ProfileTab() {
                 </section>
 
                 <div className="min-w-0 space-y-12">
+                    <PlanUsage />
                     {stats && (
                         <section>
                             <h2 className="section-heading mb-4">Your work</h2>

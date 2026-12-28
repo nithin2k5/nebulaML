@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, validator
 
 from app.api.v1.endpoints.auth import get_current_user
+from app.core import plans
 from app.core.config import settings
 from app.core.license_policy import project_policy, require_model_allowed
 from app.services import training_queue
@@ -100,9 +101,16 @@ def job_snapshot(**filters):
     return training_jobs
 
 
-def _submit(job_id, job, task, background_tasks, config):
+def _submit(job_id, job, task, background_tasks, config, owner_id):
+    plans.reserve_training_run(owner_id)
     if settings.training_queue:
-        if not training_queue.enqueue(job_id, job, task):
+        try:
+            queued = training_queue.enqueue(job_id, job, task)
+        except Exception:
+            plans.release_training_run(owner_id)
+            raise
+        if not queued:
+            plans.release_training_run(owner_id)
             raise HTTPException(status_code=429, detail="Training queue is full")
     else:
         training_jobs[job_id] = job
@@ -501,7 +509,7 @@ async def start_micro_training(
             "cancel_requested": False,
             "model_type": get_backend(config.model_name),
         }
-        _submit(job_id, job, {"yaml": str(yaml_path)}, background_tasks, config)
+        _submit(job_id, job, {"yaml": str(yaml_path)}, background_tasks, config, dataset["user_id"])
 
         return {"job_id": job_id, "status": "started"}
 
@@ -786,7 +794,8 @@ def start_auto_retrain(
 ) -> Optional[str]:
     """Reserve a training slot for an auto-retrain and schedule the work.
 
-    Returns the job id, or None when the queue is full. The job is registered
+    Returns the job id, or None when the queue is full or the owner's plan has
+    no training runs left. The job is registered
     as pending straight away so it holds its slot (and shows up for the team)
     while the slow part — preflight and freezing a version — runs in the
     background.
@@ -794,6 +803,11 @@ def start_auto_retrain(
     _ensure_jobs_loaded()
     active = sum(1 for j in training_jobs.values() if j.get("status") in ("running", "pending"))
     if not settings.training_queue and active >= MAX_CONCURRENT_JOBS:
+        return None
+
+    try:
+        plans.reserve_training_run(owner_id)
+    except plans.PlanLimitError:
         return None
 
     config = _auto_retrain_config(dataset_id)
@@ -811,7 +825,13 @@ def start_auto_retrain(
         "model_type": get_backend(config.model_name),
     }
     if settings.training_queue:
-        queued = training_queue.enqueue(job_id, job, {"new_count": new_count})
+        try:
+            queued = training_queue.enqueue(job_id, job, {"new_count": new_count})
+        except Exception:
+            plans.release_training_run(owner_id)
+            raise
+        if not queued:
+            plans.release_training_run(owner_id)
         return job_id if queued else None
     training_jobs[job_id] = job
     _persist_job(job_id)
@@ -853,6 +873,7 @@ async def run_auto_retrain(job_id: str, dataset_id: str, config: TrainingConfig,
         if job is not None:
             job.update({"status": "failed", "error": str(e), "failed_at": datetime.now().isoformat()})
             _persist_job(job_id)
+            plans.release_training_run(job.get("user_id"))
         webhook_service.emit(
             dataset_id,
             "training.failed",
@@ -1272,8 +1293,9 @@ async def start_training_from_dataset(
             task = {"yaml": str(yaml_path)}
             if request.classes and model_task != "ocr" and set(request.classes) != set(dataset.get("classes", [])):
                 task["classes"] = request.classes
-            _submit(job_id, job, task, background_tasks, request.config)
+            _submit(job_id, job, task, background_tasks, request.config, dataset["user_id"])
             return JSONResponse(content={"success": True, "job_id": job_id, "message": "Training queued"})
+        plans.reserve_training_run(dataset["user_id"])
         training_jobs[job_id] = job
         _persist_job(job_id)
 
@@ -1298,6 +1320,7 @@ async def start_training_from_dataset(
                 training_jobs[job_id].update(status="failed", error="Could not prepare filtered dataset")
                 _persist_job(job_id)
                 _cleanup_job_workspace(job_id)
+                plans.release_training_run(dataset["user_id"])
                 logger.error(f"Failed to create filtered dataset: {e}")
                 raise HTTPException(status_code=500, detail=f"Failed to prepare filtered dataset: {str(e)}") from e
 

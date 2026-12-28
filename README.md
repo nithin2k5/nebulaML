@@ -243,9 +243,10 @@ NebulaML/
 ## 🔧 API Endpoints
 
 Full interactive reference at `http://localhost:8000/docs`. Every route below
-requires either a `Bearer` access token or an `X-API-Key` header — except
-`/api/public`, which is anonymous by design: the slug in the URL is the whole
-credential, and those routes are rate limited per IP.
+requires either a `Bearer` access token or an `X-API-Key` header — except the
+plan list (`GET /api/plans`) and `/api/public`, which is anonymous by design:
+the slug in the URL is the whole credential, and those routes are rate limited
+per IP.
 
 | Prefix | Covers |
 | --- | --- |
@@ -257,6 +258,7 @@ credential, and those routes are rate limited per IP.
 | `/api/smart` | Segment-assisted and zero-shot annotation |
 | `/api/active-learning` | Uncertainty collection, review, approve/reject |
 | `/api/evaluation` | Score a model on a split, error browser, confidence sweep, run diff |
+| `/api/plans` | Plan list (no auth), your plan and usage, assigning a plan (admin) |
 | `/api/publish` | Publish a version, list links, edit a card, revoke |
 | `/api/public` | **Unauthenticated.** Dataset card, previews and downloads by slug |
 | `/api/monitoring` | Inference logging, stats, drift |
@@ -276,6 +278,21 @@ A few of the most used:
 - `GET  /api/models/export/{model_name}?format=onnx` — export a trained model
 - `POST /api/publish` — publish a frozen version behind a public link
 - `GET  /api/public/datasets/{slug}` — the public dataset card (no auth)
+
+## 💳 Plans and limits
+
+Accounts are on the Free, Pro or Team plan. Each plan limits projects, images,
+training runs per month and teammates per project, and the limits of a project
+are its owner's. New and existing accounts start on Free. Administrators have
+no limits.
+
+- **Prices and limits** are defined in `server/app/core/plans.py`. The pricing
+  page shows a copy from `client/src/lib/plans.json`; change both, and
+  `tests/test_plans.py` fails if they differ.
+- **Changing an account's plan:** there is no online payment. An administrator
+  sets the plan under Settings, or with `PUT /api/plans/assign`.
+- **Your own server:** set `ENFORCE_PLAN_LIMITS=false` in `server/.env` to
+  remove every limit.
 
 ## 🤖 Assistant configuration
 

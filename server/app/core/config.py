@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     embedding_cache_mb: int = 64  # per-process budget for vector and analysis data
     yolo_batch_size: int = 8  # maximum images per YOLO forward pass
     training_queue: bool = False  # opt in only with a dedicated training worker
+    # Hold accounts to the limits in app/core/plans.py. Turn off on a server you
+    # run for yourself, where there is nobody to buy a plan from.
+    enforce_plan_limits: bool = True
     model_cache_mb: int = 0  # Optional soft limit on cached inference tensor memory
 
     # API Configuration
