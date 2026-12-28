@@ -5,8 +5,8 @@ import { SiGithub } from "react-icons/si";
 import Header, { StartLink } from "./Header";
 import { allowances, plans } from "@/lib/plans";
 import Footer from "./Footer";
-import FalconLab from "./hero/FalconLab";
-import FalconMark from "./closing/FalconMark";
+import StreetLab from "./hero/StreetLab";
+import StreetMark from "./closing/StreetMark";
 import Story from "./story/Story";
 import Near, { Pending } from "./shared/Near";
 import { modelCount } from "./data/registry";
@@ -47,7 +47,7 @@ export default function HomePage() {
               </div>
             </div>
           </div>
-          <FalconLab />
+          <StreetLab />
         </section>
 
         <section id="product" className={slots.product}>
@@ -115,7 +115,7 @@ export default function HomePage() {
 
         <section className={closing.closing} aria-label="Get started">
           <div className={s.wrap}>
-            <FalconMark />
+            <StreetMark />
             <div className={closing.copy}>
               <h2><span>Turn your</span> <span>images into</span> <span>intelligence.</span></h2>
               <div className={closing.actions}>

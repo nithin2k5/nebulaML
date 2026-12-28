@@ -87,7 +87,7 @@ export function createMorph(canvas, data, onLost) {
     if (Math.abs(target - uniforms.morph.value) > .0006) request();
     else last = 0;
   }
-  // The turn from falcon to mark follows the canvas through the viewport.
+  // The turn from street to mark follows the canvas through the viewport.
   function track() {
     const box = canvas.getBoundingClientRect();
     goal = Math.min(1, Math.max(0, (innerHeight * .74 - box.top - box.height * .3) / (innerHeight * .4)));

@@ -61,7 +61,7 @@
   .page-heading { @apply text-[clamp(28px,3vw,44px)] font-semibold leading-[1.04] tracking-[-.045em]; }
   .page-summary { @apply mt-3 max-w-[38em] text-base leading-relaxed text-muted-foreground; }
   .section-heading { @apply text-xl font-semibold leading-tight tracking-[-.03em]; }
-  /* Corner brackets, as drawn around the falcon in the homepage's detection view. */
+  /* Corner brackets, as drawn around the objects in the homepage's detection view. */
   .brackets {
     --edge: linear-gradient(hsl(var(--primary)) 0 0);
     background:

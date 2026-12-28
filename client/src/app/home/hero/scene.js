@@ -1,11 +1,11 @@
 import { BufferAttribute, BufferGeometry, PerspectiveCamera, Points, Scene, ShaderMaterial, Vector3, WebGLRenderer } from "three";
 import { DISTANCE, HEIGHT, WIDTH } from "./sample";
 
-// The canvas extends past the illustration so rotated points are never cropped.
+// The canvas extends past the picture so rotated points are never cropped.
 export const PADDING = .14;
 export const VIEWS = ["original", "cloud", "detection", "segmentation", "features"];
 
-export const PALETTE = ["#0a1f8c", "#2254ed", "#9dbcff", "#4a9dff", "#061457", "#1a78d6"];
+export const PALETTE = ["#2254ed", "#0a1f8c", "#1a78d6", "#6377b8", "#5fa8ff", "#c3d3f7"];
 const rgb = hex => new Vector3(...[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255));
 
 const vertexShader = `
@@ -70,7 +70,7 @@ export function createScene(canvas, data, { onFrame, onLost }) {
   let raf = 0, last = 0, visible = false, idle = 0, view = "cloud";
   let hover = [0, 0], held = [0, 0], drag = null;
 
-  // Mirrors the camera, returning illustration pixels for the SVG overlay.
+  // Mirrors the camera, returning picture pixels for the SVG overlay.
   function project([x, y, z]) {
     const cy = Math.cos(cloud.rotation.y), sy = Math.sin(cloud.rotation.y);
     const cx = Math.cos(cloud.rotation.x), sx = Math.sin(cloud.rotation.x);

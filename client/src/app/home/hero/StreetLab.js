@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
-import { depthAt, lift } from "./sample";
+import { lift } from "./sample";
 import s from "./hero.module.css";
 
 const views = [
@@ -17,15 +17,16 @@ const views = [
 // Illustrative classes and scores. The boxes themselves are fitted to the
 // projected points on every frame, so they track the model as it turns.
 const detections = [
-  { name: "falcon", score: "0.98", parts: [0, 1, 2, 3, 4, 5] },
-  { name: "head", score: "0.96", parts: [0] },
-  { name: "talons", score: "0.91", parts: [4] },
+  { name: "car", score: "0.98", object: 0 },
+  { name: "cyclist", score: "0.94", object: 1 },
+  { name: "person", score: "0.96", object: 2 },
+  { name: "traffic light", score: "0.91", object: 3 },
 ];
 
-const at = (text, x, y) => ({ text, p: lift(x, y, depthAt(x, y)) });
+// Placed on the picture, in its own 1536 × 1024 pixels.
 const labels = {
-  segmentation: [at("head", 292, 560), at("near wing", 900, 380), at("far wing", 172, 250), at("body", 500, 690), at("talons", 330, 850), at("tail", 850, 860)],
-  features: [at("eye", 263, 566), at("beak", 172, 660), at("wrist", 700, 318), at("primary", 1222, 112), at("talon", 372, 972), at("tail tip", 935, 970)],
+  segmentation: [["car", 860, 650], ["cyclist", 1200, 440], ["person", 265, 680], ["traffic light", 170, 210], ["tree", 845, 190], ["road", 560, 900]],
+  features: [["wheel hub", 698, 800], ["mirror", 827, 660], ["helmet", 1182, 366], ["lamp", 180, 215]],
 };
 
 const flat = ([x, y, z]) => {
@@ -34,7 +35,7 @@ const flat = ([x, y, z]) => {
 };
 const percent = (el, x, y) => { el.style.left = x / 15.36 + "%"; el.style.top = y / 10.24 + "%"; };
 
-export default function FalconLab() {
+export default function StreetLab() {
   const image = useRef(null);
   const canvas = useRef(null);
   const overlay = useRef(null);
@@ -55,7 +56,7 @@ export default function FalconLab() {
     if (mode === "detection") {
       root.querySelectorAll("[data-box]").forEach((el, i) => {
         let x0 = 1e4, y0 = 1e4, x1 = -1e4, y1 = -1e4;
-        for (const part of detections[i].parts) for (const point of data.current.extents[part]) {
+        for (const point of data.current.extents[detections[i].object]) {
           const [x, y] = project(point);
           if (x < x0) x0 = x;
           if (x > x1) x1 = x;
@@ -77,7 +78,10 @@ export default function FalconLab() {
       root.querySelector("[data-marks]").setAttribute("d", marks);
       root.querySelector("[data-trails]").setAttribute("d", trails);
     }
-    if (labels[mode]) root.querySelectorAll("[data-label]").forEach((el, i) => percent(el, ...project(labels[mode][i].p)));
+    if (labels[mode]) root.querySelectorAll("[data-label]").forEach((el, i) => {
+      const [, x, y] = labels[mode][i];
+      percent(el, ...project(lift(x, y, data.current.depthAt(x, y))));
+    });
     if (mode === "cloud" && !root.dataset.pointing) {
       const degrees = n => (n * 57.2958).toFixed(1).replace("-", "−") + "°";
       readout.current.textContent = data.current.count.toLocaleString("en-US") + " points   yaw " + degrees(yaw) + "   pitch " + degrees(pitch);
@@ -91,8 +95,8 @@ export default function FalconLab() {
         await image.current.decode();
         const small = matchMedia("(max-width: 700px)").matches;
         const modest = (navigator.hardwareConcurrency || 4) <= 4;
-        const { sampleFalcon } = await import("./sample");
-        const sampled = await sampleFalcon(image.current, small ? 46000 : modest ? 80000 : 170000);
+        const { sampleStreet } = await import("./sample");
+        const sampled = await sampleStreet(image.current, small ? 46000 : modest ? 80000 : 170000);
         if (disposed) return;
         data.current = sampled;
         try {
@@ -107,7 +111,7 @@ export default function FalconLab() {
         } catch { if (!disposed) setStatus("static"); }
       } catch { if (!disposed) setStatus("failed"); }
     }
-    // The engraving is the first paint; the cloud waits until the page has settled.
+    // The picture is the first paint; the cloud waits until the page has settled.
     const queue = () => { idle = window.requestIdleCallback ? requestIdleCallback(start, { timeout: 1200 }) : setTimeout(start, 200); };
     if (document.readyState === "complete") queue();
     else window.addEventListener("load", queue, { once: true });
@@ -126,8 +130,8 @@ export default function FalconLab() {
     const text = {
       original: "1536 × 1024 px, single channel",
       cloud: status === "live" ? readout.current.textContent : "1536 × 1024 px",
-      detection: "3 boxes fitted to the points, sample scores",
-      segmentation: "6 masks, one per part",
+      detection: "4 boxes fitted to the points, sample scores",
+      segmentation: "6 masks, one per object",
       features: (count ? count + " " : "") + "Harris corners, found in your browser",
     };
     readout.current.textContent = text[view];
@@ -153,7 +157,7 @@ export default function FalconLab() {
     if (view === "cloud" && x >= 0 && x <= 1 && y >= 0 && y <= 1 && status === "live") {
       const px = Math.round(x * 1536), py = Math.round(y * 1024);
       overlay.current.dataset.pointing = "true";
-      readout.current.textContent = `x ${px}   y ${py}   z ${Math.round(depthAt(px, py))}`.replace("-", "−");
+      readout.current.textContent = `x ${px}   y ${py}   z ${data.current.seen(px, py) ? Math.round(data.current.depthAt(px, py)) : "none"}`.replace("-", "−");
     }
   }
   function leave() {
@@ -172,22 +176,22 @@ export default function FalconLab() {
           engine.current.grab(...relative(event));
         }}
         onPointerUp={() => engine.current?.release()} onPointerCancel={() => engine.current?.release()}>
-        <Image ref={image} src="/falcon.webp" alt="A peregrine falcon in flight, engraved in cobalt blue" draggable={false}
+        <Image ref={image} src="/street.webp" alt="A street drawn in blue dots: a car, a cyclist, a person on foot, a traffic light and a tree" draggable={false}
           width={1536} height={1024} priority sizes="(max-width: 1023px) 100vw, 75vw" />
         <canvas key={status === "static" ? "static" : "live"} ref={canvas} className={s.canvas} aria-hidden="true" />
         <div ref={overlay} className={s.overlay} aria-hidden="true">
           <i data-scan className={s.scan} />
           {ready && view === "detection" && detections.map(({ name, score }) => (
-            <div key={name} data-box data-whole={name === "falcon"} className={s.box}><span>{name} <b>{score}</b></span></div>
+            <div key={name} data-box className={s.box}><span>{name} <b>{score}</b></span></div>
           ))}
           {ready && view === "features" && (
             <svg viewBox="0 0 1536 1024"><path data-trails /><path data-marks /></svg>
           )}
-          {ready && labels[view]?.map(({ text }) => <span key={view + text} data-label className={s.label}>{text}</span>)}
+          {ready && labels[view]?.map(([text]) => <span key={view + text} data-label className={s.label}>{text}</span>)}
         </div>
       </div>
       <div className={s.controls}>
-        <div role="group" aria-label="Falcon view" className={s.views}>
+        <div role="group" aria-label="Street view" className={s.views}>
           {views.map(([id, name, brief]) => (
             <button key={id} aria-pressed={view === id} onClick={() => setView(id)}><span>{name}</span><span>{brief}</span></button>
           ))}

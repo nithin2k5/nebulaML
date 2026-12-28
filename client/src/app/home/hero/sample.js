@@ -1,44 +1,17 @@
-// Turns the falcon engraving into data: a point cloud with depth, a part label
-// for every point, tracked corners, and extents for the live detection boxes.
+// Turns the street scene into data: a point cloud with depth, the object each
+// point belongs to, tracked corners, and extents for the live detection boxes.
+// Depth and objects come from street-map.webp, rendered with the picture itself:
+// red is the distance (0 where nothing was hit), green the object.
 // Nothing here touches WebGL, so the static fallback uses the same results.
 
 export const WIDTH = 1536;
 export const HEIGHT = 1024;
 export const DISTANCE = 2600; // camera distance, in image pixels
-export const PARTS = ["head", "near wing", "far wing", "body", "talons", "tail"];
-
-const ellipse = (x, y, cx, cy, rx, ry) => 1 - ((x - cx) / rx) ** 2 - ((y - cy) / ry) ** 2;
-const dome = (...args) => Math.sqrt(Math.max(0, ellipse(...args)));
-
-// Depth in image pixels, positive towards the viewer. The wings lie in separate
-// planes with feather relief; head and chest are rounded volumes.
-export function depthAt(x, y) {
-  const head = dome(x, y, 296, 590, 182, 154);
-  const chest = dome(x, y, 447, 654, 263, 211);
-  const span = Math.min(1, Math.hypot(x - 490, y - 520) / 1080);
-  const feather = Math.cos(Math.atan2(y - 550, x - 460) * 86) * span * 8;
-  const part = partAt(x, y);
-  // Every part meets the body at depth 26, so no seam opens when the cloud turns.
-  const base = part === 1 ? 26 + 124 * Math.sin(span * 3.8) + feather
-    : part === 5 ? 26 - span * 300 + feather
-    : part === 2 ? 26 - Math.min(1, Math.max(0, (490 - y) / 400)) ** .8 * 430 + feather : 26;
-  return Math.max(base, 26 + head * 250, 26 + chest * 195);
-}
-
-export function partAt(x, y) {
-  if (x < 500 && y < 474 + Math.max(0, 200 - x) * .4) return 2;
-  if (ellipse(x, y, 285, 582, 156, 122) > 0 || (x < 226 && y > 560 && y < 694)) return 0;
-  const root = 482 + (x - 450) * .72;
-  if (x > 450 && y < Math.min(root, 700)) return 1;
-  const thigh = 752 - 46 * Math.max(0, 1 - ((x - 535) / 92) ** 2);
-  if (y > thigh && x < 652 - Math.abs(y - 740) * .5 && y < 1010 - Math.max(0, x - 480) * .8) return 4;
-  if (x > 590 && y > 690 + Math.max(0, 760 - x) * .55) return 5;
-  if (y > 880) return 5;
-  return 3;
-}
+export const OBJECTS = ["car", "cyclist", "person", "traffic light", "tree", "road"];
+const [ROAD, FAR, STEP] = [5, -1700, 9]; // how the map encodes them
 
 // Move a point along its viewing ray to depth z. Seen head-on, the cloud then
-// matches the engraving exactly; any rotation reveals the depth.
+// matches the picture exactly; any rotation reveals the depth.
 export function lift(x, y, z) {
   const scale = (DISTANCE - z) / DISTANCE;
   return [(x - WIDTH / 2) * scale, (HEIGHT / 2 - y) * scale, z];
@@ -51,7 +24,7 @@ function generator(seed) {
 }
 
 // Harris corner response on a reduced greyscale copy, with non-maximum suppression.
-function corners(pixels, w, h, limit) {
+function corners(pixels, w, h, limit, map) {
   const step = 3, gw = Math.floor(w / step), gh = Math.floor(h / step);
   const grey = new Float32Array(gw * gh);
   for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) grey[y * gw + x] = pixels[(y * step * w + x * step) * 4] / 255;
@@ -74,24 +47,43 @@ function corners(pixels, w, h, limit) {
   const kept = [];
   for (const p of found) {
     if (kept.length === limit) break;
-    if (kept.every(k => Math.hypot(k[0] - p[0], k[1] - p[1]) > 44)) kept.push(p);
+    // The grain of the road has corners too, but none that could be tracked.
+    if (map.objectAt(p[0], p[1]) !== ROAD && kept.every(k => Math.hypot(k[0] - p[0], k[1] - p[1]) > 26)) kept.push(p);
   }
-  return kept.map(([x, y]) => ({ x, y, p: lift(x, y, depthAt(x, y)) }));
+  return kept.map(([x, y]) => ({ x, y, p: lift(x, y, map.depthAt(x, y)) }));
 }
 
-export async function sampleFalcon(image, budget) {
-  const w = 1152, h = 768;
+function read(image, w, h) {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.drawImage(image, 0, 0, w, h);
-  const pixels = ctx.getImageData(0, 0, w, h).data;
+  return ctx.getImageData(0, 0, w, h).data;
+}
+
+async function loadMap() {
+  const image = new Image();
+  image.src = "/street-map.webp";
+  await image.decode();
+  const w = image.naturalWidth, h = image.naturalHeight, pixels = read(image, w, h);
+  const at = (x, y) => 4 * (Math.min(h - 1, Math.max(0, Math.floor(y / HEIGHT * h))) * w + Math.min(w - 1, Math.max(0, Math.floor(x / WIDTH * w))));
+  return {
+    seen: (x, y) => pixels[at(x, y)] > 0,
+    depthAt: (x, y) => FAR + pixels[at(x, y)] * STEP, // positive towards the viewer
+    objectAt: (x, y) => Math.round(pixels[at(x, y) + 1] / 40),
+  };
+}
+
+export async function sampleStreet(image, budget) {
+  const w = 1152, h = 768;
+  const map = await loadMap();
+  const pixels = read(image, w, h);
   await pause();
 
   const positions = new Float32Array(budget * 3);
-  const traits = new Float32Array(budget * 3); // ink, seed, part
-  const extents = PARTS.map(() => []);
+  const traits = new Float32Array(budget * 3); // ink, seed, object
+  const extents = OBJECTS.map(() => []);
   const random = generator(913);
   let n = 0, started = performance.now();
   for (let attempt = 0; attempt < budget * 7 && n < budget; attempt++) {
@@ -102,17 +94,18 @@ export async function sampleFalcon(image, budget) {
     }
     const u = random(), v = random();
     const ink = 1 - pixels[(Math.floor(v * h) * w + Math.floor(u * w)) * 4] / 255;
-    if (ink < .095 || ink + .13 < random()) continue;
     const x = u * WIDTH, y = v * HEIGHT;
-    if (x > 1125 && y > 690) continue; // stray specks behind the view controls
-    const part = partAt(x + (random() - .5) * 9, y + (random() - .5) * 9);
-    const point = lift(x, y, depthAt(x, y) + (random() - .5) * 18);
+    const part = map.objectAt(x, y), road = part === ROAD;
+    // The scan rings on the road are faint, so they get more than their share.
+    if (ink < (road ? .03 : .095) || (road ? ink * 2.4 : ink + .13) < random() || !map.seen(x, y)) continue;
+    if (x > 1125 && y > 690) continue; // keeps the view controls clear
+    const point = lift(x, y, map.depthAt(x, y) + (random() - .5) * 10);
     positions.set(point, n * 3);
-    traits.set([ink, random(), part], n * 3);
-    if (ink > .4 && n % 7 === 0 && extents[part].length < 420) extents[part].push(point);
+    traits.set([road ? Math.min(1, ink + .25) : ink, random(), part], n * 3);
+    if (n % (part === 0 ? 40 : 7) === 0 && extents[part].length < 700) extents[part].push(point);
     n++;
   }
   if (!n) throw new Error("No point samples");
   await pause();
-  return { count: n, positions: positions.subarray(0, n * 3), traits: traits.subarray(0, n * 3), extents, corners: corners(pixels, w, h, 150) };
+  return { count: n, positions: positions.subarray(0, n * 3), traits: traits.subarray(0, n * 3), extents, depthAt: map.depthAt, seen: map.seen, corners: corners(pixels, w, h, 150, map) };
 }

@@ -52,7 +52,7 @@ export default function DashboardStats({ onNavigate }) {
     <div>
       <section className="relative isolate pb-12 sm:min-h-[270px] lg:pb-16">
         <Image priority className="pointer-events-none absolute -right-6 -top-8 -z-10 hidden w-[52%] max-w-[620px] mix-blend-multiply md:block lg:-right-12 lg:-top-12"
-          src="/falcon.webp" width={1536} height={1024} sizes="(max-width: 767px) 1px, 620px" alt="" />
+          src="/street.webp" width={1536} height={1024} sizes="(max-width: 767px) 1px, 620px" alt="" />
         <h1 className="text-[clamp(40px,5.2vw,76px)] font-semibold leading-[.95] tracking-[-.055em]">
           Welcome back, <span className="block text-primary [overflow-wrap:anywhere]">{user?.username}</span>
         </h1>
