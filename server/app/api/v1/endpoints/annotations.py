@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -99,6 +100,49 @@ def normalise_box_text(value) -> Optional[str]:
     if len(text) > MAX_BOX_TEXT:
         raise HTTPException(status_code=400, detail=f"Box text is limited to {MAX_BOX_TEXT} characters")
     return text
+
+
+def _is_number(value) -> bool:
+    try:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def check_boxes(boxes, width, height, annotation_type: str, num_classes: int) -> None:
+    """Answer 400 for labels that could not be written to a label file.
+
+    This runs before anything is stored. Such a label used to reach the
+    database first and fail afterwards, so it stayed there and broke training.
+    """
+    def refuse(reason: str):
+        raise HTTPException(status_code=400, detail=reason)
+
+    if not isinstance(boxes, list) or not all(isinstance(box, dict) for box in boxes):
+        refuse("boxes must be a list of labels")
+    whole_image = annotation_type == "classification"
+    if boxes and not whole_image and not all(_is_number(side) and side > 0 for side in (width, height)):
+        refuse("The width and height of the image must be positive numbers")
+
+    for number, box in enumerate(boxes, start=1):
+        class_id = box.get("class_id")
+        if not isinstance(class_id, int) or isinstance(class_id, bool):
+            refuse(f"Label {number} needs a class_id that is a whole number")
+        if class_id < 0 or (num_classes > 0 and class_id >= num_classes):
+            refuse(f"class_id {class_id} is out of range for this dataset ({num_classes} classes)")
+        if whole_image:
+            continue
+        shape = box.get("type") or "box"
+        if shape in ("polygon", "line"):
+            points = box.get("points")
+            if not isinstance(points, list) or len(points) < 2 or not all(
+                isinstance(point, dict) and _is_number(point.get("x")) and _is_number(point.get("y")) for point in points
+            ):
+                refuse(f"Label {number} needs at least two points, each with a number for x and y")
+        elif not (_is_number(box.get("x")) and _is_number(box.get("y"))):
+            refuse(f"Label {number} needs a number for x and y")
+        elif shape != "joint" and not all(_is_number(box.get(side)) and box[side] > 0 for side in ("width", "height")):
+            refuse(f"Label {number} needs a width and height above zero")
 
 
 class ImageAnnotation(BaseModel):
@@ -579,15 +623,11 @@ async def save_annotation(
     if not image_belongs:
         raise HTTPException(status_code=404, detail="Image not found in this dataset")
 
-    # Validate class_ids are within dataset class range
-    num_classes = len(db_dataset.get("classes", []))
-    for box in boxes:
-        cid = box.get("class_id", 0)
-        if num_classes > 0 and (cid < 0 or cid >= num_classes):
-            raise HTTPException(
-                status_code=400,
-                detail=f"class_id {cid} is out of range for this dataset ({num_classes} classes)"
-            )
+    if not isinstance(image_name, str) or not image_name:
+        raise HTTPException(status_code=400, detail="image_name is required")
+    if status not in ("unlabeled", "predicted", "annotated", "reviewed"):
+        raise HTTPException(status_code=400, detail="Status must be 'unlabeled', 'predicted', 'annotated', or 'reviewed'")
+    check_boxes(boxes, width, height, annotation_type, len(db_dataset.get("classes", [])))
 
     # Validate split if provided
     if split and split not in ["train", "val", "test"]:
@@ -2033,22 +2073,15 @@ async def propagate_annotations_to_all(
     if not images:
         raise HTTPException(status_code=400, detail="Dataset has no images")
 
-    num_classes = len(db_dataset.get("classes", []))
-
-    # Validate class_ids in the provided boxes
-    for box in boxes:
-        cid = box.get("class_id", 0)
-        if num_classes > 0 and (cid < 0 or cid >= num_classes):
-            raise HTTPException(
-                status_code=400,
-                detail=f"class_id {cid} is out of range for this dataset ({num_classes} classes)",
-            )
+    check_boxes(boxes, source_width, source_height, annotation_type, len(db_dataset.get("classes", [])))
 
     # Normalise coordinates of each box relative to the source image.
     # We store them as fractions [0‥1] so we can scale to any target size.
     def _normalise_box(box: dict, sw: int, sh: int) -> dict:
         """Return a copy of *box* with pixel coords replaced by normalised ones."""
         nb = dict(box)
+        if annotation_type == "classification":
+            return nb  # a label for the whole image has no place on it
         box_type = box.get("type", "box")
         if box_type in ("polygon", "line"):
             pts = box.get("points", [])
@@ -2066,6 +2099,8 @@ async def propagate_annotations_to_all(
     def _scale_box(norm_box: dict, tw: int, th: int) -> dict:
         """Scale a normalised box to *target* pixel dimensions."""
         sb = dict(norm_box)
+        if annotation_type == "classification":
+            return sb
         box_type = norm_box.get("type", "box")
         if box_type in ("polygon", "line"):
             pts = norm_box.get("points", [])

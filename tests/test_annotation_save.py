@@ -93,6 +93,54 @@ async def test_save_rejects_class_id_outside_dataset_range(patched):
     assert "out of range" in exc.value.detail
 
 
+GOOD = {"x": 1, "y": 1, "width": 2, "height": 2, "class_id": 0}
+POINT = {"x": 1, "y": 1}
+
+
+@pytest.mark.parametrize("broken", [
+    {"boxes": [{k: v for k, v in GOOD.items() if k != missing}]} for missing in GOOD
+] + [
+    {"boxes": [GOOD, {**GOOD, **change}]} for change in (
+        {"x": "1"}, {"y": None}, {"x": float("nan")}, {"width": float("inf")}, {"width": 0}, {"height": -3},
+        {"x": 10 ** 400}, {"class_id": "0"}, {"class_id": 0.5}, {"class_id": None}, {"class_id": True}, {"class_id": -1},
+        {"type": "polygon"}, {"type": "polygon", "points": [POINT]}, {"type": "polygon", "points": [POINT, {"x": 1}]},
+        {"type": "line", "points": "12"}, {"type": "joint", "x": None},
+    )
+] + [{"boxes": "none"}, {"boxes": ["box"]}, {"boxes": None}, {"width": 0}, {"height": None},
+     {"image_name": None}, {"status": "done"}])
+async def test_a_label_that_cannot_be_used_is_refused_before_it_is_stored(patched, tmp_path, broken):
+    with pytest.raises(HTTPException) as exc:
+        await ann.save_annotation(BackgroundTasks(), _request(**broken), current_user=USER)
+    assert exc.value.status_code == 400
+    assert patched == {}, "the label was stored although the request failed"
+    assert not (tmp_path / "datasets").exists()
+
+
+async def test_every_shape_of_the_annotator_is_still_saved(patched, tmp_path):
+    boxes = [GOOD, {**GOOD, "type": "box", "x": -1.5}, {"type": "polygon", "points": [POINT] * 3, "class_id": 1},
+             {"type": "line", "points": [POINT] * 2, "class_id": 1}, {"type": "joint", **POINT, "class_id": 0}]
+    await ann.save_annotation(BackgroundTasks(), _request(boxes=boxes), current_user=USER)
+    assert patched["boxes"] == boxes
+    assert len((tmp_path / "datasets" / DATASET_ID / "labels" / "test.txt").read_text().splitlines()) == 5
+
+
+async def test_copying_to_every_image_refuses_broken_labels_too(patched, monkeypatch):
+    images = [{"id": name, "filename": name + ".jpg", "width": 50, "height": 50} for name in (IMAGE_ID, "other")]
+    monkeypatch.setattr(ann.DatasetService, "get_dataset", staticmethod(
+        lambda d: {"id": d, "user_id": 1, "classes": ["A", "B"], "images": images}))
+
+    def copy(box, kind="detection"):
+        return ann.propagate_annotations_to_all(ann.PropagateAnnotationsRequest(
+            dataset_id=DATASET_ID, source_image_id=IMAGE_ID, source_width=100, source_height=100,
+            boxes=[box], mode="overwrite", annotation_type=kind), current_user=USER)
+
+    with pytest.raises(HTTPException) as exc:
+        await copy({"class_id": 0})
+    assert exc.value.status_code == 400 and patched == {}
+    await copy({"class_id": 1}, "classification")
+    assert patched["image_id"] == "other" and patched["boxes"] == [{"class_id": 1}]
+
+
 @pytest.mark.asyncio
 async def test_save_rejects_unknown_split(patched):
     with pytest.raises(HTTPException) as exc:
