@@ -1,0 +1,67 @@
+.map { display: grid; }
+.tasks { display: flex; gap: clamp(18px, 3vw, 44px); overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line-strong); }
+.tasks button { flex: none; display: flex; align-items: baseline; gap: 8px; min-height: 56px; padding-block: 14px; font-size: clamp(17px, 1.6vw, 22px); font-weight: 500; letter-spacing: -.02em; color: var(--copy); }
+.tasks button:hover { color: var(--ink); }
+.tasks button[aria-pressed=true] { color: var(--blue); box-shadow: inset 0 -2px var(--blue); }
+.tasks span { font: 13px var(--mono); letter-spacing: 0; }
+.body { display: grid; gap: 36px; padding-top: 14px; }
+.chart { min-width: 0; }
+.chart h3 { padding: 22px 0 6px; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--copy); }
+.row { padding: 8px 0; border-top: 1px solid var(--line); }
+.row > span { display: block; font-weight: 550; letter-spacing: -.01em; }
+.row > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.row button { min-width: 44px; height: 44px; padding: 0 7px; background: white; color: var(--deep); font: 500 13px/1 var(--mono); border: 1.5px solid var(--sky); }
+.row button:hover { border-color: var(--blue); background: var(--ice); }
+.row button[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: white; }
+.axis { display: none; }
+.detail { align-self: start; padding-top: 20px; border-top: 2px solid var(--blue); }
+.detail h3 { font: 600 var(--display-3)/1.05 var(--sans); letter-spacing: -.045em; min-height: 2.1em; }
+.detail dl { margin-top: 14px; }
+.detail dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.detail dt { color: var(--copy); }
+.detail dd { font-weight: 550; }
+.detail p { margin-top: 12px; font-size: 14px; color: var(--copy); min-height: 4.6em; }
+
+/* Small screens: a summary bar that stays in view while browsing. */
+@media (max-width: 1023px) {
+  .detail { order: -1; position: sticky; z-index: 3; top: var(--header); padding: 14px 0 12px; background: var(--mist); border-bottom: 1px solid var(--line); }
+  .detail h3 { min-height: 0; font-size: 24px; }
+  .detail dl { display: flex; gap: 26px; margin-top: 8px; }
+  .detail dl > div { display: block; padding: 0; border: 0; font-size: 14px; }
+  .detail dt { font-size: 12px; }
+  .detail dl > div:last-child, .detail p { display: none; }
+  .body { gap: 0; }
+}
+
+.flow { display: grid; margin-top: clamp(36px, 5vw, 72px); }
+.flow li { position: relative; padding: 0 0 26px 30px; }
+.flow li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 5px; width: 13px; height: 13px; background: var(--mist); border: 3px solid var(--blue); }
+.flow li:not(:last-child)::after { content: ""; position: absolute; left: 5.5px; top: 18px; bottom: -5px; width: 2px; background: var(--blue); transform-origin: 0 0; animation: down .5s calc(var(--i) * .22s) var(--ease) backwards; }
+.flow span { display: block; font-size: 14px; color: var(--copy); }
+.flow strong { display: flex; align-items: center; gap: 9px; margin-top: 3px; font-size: 18px; font-weight: 600; letter-spacing: -.02em; animation: show .4s calc(var(--i) * .22s) backwards; overflow-wrap: anywhere; }
+.flow strong svg { flex: none; color: var(--blue); }
+@keyframes down { from { scale: 1 0; } }
+@keyframes across { from { scale: 0 1; } }
+@keyframes show { from { opacity: 0; } }
+
+.stack { max-width: 34em; text-wrap: balance; margin-top: clamp(28px, 5vw, 76px); font-size: clamp(20px, 2.1vw, 31px); line-height: 1.5; letter-spacing: -.025em; color: var(--copy); }
+.stack b { white-space: nowrap; font-weight: 550; color: var(--ink); }
+.stack svg { display: inline; vertical-align: -.12em; margin-right: .28em; color: var(--blue); }
+
+@media (min-width: 1024px) {
+  .body { grid-template-columns: minmax(0, 1fr) clamp(250px, 23vw, 330px); gap: clamp(40px, 5vw, 88px); }
+  .row, .axis { display: grid; grid-template-columns: 138px 1fr; align-items: center; min-height: 42px; padding: 0; }
+  .row > div, .axis > div { display: block; position: relative; margin: 0; height: 32px; }
+  .row > div::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed var(--line-strong); }
+  .row button { position: absolute; left: var(--x); top: 1px; min-width: 30px; height: 30px; padding: 0 5px; translate: -50%; }
+  .row button:hover, .row button:focus-visible { z-index: 1; }
+  .row button[aria-pressed=true] { z-index: 2; }
+  .axis { font: 12px var(--mono); color: var(--copy); border-top: 1px solid var(--line-strong); }
+  .axis i { position: absolute; left: var(--x); top: 8px; translate: -50%; font-style: normal; }
+  .axis i::before { content: ""; position: absolute; left: 50%; bottom: 100%; margin-bottom: 1px; height: 7px; border-left: 1px solid var(--line-strong); }
+  .detail h3 { min-height: 0; }
+  .detail { position: sticky; top: calc(var(--header) + 30px); margin-top: 28px; }
+  .flow { grid-template-columns: 1fr 1.35fr 1.3fr 1.2fr; }
+  .flow li { padding: 32px 20px 0 0; }
+  .flow li:not(:last-child)::after { left: 13px; right: 0; top: 10.5px; bottom: auto; width: auto; height: 2px; animation-name: across; }
+}

@@ -1,0 +1,21 @@
+.closing { background: var(--blue); color: white; overflow: clip; }
+.closing > div { display: grid; padding-block: clamp(56px, 8vw, 120px); gap: 24px; }
+.closing h2 { font: 600 clamp(46px, 7.6vw, 116px)/.93 var(--sans); letter-spacing: -.058em; }
+.closing h2 span { display: block; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; margin-top: clamp(28px, 3.4vw, 48px); }
+.actions a { display: inline-flex; align-items: center; gap: 9px; min-height: 48px; font-weight: 500; }
+.actions a:hover { text-decoration: underline; text-underline-offset: 6px; }
+.actions a:first-child { justify-content: space-between; gap: 22px; min-height: 52px; padding: 0 20px; background: white; color: var(--deep); border-radius: var(--radius); }
+.actions a:first-child:hover { background: var(--ice); text-decoration: none; }
+.closing :focus-visible { outline-color: white; }
+.art { position: relative; aspect-ratio: 3 / 2; pointer-events: none; }
+.art img { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
+.art svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: white; transition: opacity .3s; }
+.art canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .3s; }
+.art[data-live=true] canvas { opacity: 1; }
+.art[data-live=true] svg { opacity: 0; }
+@media (min-width: 1024px) {
+  .closing > div { position: relative; min-height: min(86svh, 860px); align-items: end; }
+  .copy { position: relative; z-index: 1; }
+  .art { position: absolute; right: max(-7vw, calc(50vw - 860px)); top: 50%; translate: 0 -50%; width: min(58vw, 960px); }
+}

@@ -1,0 +1,33 @@
+.story { position: relative; }
+.steps { display: grid; gap: clamp(72px, 14vw, 120px); width: var(--measure); margin-inline: auto; }
+.steps li { scroll-margin-top: calc(var(--header) + 16px); }
+.steps h3 { font: 600 clamp(32px, 7vw, 46px)/1.02 var(--sans); letter-spacing: -.045em; text-wrap: balance; }
+.steps h3 span { display: block; margin-bottom: 14px; font: 500 15px/1.4 var(--sans); letter-spacing: 0; color: var(--blue); }
+.steps p { margin-top: 18px; color: var(--copy); font-size: var(--text-lead); line-height: 1.55; max-width: 31em; }
+.frame { position: relative; width: 100%; aspect-ratio: 5 / 4; }
+.inline { margin-top: 30px; aspect-ratio: 1 / 1.14; }
+.inline .frame { aspect-ratio: 1 / 1.14; }
+.short, .short .frame { aspect-ratio: 1 / .86; }
+.pinned { display: none; }
+@media (min-width: 640px) and (max-width: 1023px) {
+  .inline, .inline .frame { aspect-ratio: 1 / .98; }
+  .short, .short .frame { aspect-ratio: 1 / .82; }
+}
+@media (min-width: 1024px) {
+  .story { display: grid; grid-template-columns: max(var(--gutter), calc(50vw - var(--container) / 2)) minmax(300px, 25vw) 1fr; column-gap: clamp(32px, 5vw, 90px); }
+  .story { column-gap: 0; }
+  .steps { grid-column: 2; width: auto; margin: 0; gap: 0; }
+  .steps li { height: 150svh; scroll-margin-top: -26svh; }
+  .steps li:last-child { height: calc(130svh - var(--header)); }
+  .steps li > div:first-child { position: sticky; top: calc(var(--header) + 21svh); padding-bottom: 8svh; }
+  .steps h3 { font-size: clamp(34px, 3.3vw, 52px); }
+  .steps p { font-size: 17px; }
+  .steps li:first-child > div { padding-top: 5svh; }
+  .inline { display: none; }
+  .pinned { grid-column: 3; display: flex; flex-direction: column; justify-content: center; position: sticky; top: var(--header); height: calc(100svh - var(--header)); padding-left: clamp(36px, 6vw, 110px); padding-right: max(var(--gutter), calc(50vw - var(--container) / 2)); }
+  .frame { width: min(100%, calc((100svh - var(--header) - 120px) * 1.25)); margin-left: auto; }
+  .rail { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 26px 0 0 auto; width: min(100%, calc((100svh - var(--header) - 120px) * 1.25)); }
+  .rail a { position: relative; padding-top: 12px; min-height: 40px; font-size: 14px; font-weight: 450; color: var(--copy); border-top: 2px solid var(--line); }
+  .rail a:hover, .rail a[aria-current] { color: var(--blue); }
+  .rail i { position: absolute; left: 0; right: 0; top: -2px; height: 2px; background: var(--blue); transform-origin: 0 50%; }
+}

@@ -1,0 +1,17 @@
+/* Section spacing, and reserved heights for previews that load on approach. */
+.product { padding-block: var(--section) 0; border-top: 1px solid var(--line); }
+.product > div:first-child { margin-bottom: clamp(48px, 9vw, 90px); }
+.product h2 { max-width: 13em; }
+.product > p { margin-top: 40px; font-size: 14px; color: var(--copy); }
+.workspace { min-height: 860px; }
+.models { min-height: 1500px; }
+.console { min-height: 1050px; }
+.intro { display: grid; gap: 14px; margin-block: 22px clamp(32px, 4vw, 56px); }
+@media (min-width: 1024px) {
+  .product > div:first-child { margin-bottom: clamp(20px, 5svh, 60px); }
+  .product > p { margin-top: 0; text-align: right; }
+  .workspace { min-height: 650px; }
+  .models { min-height: 1090px; }
+  .console { min-height: 720px; }
+  .intro { grid-template-columns: 1fr auto; align-items: end; }
+}
