@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Near, { Pending } from "../shared/Near";
 import s from "./story.module.css";
@@ -27,7 +27,7 @@ const round = n => Math.round(n * 80) / 80;
 function Inline({ index }) {
   const root = useRef(null);
   const [progress, setProgress] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => { // stops listening before the ref is cleared
     function track() {
       const box = root.current.getBoundingClientRect();
       if (box.bottom < 0 || box.top > innerHeight) return;
@@ -44,7 +44,7 @@ export default function Story() {
   const list = useRef(null);
   const [{ index, progress }, setPosition] = useState({ index: 0, progress: 0 });
 
-  useEffect(() => {
+  useLayoutEffect(() => { // stops listening before the ref is cleared
     const wide = matchMedia("(min-width: 1024px)");
     function track() {
       if (!wide.matches) return;

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowDown, ArrowRight, ChevronDown, Menu, X } from "lucide-react";
 import { SiGithub } from "react-icons/si";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Brand from "@/components/Brand";
 import { useAuth } from "@/context/AuthContext";
 import { DOCS, REPOSITORY } from "./data/links";
@@ -69,10 +69,11 @@ export default function Header({ home = true }) {
   const marker = useRef(null);
   const sheet = useRef(null);
 
-  useEffect(() => {
+  // Layout effects stop listening before the refs are cleared. An ordinary effect
+  // cleans up later, and a scroll in between would find no elements.
+  useLayoutEffect(() => {
     const ids = ["product", "workspace", "models", "api"];
     function track() {
-      if (!header.current) return; // a last scroll event can arrive while leaving the page
       header.current.toggleAttribute("data-raised", scrollY > 12);
       const line = innerHeight * .4;
       const active = ids.findLast(id => document.getElementById(id)?.getBoundingClientRect().top < line);
@@ -84,7 +85,7 @@ export default function Header({ home = true }) {
     return () => removeEventListener("scroll", track);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function place() {
       const target = section && nav.current.querySelector(`[data-section="${section}"]`);
       marker.current.style.opacity = target ? 1 : 0;
