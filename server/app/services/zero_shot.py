@@ -13,7 +13,10 @@ logger = logging.getLogger(__name__)
 _florence_model = None
 _florence_processor = None
 _florence_lock = threading.Lock()
-_FLORENCE_MODEL_ID = "microsoft/Florence-2-base"
+# Microsoft's weights in the layout that transformers supports itself, so no
+# downloaded code runs here. Pinned, so an update cannot change the results.
+_FLORENCE_MODEL_ID = "florence-community/Florence-2-base"
+_FLORENCE_REVISION = "00921df66db728a9ceb750f5eca43e5c203a2051"
 
 def _get_device():
     if torch.cuda.is_available():
@@ -29,16 +32,13 @@ def _load_florence():
             if _florence_model is None:
                 logger.info(f"Loading {_FLORENCE_MODEL_ID} for Zero-Shot Annotation...")
                 try:
-                    from transformers import AutoModelForCausalLM, AutoProcessor
-                    device = _get_device()
-                    _florence_model = AutoModelForCausalLM.from_pretrained(
-                        _FLORENCE_MODEL_ID,
-                        trust_remote_code=True
-                    ).to(device).eval()
-                    _florence_processor = AutoProcessor.from_pretrained(
-                        _FLORENCE_MODEL_ID,
-                        trust_remote_code=True
-                    )
+                    from transformers import AutoProcessor, Florence2ForConditionalGeneration
+                    processor = AutoProcessor.from_pretrained(_FLORENCE_MODEL_ID, revision=_FLORENCE_REVISION)
+                    model = Florence2ForConditionalGeneration.from_pretrained(
+                        _FLORENCE_MODEL_ID, revision=_FLORENCE_REVISION
+                    ).to(_get_device()).eval()
+                    # Set together: a half-finished load is tried again next time.
+                    _florence_processor, _florence_model = processor, model
                     logger.info("Florence-2 loaded successfully.")
                 except Exception as e:
                     logger.error(f"Failed to load Florence-2: {e}")
