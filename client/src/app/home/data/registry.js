@@ -1,6 +1,7 @@
 // The model catalogue, mirrored from server/app/services/model_registry.py.
 // Each model is [key, display name, parameters in millions, default image size, licence].
 export const families = [
+  { name: "Seefold Detect", backend: "seefold", task: "detect", models: [["seefold-n", "Seefold Detect N", 4.5, 640, "MIT"], ["seefold-s", "Seefold Detect S", 13.9, 640, "MIT"], ["seefold-m", "Seefold Detect M", 30.5, 640, "MIT"]] },
   { name: "YOLOv8", backend: "ultralytics", task: "detect", models: [["yolov8n.pt", "YOLOv8 N", 3.2, 640, "AGPL-3.0"], ["yolov8s.pt", "YOLOv8 S", 11.2, 640, "AGPL-3.0"], ["yolov8m.pt", "YOLOv8 M", 25.9, 640, "AGPL-3.0"], ["yolov8l.pt", "YOLOv8 L", 43.7, 640, "AGPL-3.0"], ["yolov8x.pt", "YOLOv8 X", 68.2, 640, "AGPL-3.0"]] },
   { name: "YOLOv9", backend: "ultralytics", task: "detect", models: [["yolov9c.pt", "YOLOv9 C", 25.3, 640, "AGPL-3.0"], ["yolov9e.pt", "YOLOv9 E", 57.3, 640, "AGPL-3.0"]] },
   { name: "YOLOv10", backend: "ultralytics", task: "detect", models: [["yolov10n.pt", "YOLOv10 N", 2.3, 640, "AGPL-3.0"], ["yolov10s.pt", "YOLOv10 S", 7.2, 640, "AGPL-3.0"], ["yolov10m.pt", "YOLOv10 M", 15.4, 640, "AGPL-3.0"], ["yolov10l.pt", "YOLOv10 L", 24.4, 640, "AGPL-3.0"], ["yolov10x.pt", "YOLOv10 X", 29.5, 640, "AGPL-3.0"]] },

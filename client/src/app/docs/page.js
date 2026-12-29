@@ -137,7 +137,8 @@ const content = {
       ["Balanced", "YOLOv8 S, up to 100 epochs at 640 px. A sensible first real model."],
       ["Accurate", "YOLOv8 M, up to 300 epochs at 1,024 px. The slowest of the three."],
     ]} />
-    <p>There are {modelCount} models in the <A href="/#models">catalog</A>. Check the license before you build a product: YOLO models are AGPL-3.0, while RT-DETR, D-FINE and the torchvision models have permissive licenses. A project can be set to allow only permissive ones.</p>
+    <p>There are {modelCount} models in the <A href="/#models">catalog</A>. Check the license before you build a product: YOLO models are AGPL-3.0, while Seefold Detect, RT-DETR, D-FINE and the torchvision models have permissive licenses. A project can be set to allow only permissive ones.</p>
+    <p><b>Seefold Detect</b> is our own detector, in three sizes. It has no ready-made weights, so train it on your project before you use it.</p>
     <p>When a run ends, whoever started it gets an email. If the project has a live model, the email says <a href="#safe-upgrades" className={link}>how the new one compares</a>. Two runs can train at the same time on one server.</p>
   </>,
 

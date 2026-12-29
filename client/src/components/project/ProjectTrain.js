@@ -30,6 +30,7 @@ const PRESET_META = {
     fast: { label: "Fast", desc: "25 epochs on small images, for a quick first look", epochs: 25, batch_size: 32, img_size: 416, model_name: "yolov8n.pt", learning_rate: 0.01, patience: 10 },
     balanced: { label: "Balanced", desc: "100 epochs. A good default for most projects", epochs: 100, batch_size: 16, img_size: 640, model_name: "yolov8s.pt", learning_rate: 0.01, patience: 50 },
     accurate: { label: "Accurate", desc: "300 epochs on large images. Takes the longest", epochs: 300, batch_size: 8, img_size: 1024, model_name: "yolov8m.pt", learning_rate: 0.001, patience: 80 },
+    seefold: { label: "Seefold Detect", desc: "Our own detector, with an MIT license", epochs: 100, batch_size: 8, img_size: 640, model_name: "seefold-s", learning_rate: 0.001, patience: 50 },
     rtdetr: { label: "RT-DETR", desc: "Transformer detector with an Apache 2.0 license", epochs: 50, batch_size: 4, img_size: 640, model_name: "rtdetr-r50", learning_rate: 0.00005, patience: 20 },
     dfine: { label: "D-FINE", desc: "Real-time transformer with an Apache 2.0 license", epochs: 50, batch_size: 8, img_size: 640, model_name: "dfine-m", learning_rate: 0.00005, patience: 15 },
     opensource: { label: "Open Source", desc: "Faster R-CNN with a BSD license", epochs: 50, batch_size: 4, img_size: 800, model_name: "fasterrcnn-resnet50", learning_rate: 0.005, patience: 15 },

@@ -3,8 +3,8 @@ Model Registry — central catalog of all supported detection model backends.
 
 Each model entry includes:
 - display_name: Human-readable name shown in UI
-- backend: "yolo" | "transformers" | "torchvision" | "ocr" ("rtdetr" is the
-  old name for "transformers" and still dispatches there)
+- backend: "seefold" | "yolo" | "transformers" | "torchvision" | "ocr" ("rtdetr"
+  is the old name for "transformers" and still dispatches there)
 - license: "AGPL-3.0" | "Apache-2.0" | "BSD-3-Clause" | "MIT" | "Unspecified"
 - params: approximate parameter count string
 - description: short description
@@ -32,7 +32,7 @@ from typing import Dict, Optional, Tuple
 class ModelInfo:
     key: str                    # unique key used as model_name in config
     display_name: str
-    backend: str                # "yolo", "rtdetr", "torchvision"
+    backend: str                # "seefold", "yolo", "transformers", "torchvision", "ocr"
     license: str
     params: str                 # e.g. "3.2M"
     description: str
@@ -49,6 +49,25 @@ MODEL_REGISTRY: Dict[str, ModelInfo] = {}
 
 def _register(info: ModelInfo):
     MODEL_REGISTRY[info.key] = info
+
+# ── Seefold Detect, this project's own detector (MIT) ────────────────
+#
+# The network and its training loop live in seefold_model.py and
+# seefold_trainer.py, under this repository's licence. Training starts from
+# torchvision's ImageNet backbones, so there are no ready-made weights: a
+# project trains one before it can predict.
+for variant, params, blurb in [
+    ("n", "4.5M", "smallest and lightest, on a MobileNetV3 backbone"),
+    ("s", "13.9M", "balanced, on a ResNet-18 backbone"),
+    ("m", "30.5M", "largest, on a ResNet-50 backbone; wants a GPU"),
+]:
+    _register(ModelInfo(
+        key=f"seefold-{variant}", display_name=f"Seefold Detect {variant.upper()}",
+        backend="seefold", license="MIT", params=params,
+        description=f"Seefold's own detector: {blurb}",
+        checkpoint=f"seefold-{variant}", family="Seefold Detect",
+        default_lr=1e-3, default_epochs=100, default_batch=8,
+    ))
 
 # ── YOLO models (AGPL-3.0) ──────────────────────────────────────────
 for variant, params in [("n", "3.2M"), ("s", "11.2M"), ("m", "25.9M"), ("l", "43.7M"), ("x", "68.2M")]:
