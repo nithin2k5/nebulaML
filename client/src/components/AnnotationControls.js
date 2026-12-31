@@ -37,12 +37,16 @@ export default function AnnotationControls({ focus, setFocus, panel, setPanel, h
         </Button></DialogTrigger>
         <DialogContent aria-describedby={undefined}>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <div>{[
-            ["Show shortcuts", "?"], ["Previous / next image", "← / →"], ["Select class", "1–9"],
-            ["Save", "S"], ["Undo", "Ctrl / ⌘ Z"], ["Delete last annotation", "Delete"],
-            ["Copy / paste all labels", "Ctrl / ⌘ C / V"], ["Cancel drawing", "Esc"],
-            ["Smart select: box, lasso", "D / L"], ["Smart select: include, exclude", "F / B"],
-            ["Smart select: accept, reset", "Enter / R"],
+          <div className="max-h-[70vh] overflow-y-auto">{[
+            ["Previous / next image", "← / →"], ["Approve and go to the next image", "A"], ["Save", "S"],
+            ["Tools", "V B P W T K E"], ["Choose a class, also for the selected label", "1–9"],
+            ["Next suggestion", "N"], ["Accept / reject the selected suggestion", "Enter / Delete"],
+            ["Delete the selected label, or the one drawn last", "Delete"],
+            ["Undo / redo", "Ctrl / ⌘ Z, Shift Z"], ["Copy / paste all labels", "Ctrl / ⌘ C / V"],
+            ["Zoom", "Scroll or + / −"], ["Show the whole photo", "0"], ["Move the photo", "Space and drag"],
+            ["Hide or show labels", "H"], ["Cancel drawing, or deselect", "Esc"],
+            ["Smart select: include, exclude", "F / B"], ["Smart select: box, lasso", "D / L"],
+            ["Smart select: accept, reset", "Enter / R"], ["Show shortcuts", "?"],
           ].map(([label, keys]) => (
             <div key={label} className="flex items-center justify-between gap-4 border-b py-2.5 text-[15px] last:border-0">{label}<kbd>{keys}</kbd></div>
           ))}</div>

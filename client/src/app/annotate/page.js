@@ -15,13 +15,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import AutoLabelModal from "@/components/project/AutoLabelModal";
 import { API_ENDPOINTS } from "@/lib/config";
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Check, Clipboard, Copy, Eraser, GitCommit, Hexagon, Maximize,
-  MousePointer2, RotateCcw, Square, TextSearch, Trash2, Wand2, ZoomIn, ZoomOut
+  AlertTriangle, ArrowLeft, ArrowRight, Check, Clipboard, Copy, Eraser, Eye, EyeOff, GitCommit, Hexagon, Maximize,
+  MousePointer2, Redo2, Square, TextSearch, Trash2, Undo2, Wand2, X, ZoomIn, ZoomOut
 } from "lucide-react";
 import { Choice } from "@/components/ui/page";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-import { colorOfClass, fitBox, labelsFromText, labelsToSave } from "@/lib/boxes";
+import {
+  FIT, boundsOf, checked, colorOfClass, cornerAt, fitBox, handleAt, isBox, isInside, isSuggestion, labelAt,
+  labelsFromServer, labelsFromText, labelsToSave, moveCorner, moveLabel, nextSuggestion, panBy, placePhoto,
+  polygonLabel, resizeBox, spacedOut, withClass, zoomAt,
+} from "@/lib/boxes";
 
 // Filmstrip geometry. Thumbnails are a fixed 48px wide with a 4px gap, so the
 // virtualised window can be computed exactly: spacers stand in for what is
@@ -36,38 +40,24 @@ const THUMB_OVERSCAN = 8;
 const annotationSignature = (boxList, status, split, type) =>
   JSON.stringify({ status, boxes: boxList, split: split || null, type });
 
-// ─────────────────────────────────────────────────────────────────────────────
+const TOOLS = [
+  ["select", "Select", MousePointer2, "Click a label to move it, resize it or change its class", "V"],
+  ["box", "Box", Square, "Drag across an object to draw a box", "B"],
+  ["polygon", "Polygon", Hexagon, "Click around the object, then click the first point", "P"],
+  ["ai", "Smart select", Wand2, "Click an object and a model outlines it", "W"],
+  ["zeroshot", "Find by text", TextSearch, "Type a name and a model finds matching objects", "T"],
+  ["joint", "Keypoint", GitCommit, "Click to place a keypoint", "K"],
+  ["eraser", "Eraser", Eraser, "Click a shape to remove it", "E"],
+];
 
-// Helpers for polygon selection
-const ptToSegmentDist = (px, py, vx, vy, wx, wy) => {
-  const l2 = (wx - vx) ** 2 + (wy - vy) ** 2;
-  if (l2 === 0) return Math.sqrt((px - vx) ** 2 + (py - vy) ** 2);
-  let t = ((px - vx) * (wx - vx) + (py - vy) * (wy - vy)) / l2;
-  t = Math.max(0, Math.min(1, t));
-  return Math.sqrt((px - (vx + t * (wx - vx))) ** 2 + (py - (vy + t * (wy - vy))) ** 2);
-};
+// How near the first point a click closes a shape, in pixels of the screen.
+const LASSO_REACH = 14;
 
-const isPointInPolygon = (px, py, points) => {
-  let inside = false;
-  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-    const xi = points[i].x, yi = points[i].y;
-    const xj = points[j].x, yj = points[j].y;
-    const intersect = ((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi);
-    if (intersect) inside = !inside;
-  }
-  return inside;
-};
+const sizeOf = (element) => ({ width: element.clientWidth, height: element.clientHeight });
 
-const isPointNearPolygon = (x, y, points, tolerance = 20) => {
-  if (points.length < 2) return false;
-  if (isPointInPolygon(x, y, points)) return true;
-  for (let i = 0; i < points.length; i++) {
-    const p1 = points[i];
-    const p2 = points[(i + 1) % points.length];
-    if (ptToSegmentDist(x, y, p1.x, p1.y, p2.x, p2.y) <= tolerance) return true;
-  }
-  return false;
-};
+/** Where the photo is on the canvas, or null until it has loaded. */
+const placeOn = (canvas, img, view) => canvas && img?.complete && img.naturalWidth > 0
+  ? placePhoto(view, { width: img.naturalWidth, height: img.naturalHeight }, sizeOf(canvas)) : null;
 
 function AnnotationToolContent() {
   const searchParams = useSearchParams();
@@ -86,7 +76,7 @@ function AnnotationToolContent() {
   const savedSnapshotRef = useRef(null);
   const openImageRef = useRef(null);
   const requestNumber = useRef(0);
-  const saving = useRef(false);
+  const saving = useRef(null); // the save under way, to wait for
   const retryStatus = useRef(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -96,13 +86,13 @@ function AnnotationToolContent() {
   const displayRef = useRef(display);
   displayRef.current = display;
   const [boxHistory, setBoxHistory] = useState([]);
+  const [undone, setUndone] = useState([]); // what redo brings back
   const [selectedClass, setSelectedClass] = useState(0);
-  const [isDrawing, setIsDrawing] = useState(false);
-  const [startPos, setStartPos] = useState(null);
-  const [currentBox, setCurrentBox] = useState(null);
   const [selectedSplit, setSelectedSplit] = useState(null);
   const [stats, setStats] = useState(null);
-  const [zoom, setZoom] = useState(1);
+  const [view, setView] = useState(FIT);
+  const [hidden, setHidden] = useState(false); // labels, to see the photo alone
+  const [stage, setStage] = useState(null);
   const [saveStatus, setSaveStatus] = useState(null); // 'saving' | 'saved' | 'error' | null
   const [reviewStatus, setReviewStatus] = useState('annotated'); // 'unlabeled' | 'predicted' | 'annotated' | 'reviewed'
   const [showAutoLabel, setShowAutoLabel] = useState(false);
@@ -121,24 +111,28 @@ function AnnotationToolContent() {
   const [isPropagating, setIsPropagating] = useState(false);
 
   const [activeTool, setActiveTool] = useState('box'); // 'select', 'box', 'polygon', 'joint', 'ai'
-  const [currentPoints, setCurrentPoints] = useState([]);
   const [hoveredBoxIndex, setHoveredBoxIndex] = useState(-1);
   const [selectedBoxIndex, setSelectedBoxIndex] = useState(-1);
-  const [dragOffset, setDragOffset] = useState(null);
-  const cursorPosRef = useRef(null);  // ref, not state, to avoid re-renders on every mouse move
-  const scaleRef = useRef(1);          // cached canvas-to-display scale, updated by ResizeObserver
-  const animFrameRef = useRef(null);   // rAF handle for throttling mouse-move redraws
-  const currentPointsRef = useRef([]); // sync with polygon clicks — state updates async; 2nd click used to see stale []
+  // Refs, not state, so that a moving pointer does not render the page again.
+  const cursorPosRef = useRef(null);
+  const overPhotoRef = useRef(false);
+  const spaceRef = useRef(false);      // held down to move the photo
+  const panRef = useRef(null);         // where the pointer was last while moving the photo
+  const dragRef = useRef(null);        // the label being moved or resized
+  const draftRef = useRef(null);       // the box being drawn
+  const currentPointsRef = useRef([]); // the polygon being drawn
+  const textEditRef = useRef(false);   // whether this visit to a text field can already be undone
+  const scaleRef = useRef(1);          // pixels of the photo in one pixel of the screen
+  const animFrameRef = useRef(null);   // rAF handle for throttling redraws
 
-  const [aiSubTool, setAiSubTool] = useState('polygon'); // 'box' | 'polygon' | 'fg' | 'bg'
+  const [aiSubTool, setAiSubTool] = useState('fg'); // 'box' | 'polygon' | 'fg' | 'bg'
+  const aiStartRef = useRef('fg');                  // how the person last chose to start a selection
   const [aiProcessing, setAiProcessing] = useState(false);
   const [aiStateVersion, setAiStateVersion] = useState(0);
 
   const aiRoughBoxRef = useRef(null);       // {x1,y1,x2,y2} confirmed rough box in image px
   const aiBoxStartRef = useRef(null);       // drag start point {x,y}
   const aiCurrentBoxRef = useRef(null);     // live box while mouse is dragged
-  const aiIsDrawingBoxRef = useRef(false);  // true while dragging rough box
-  const aiIsDrawingPolygonRef = useRef(false);
   const aiCurrentPolygonRef = useRef([]);     // live polygon points
   const aiPointsRef = useRef([]);           // [{x,y,type:'fg'|'bg'}] in image px
   const aiMaskPolygonRef = useRef(null);    // [{x,y}] contour from server
@@ -146,7 +140,7 @@ function AnnotationToolContent() {
   const aiRequestIdRef = useRef(0);         // incremented per request to ignore stale responses
   const aiMetadataRef = useRef(null);       // {algo_version, area, etc} from last server response
   const aiHoverInsideMaskRef = useRef(false); // true when cursor is inside the current mask polygon
-  const [aiViewMode, setAiViewMode] = useState('mask'); // 'mask' | 'polygon' | 'box'
+  const [aiViewMode, setAiViewMode] = useState('mask'); // what accepting saves: the outline ('mask') or a 'box'
   const aiViewModeRef = useRef('mask');
   const aiDragVertexIdxRef = useRef(-1); // index of vertex being dragged (-1 = none)
 
@@ -162,6 +156,12 @@ function AnnotationToolContent() {
   hoveredBoxIndexRef.current = hoveredBoxIndex;
   selectedClassRef.current = selectedClass;
   aiViewModeRef.current = aiViewMode;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const hiddenRef = useRef(hidden);
+  hiddenRef.current = hidden;
+  const statusRef = useRef(reviewStatus);
+  statusRef.current = reviewStatus;
 
   // Filter images based on status
   const filteredImages = useMemo(() => {
@@ -251,9 +251,12 @@ function AnnotationToolContent() {
   }, [datasetId, token, currentFilteredIndex, filteredImages]);
 
   const canvasRef = useRef(null);
+  const attachCanvas = useCallback((node) => {
+    canvasRef.current = node;
+    setStage(node);
+  }, []);
   const imageRef = useRef(null);
   const fileInputRef = useRef(null);
-  const containerRef = useRef(null);
 
   // Toast helper
   const showToast = useCallback((message, type = 'success') => {
@@ -283,202 +286,80 @@ function AnnotationToolContent() {
   useEffect(() => {
     if (images.length > 0 && currentImageIndex < images.length) {
       loadImage(currentImageIndex);
-      setZoom(1);
+      setView(FIT);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentImageIndex, images[currentImageIndex]?.id]);
 
-  useEffect(() => {
-    const handleResize = () => {
-      const timeoutId = setTimeout(() => {
-        if (canvasRef.current && imageRef.current?.complete) drawCanvas();
-      }, 100);
-      return () => clearTimeout(timeoutId);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boxes, currentBox, isDrawing, currentPoints, activeTool, hoveredBoxIndex, selectedBoxIndex]);
-
   // Keyboard shortcuts.
   //
   // Defined per render and reached through a ref, so the listener always runs
-  // the current closure. It used to be built inside an effect whose dependency
-  // array listed six of the twelve values the handler reads, behind an
-  // eslint-disable — `activeTool` among the missing ones, so switching tool and
-  // then pressing Escape or Enter could act on the tool you had before.
-  // Frequent `boxes` changes rebuilt the handler often enough to hide it most
-  // of the time, which is the worst version of that bug to own.
+  // the current closure.
   const handleKeyDown = (e) => {
     if (e.target.closest?.("input,textarea,select,[contenteditable=true],[role=dialog],[role=listbox]") ||
         help || showPropagateModal || showAutoLabel || loadFailed) return;
-    if (e.key === "?") {
-      e.preventDefault();
-      setHelp(true);
-      return;
-    }
-    if (e.key === "Escape" && panel) {
-      setPanel(null);
+    const key = e.key.toLowerCase();
+    const run = (action) => { e.preventDefault(); action(); };
+
+    // The browser keeps its own shortcuts, such as Ctrl R and Ctrl F.
+    if (e.altKey) return;
+    if (e.ctrlKey || e.metaKey) {
+      if (key === "z") run(e.shiftKey ? redo : undo);
+      else if (key === "y") run(redo);
+      else if (key === "s") run(saveNow);
+      else if (key === "c" && boxes.length && !String(window.getSelection())) run(copyLabels);
+      else if (key === "v" && copiedBoxes?.length) run(pasteLabels);
       return;
     }
 
-    switch (e.key) {
-      case 'Enter':
-        if (activeTool === 'ai' && aiMaskPolygonRef.current) {
-          e.preventDefault();
-          handleAiAccept();
-        }
-        break;
-      case 'Escape':
-        if (activeTool === 'ai') {
-          aiRoughBoxRef.current = null;
-          aiCurrentBoxRef.current = null;
-          aiBoxStartRef.current = null;
-          aiIsDrawingBoxRef.current = false;
-          aiIsDrawingPolygonRef.current = false;
-          aiCurrentPolygonRef.current = [];
-          cursorPosRef.current = null;
-          aiPointsRef.current = [];
-          aiMaskPolygonRef.current = null;
-          aiHistoryRef.current = [];
-          aiMetadataRef.current = null;
-          aiHoverInsideMaskRef.current = false;
-          aiRequestIdRef.current++;
-          setAiStateVersion(v => v + 1);
-          setAiSubTool('polygon');
-          drawCanvas();
-        } else if (activeTool === 'polygon' && (isDrawing || currentPointsRef.current.length > 0)) {
-          setIsDrawing(false);
-          currentPointsRef.current = [];
-          setCurrentPoints([]);
-          cursorPosRef.current = null;
-          showToast('Drawing canceled', 'info');
-        } else if (isDrawing) {
-          setIsDrawing(false);
-          setStartPos(null);
-          setCurrentBox(null);
-        }
-        break;
-      case 'ArrowLeft':
-        e.preventDefault();
-        handleNavigation('prev');
-        break;
-      case 'ArrowRight':
-        e.preventDefault();
-        handleNavigation('next');
-        break;
-      case 's':
-      case 'S':
-        e.preventDefault();
-        handleSaveAnnotations().then(success => {
-          if (success) showToast('Annotations saved');
-          else showToast('Failed to save', 'error');
-        });
-        break;
-      case 'Delete':
-      case 'Backspace':
-        if (boxes.length > 0) {
-          e.preventDefault();
-          handleDeleteBox(boxes.length - 1);
-          showToast('Last annotation deleted');
-        }
-        break;
-      case 'z':
-      case 'Z':
-        if (e.ctrlKey || e.metaKey) {
-          e.preventDefault();
-          if (activeTool === 'ai' && aiHistoryRef.current.length > 0) {
-            handleAiUndo();
-          } else if (boxHistory.length > 0) {
-            const lastState = boxHistory[boxHistory.length - 1];
-            boxesRef.current = lastState;
-            setBoxes(lastState);
-            setBoxHistory(prev => prev.slice(0, -1));
-            showToast('Undone');
-          }
-        }
-        break;
-      case 'c':
-      case 'C':
-        if (e.ctrlKey || e.metaKey) {
-          e.preventDefault();
-          if (boxes.length > 0) {
-            setCopiedBoxes(boxes);
-            showToast(`Copied ${boxes.length} annotations`);
-          }
-        }
-        break;
-      case 'v':
-      case 'V':
-        if (e.ctrlKey || e.metaKey) {
-          e.preventDefault();
-          if (copiedBoxes && copiedBoxes.length > 0) {
-            setBoxHistory(prev => [...prev, boxesRef.current]);
-            const newBoxes = [...boxesRef.current, ...copiedBoxes];
-            boxesRef.current = newBoxes;
-            setBoxes(newBoxes);
-            showToast(`Pasted ${copiedBoxes.length} annotations`);
-          }
-        }
-        break;
-      case 'f':
-      case 'F':
-        if (activeTool === 'ai' && aiMaskPolygonRef.current) {
-          e.preventDefault();
-          setAiSubTool('fg');
-          if (canvasRef.current) canvasRef.current.style.cursor = 'cell';
-        }
-        break;
-      case 'l':
-      case 'L':
-        if (activeTool === 'ai') {
-          e.preventDefault();
-          setAiSubTool('polygon');
-          if (canvasRef.current) canvasRef.current.style.cursor = 'crosshair';
-        }
-        break;
-      case 'b':
-      case 'B':
-        if (activeTool === 'ai' && aiMaskPolygonRef.current) {
-          e.preventDefault();
-          setAiSubTool('bg');
-          if (canvasRef.current) canvasRef.current.style.cursor = 'cell';
-        }
-        break;
-      case 'r':
-      case 'R':
-      case 'd':
-      case 'D':
-        if (activeTool === 'ai') {
-          e.preventDefault();
-          aiRoughBoxRef.current = null;
-          aiCurrentBoxRef.current = null;
-          aiBoxStartRef.current = null;
-          aiIsDrawingBoxRef.current = false;
-          aiIsDrawingPolygonRef.current = false;
-          aiCurrentPolygonRef.current = [];
-          cursorPosRef.current = null;
-          aiPointsRef.current = [];
-          aiMaskPolygonRef.current = null;
-          aiHistoryRef.current = [];
-          aiMetadataRef.current = null;
-          aiHoverInsideMaskRef.current = false;
-          aiRequestIdRef.current++;
-          setAiStateVersion(v => v + 1);
-          setAiSubTool('polygon');
-          if (canvasRef.current) canvasRef.current.style.cursor = 'crosshair';
-          drawCanvas();
-        }
-        break;
-      default:
-        // Number keys 1-9 for class selection
-        const num = parseInt(e.key);
-        if (num >= 1 && num <= 9 && dataset?.classes?.length >= num) {
-          e.preventDefault();
-          setSelectedClass(num - 1);
-        }
-        break;
+    // Enter and Space belong to a focused button, unless the pointer is on the photo.
+    if ((key === "enter" || key === " ") && !overPhotoRef.current && e.target.closest?.("button,a")) return;
+    // Holding one of these down would run through labels or images unseen.
+    if (e.repeat && ["a", "enter", "delete", "backspace"].includes(key)) return e.preventDefault();
+
+    if (activeTool === "ai") {
+      const pick = { d: "box", l: "polygon", f: "fg", b: "bg" }[key];
+      if (pick) return run(() => pickAiTool(pick));
+      if (key === "r") return run(handleAiReset);
     }
+    const tool = TOOLS.find(([, , , , shortcut]) => shortcut.toLowerCase() === key);
+    if (tool) return run(() => pickTool(tool[0]));
+
+    const number = /^[1-9]$/.test(key) && Number(key) - 1;
+    if (number !== false && number < dataset?.classes?.length) return run(() => chooseClass(number));
+
+    const actions = {
+      "?": () => setHelp(true),
+      " ": () => { spaceRef.current = true; showCursor("grab"); },
+      arrowleft: () => handleNavigation(-1),
+      arrowright: () => handleNavigation(1),
+      s: saveNow,
+      a: approve,
+      n: () => reviewNext(boxesRef.current, selectedBoxIndex),
+      h: () => setHidden(value => !value),
+      "+": () => zoomBy(1.5),
+      "=": () => zoomBy(1.5),
+      "-": () => zoomBy(1 / 1.5),
+      0: () => setView(FIT),
+      enter: () => {
+        if (activeTool === "ai") handleAiAccept();
+        else if (activeTool === "polygon") finishPolygon();
+        else if (selectedBoxIndex >= 0) acceptLabel(selectedBoxIndex);
+      },
+      escape: () => {
+        if (panel) setPanel(null);
+        else if (activeTool === "ai") handleAiReset();
+        else if (currentPointsRef.current.length || draftRef.current) dropDraft();
+        else setSelectedBoxIndex(-1);
+      },
+    };
+    actions.delete = actions.backspace = () => {
+      if (selectedBoxIndex >= 0) handleDeleteBox(selectedBoxIndex);
+      else if (!boxes.length) return;
+      else if (activeTool === "select") showToast("Select a label first", "info");
+      else handleDeleteBox(boxes.length - 1);
+    };
+    if (Object.hasOwn(actions, key)) run(actions[key]);
   };
 
   const keyDownRef = useRef(handleKeyDown);
@@ -486,9 +367,16 @@ function AnnotationToolContent() {
     keyDownRef.current = handleKeyDown;
   });
   useEffect(() => {
-    const listener = (e) => keyDownRef.current(e);
-    window.addEventListener('keydown', listener);
-    return () => window.removeEventListener('keydown', listener);
+    const down = (e) => keyDownRef.current(e);
+    const up = (e) => { if (e.type === "blur" || e.key === " ") spaceRef.current = false; };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', up);
+    };
   }, []);
 
   const [datasetFailed, setDatasetFailed] = useState(false);
@@ -532,6 +420,11 @@ function AnnotationToolContent() {
     isImageLoadingRef.current = true;
     setBoxes([]);
     setBoxHistory([]);
+    setUndone([]);
+    setSelectedBoxIndex(-1);
+    setHoveredBoxIndex(-1);
+    currentPointsRef.current = [];
+    draftRef.current = dragRef.current = null;
     setReviewStatus('unlabeled');
 
     const img = images[index];
@@ -547,8 +440,8 @@ function AnnotationToolContent() {
       if (!response.ok) throw new Error("Could not load annotations");
       const data = await response.json();
       if (requestNumber.current !== request) return;
-      const fetchedBoxes = data.boxes || [];
       const status = data.status || img.status || "unlabeled";
+      const fetchedBoxes = labelsFromServer(data.boxes || [], status);
       const type = data.annotation_type || (dataset?.type?.toLowerCase().includes("class") ? "classification" : "detection");
       boxesRef.current = fetchedBoxes;
       setBoxes(fetchedBoxes);
@@ -613,35 +506,31 @@ function AnnotationToolContent() {
     }
   };
 
-  const hasImages = images.length > 0;
-
-  // Update scale cache whenever canvas is resized
+  // A selection belongs to one image and one tool.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ro = new ResizeObserver(() => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width > 0 && canvas.width > 0) {
-        scaleRef.current = canvas.width / rect.width;
-      }
-    });
-    ro.observe(canvas);
-    return () => ro.disconnect();
-  }, [hasImages]);
-
-  useEffect(() => {
-    if (activeTool !== 'ai') {
-      aiRoughBoxRef.current = null;
-      aiCurrentBoxRef.current = null;
-      aiBoxStartRef.current = null;
-      aiIsDrawingBoxRef.current = false;
-      aiPointsRef.current = [];
-      aiMaskPolygonRef.current = null;
-      aiHistoryRef.current = [];
-      aiRequestIdRef.current = 0;
-      aiMetadataRef.current = null;
-    }
+    clearAi();
+    setAiSubTool(aiStartRef.current);
   }, [activeTool, currentImageIndex]);
+
+  // Let the model read the photo as soon as Smart select is open on it, so the
+  // first click is as quick as the next ones. Not while only passing by.
+  const photoId = images[currentImageIndex]?.id;
+  useEffect(() => {
+    if (activeTool !== 'ai' || !photoId || !token) return;
+    const leaving = new AbortController();
+    const timer = setTimeout(() => {
+      const form = new FormData();
+      form.append('dataset_id', datasetId);
+      form.append('image_id', String(photoId));
+      fetch(API_ENDPOINTS.SMART.PREPARE, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form, signal: leaving.signal,
+      }).catch(() => {}); // the click itself says when something is wrong
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      leaving.abort();
+    };
+  }, [activeTool, photoId, datasetId, token]);
 
   const callSmartSegment = useCallback(async (explicitSnapshot = null) => {
     if (!token || !datasetId) return;
@@ -654,6 +543,7 @@ function AnnotationToolContent() {
     };
 
     if (!snapshot.roughBox && !snapshot.points.some(p => p.type === 'fg')) {
+      handleAiUndo();
       toast.info('Draw a box or click the object first');
       return;
     }
@@ -699,43 +589,27 @@ function AnnotationToolContent() {
         return;
       }
 
-      if (!res.ok) throw new Error('Server error');
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (requestId !== aiRequestIdRef.current) {
         return;
       }
 
-      if (data.polygon && data.polygon.length >= 3) {
-        aiMaskPolygonRef.current = data.polygon;
-        aiMetadataRef.current = {
-          algo_version: data.algo_version || 'smart_seg_v3_strict',
-          area: data.area || 0,
-          confidence: data.confidence || 1.0,
-        };
-      } else if (data.box) {
-        const b = data.box;
-        aiMaskPolygonRef.current = [
-          { x: b.x, y: b.y },
-          { x: b.x + b.width, y: b.y },
-          { x: b.x + b.width, y: b.y + b.height },
-          { x: b.x, y: b.y + b.height },
-        ];
-        aiMetadataRef.current = {
-          algo_version: data.algo_version || 'smart_seg_v3_strict',
-          area: b.width * b.height,
-          confidence: 0.5,
-        };
+      if (!res.ok || !(data.polygon?.length >= 3)) {
+        throw new Error(res.status === 422 && typeof data.detail === "string" ? data.detail : 'Smart selection failed. Try again.');
       }
+      aiMaskPolygonRef.current = data.polygon;
+      aiMetadataRef.current = { algo_version: data.algo_version, area: data.area, confidence: data.confidence ?? null };
 
       // Auto-switch to fg refinement mode so the next click adds points rather
       // than drawing a new rough box over the existing selection.
       setAiSubTool('fg');
       setAiStateVersion(v => v + 1);
-      drawCanvas();
+      requestDraw();
     } catch (err) {
       if (requestId === aiRequestIdRef.current) {
-        toast.error('Smart selection failed. Try again.');
+        handleAiUndo(); // back to before the click that did not work
+        toast.error(err.message);
       }
     } finally {
       if (requestId === aiRequestIdRef.current) {
@@ -745,87 +619,44 @@ function AnnotationToolContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, datasetId, images, currentImageIndex]);
 
-  const handleAiAccept = useCallback(() => {
-    const polygon = aiMaskPolygonRef.current;
-    const metadata = aiMetadataRef.current;
-    const fgCount = aiPointsRef.current.filter(p => p.type === 'fg').length;
-    const hasBox = !!aiRoughBoxRef.current;
+  const clearAi = () => {
+    aiRoughBoxRef.current = aiCurrentBoxRef.current = aiBoxStartRef.current = null;
+    aiCurrentPolygonRef.current = [];
+    aiPointsRef.current = [];
+    aiMaskPolygonRef.current = aiMetadataRef.current = null;
+    aiHistoryRef.current = [];
+    aiHoverInsideMaskRef.current = false;
+    aiDragVertexIdxRef.current = -1;
+    aiRequestIdRef.current++; // an answer still on its way is not wanted anymore
+    setAiProcessing(false);
+    setAiStateVersion(v => v + 1);
+  };
 
-    if (!polygon || polygon.length < 3) {
-      toast.info('No selection to accept');
-      return;
-    }
+  const handleAiReset = () => {
+    clearAi();
+    setAiSubTool(aiStartRef.current);
+    requestDraw();
+  };
 
-    if (!hasBox && fgCount === 0) {
-      toast.warning('Draw a box or click the object first');
-      return;
-    }
+  const pickAiTool = (tool) => {
+    if (tool !== 'bg' && !aiMaskPolygonRef.current) aiStartRef.current = tool;
+    aiCurrentPolygonRef.current = [];
+    setAiSubTool(tool);
+    requestDraw();
+  };
 
-    if (metadata && metadata.area < 100) {
+  const handleAiAccept = () => {
+    if (aiProcessing || !(aiMaskPolygonRef.current?.length >= 3)) return;
+    const shape = polygonLabel(aiMaskPolygonRef.current, selectedClass, dataset.classes);
+    if (!(shape.width > 0 && shape.height > 0)) {
       toast.warning('The selection is too small. Add more points on the object.');
       return;
     }
-
-    const className = (dataset?.classes && dataset.classes[selectedClass]) ? dataset.classes[selectedClass] : `class_${selectedClass}`;
-    const minX = Math.min(...polygon.map(p => p.x));
-    const maxX = Math.max(...polygon.map(p => p.x));
-    const minY = Math.min(...polygon.map(p => p.y));
-    const maxY = Math.max(...polygon.map(p => p.y));
-
-    const newBox = {
-      type: 'polygon',
-      points: [...polygon],
-      x: minX,
-      y: minY,
-      width: maxX - minX,
-      height: maxY - minY,
-      class_id: selectedClass,
-      class_name: className,
-      ai_metadata: metadata ? {
-        algo_version: metadata.algo_version,
-        area: metadata.area,
-        confidence: metadata.confidence,
-      } : null,
-    };
-
-    setBoxHistory(prev => [...prev, boxesRef.current]);
-    const newBoxes = [...boxesRef.current, newBox];
-    boxesRef.current = newBoxes;
-    setBoxes(newBoxes);
-
-    aiRoughBoxRef.current = null;
-    aiCurrentBoxRef.current = null;
-    aiPointsRef.current = [];
-    aiMaskPolygonRef.current = null;
-    aiHistoryRef.current = [];
-    aiMetadataRef.current = null;
-    setAiStateVersion(v => v + 1);
-    setAiSubTool('polygon');
-
-    toast.success('Smart selection saved');
-    drawCanvas();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataset, selectedClass]);
-
-  const handleAiReset = () => {
-    aiRoughBoxRef.current = null;
-    aiCurrentBoxRef.current = null;
-    aiBoxStartRef.current = null;
-    aiIsDrawingBoxRef.current = false;
-    aiIsDrawingPolygonRef.current = false;
-    aiCurrentPolygonRef.current = [];
-    cursorPosRef.current = null;
-    aiPointsRef.current = [];
-    aiMaskPolygonRef.current = null;
-    aiHistoryRef.current = [];
-    aiMetadataRef.current = null;
-    aiHoverInsideMaskRef.current = false;
-    aiDragVertexIdxRef.current = -1;
-    aiRequestIdRef.current++;
-    setAiSubTool('polygon');
-    setAiViewMode('mask');
-    setAiStateVersion(v => v + 1);
-    drawCanvas();
+    const { points, ...frame } = shape;
+    changeLabels([...boxesRef.current, {
+      ...(aiViewMode === 'box' ? { ...frame, type: 'box' } : { ...frame, points }), ai_metadata: aiMetadataRef.current,
+    }]);
+    handleAiReset();
   };
 
   const handleZeroShot = async () => {
@@ -859,15 +690,12 @@ function AnnotationToolContent() {
       // The answer is about the image that was open when it was asked for.
       if (openImageRef.current !== img.id) return;
 
-      const newBoxes = labelsFromText(data.detections, zeroShotPrompt, dataset.classes, selectedClass);
+      const newBoxes = labelsFromText(data.detections, zeroShotPrompt, dataset.classes, selectedClass, boxesRef.current);
       if (newBoxes.length > 0) {
-        setBoxHistory(prev => [...prev, boxesRef.current]);
-        boxesRef.current = [...boxesRef.current, ...newBoxes];
-        setBoxes(boxesRef.current);
-        drawCanvas();
-        toast.success(`Added ${newBoxes.length} label${newBoxes.length === 1 ? "" : "s"} as "${newBoxes[0].class_name}"`);
+        changeLabels([...boxesRef.current, ...newBoxes]);
+        toast.success(`Found ${newBoxes.length} as "${newBoxes[0].class_name}"`, { description: "Press N to check them one by one.", position: "top-center" });
       } else {
-        toast.info(`No objects found for "${zeroShotPrompt}"`);
+        toast.info(data.detections.length ? "Everything it found is labeled already" : `No objects found for "${zeroShotPrompt}"`);
       }
     } catch (err) {
       toast.error(err.message || 'Search failed');
@@ -877,581 +705,322 @@ function AnnotationToolContent() {
   };
 
 
-  const handleAiUndo = useCallback(() => {
-    const hist = aiHistoryRef.current;
-    if (hist.length === 0) {
-      toast.info('Nothing to undo');
-      return;
-    }
-
-    const prev = hist[hist.length - 1];
-    aiHistoryRef.current = hist.slice(0, -1);
-    aiRoughBoxRef.current = prev.roughBox;
-    aiPointsRef.current = prev.points;
-    aiMaskPolygonRef.current = prev.maskPolygon;
-    aiMetadataRef.current = prev.metadata || null;
+  const handleAiUndo = () => {
+    const last = aiHistoryRef.current.pop();
+    if (!last) return;
+    aiRequestIdRef.current++;
+    setAiProcessing(false);
+    aiRoughBoxRef.current = last.roughBox;
+    aiPointsRef.current = last.points;
+    aiMaskPolygonRef.current = last.maskPolygon;
+    aiMetadataRef.current = last.metadata;
+    aiCurrentPolygonRef.current = [];
+    if (!last.maskPolygon) setAiSubTool(aiStartRef.current);
     setAiStateVersion(v => v + 1);
+    requestDraw();
+  };
 
-    drawCanvas();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const getCanvasCoordinates = (e) => {
+  /** Where the pointer is on the photo, in its own pixels, or null while there is no photo. */
+  const pointAt = (e) => {
     const canvas = canvasRef.current;
-    if (!canvas || !e) return { x: 0, y: 0 };
-    const img = imageRef.current;
-    if (!img || !img.complete || img.naturalWidth === 0) return { x: 0, y: 0 };
-
+    const place = placeOn(canvas, imageRef.current, viewRef.current);
+    if (!place) return null;
+    const { naturalWidth: width, naturalHeight: height } = imageRef.current;
     const rect = canvas.getBoundingClientRect();
-    const styles = window.getComputedStyle(canvas);
-    const borderLeft = parseFloat(styles.borderLeftWidth) || 0;
-    const borderTop = parseFloat(styles.borderTopWidth) || 0;
-    const displayWidth = rect.width - (parseFloat(styles.borderLeftWidth) || 0) - (parseFloat(styles.borderRightWidth) || 0);
-    const scale = img.naturalWidth / displayWidth;
-    const mouseX = e.clientX - rect.left - borderLeft;
-    const mouseY = e.clientY - rect.top - borderTop;
-    const imageX = mouseX * scale;
-    const imageY = mouseY * scale;
+    const x = (e.clientX - rect.left - place.left) / place.size;
+    const y = (e.clientY - rect.top - place.top) / place.size;
     return {
-      x: Math.max(0, Math.min(imageX, img.naturalWidth)),
-      y: Math.max(0, Math.min(imageY, img.naturalHeight))
+      x: Math.max(0, Math.min(x, width)), y: Math.max(0, Math.min(y, height)), width, height,
+      beside: Math.max(-x, x - width, -y, y - height) * place.size > 12,
     };
   };
 
-  const handleMouseDown = async (e) => {
+  const showCursor = (cursor) => { if (canvasRef.current) canvasRef.current.style.cursor = cursor; };
+
+  /** What of a label is under the pointer: a side or corner of a box, or a corner of a polygon. */
+  const gripAt = (label, x, y) => {
+    const reach = 8 * scaleRef.current;
+    if (isBox(label)) return { handle: handleAt(label, x, y, reach), corner: -1 };
+    return { handle: null, corner: label.points ? cornerAt(label.points, x, y, reach) : -1 };
+  };
+
+  const addLabel = (label) => changeLabels([...boxesRef.current, label]);
+
+  const finishPolygon = () => {
+    if (currentPointsRef.current.length < 3) return;
+    addLabel(polygonLabel(currentPointsRef.current, selectedClass, dataset.classes));
+    dropDraft();
+  };
+
+  const rememberAi = () => {
+    aiHistoryRef.current = [...aiHistoryRef.current, {
+      roughBox: aiRoughBoxRef.current, points: aiPointsRef.current,
+      maskPolygon: aiMaskPolygonRef.current, metadata: aiMetadataRef.current,
+    }];
+  };
+
+  const addAiPoint = (x, y, type) => {
+    rememberAi();
+    aiPointsRef.current = [...aiPointsRef.current, { x, y, type }];
+    setAiStateVersion(v => v + 1);
+    requestDraw();
+    callSmartSegment();
+  };
+
+  /** Outline what is inside a roughly drawn frame, unless it was only a slip of the hand. */
+  const startAiFrom = (x1, y1, x2, y2) => {
+    const slip = 4 * scaleRef.current;
+    if (x2 - x1 > slip && y2 - y1 > slip) {
+      aiRoughBoxRef.current = { x1, y1, x2, y2 };
+      setAiStateVersion(v => v + 1);
+      callSmartSegment();
+    } else {
+      aiHistoryRef.current = aiHistoryRef.current.slice(0, -1);
+    }
+    requestDraw();
+  };
+
+  const pressWithAi = (x, y) => {
+    const mask = aiMaskPolygonRef.current;
+    if (mask && (aiSubTool === 'fg' || aiSubTool === 'bg')) {
+      const corner = cornerAt(mask, x, y, 6 * scaleRef.current);
+      if (corner >= 0) {
+        rememberAi();
+        aiDragVertexIdxRef.current = corner;
+        return;
+      }
+    }
+    if (aiSubTool === 'box') {
+      rememberAi();
+      aiBoxStartRef.current = { x, y };
+      aiCurrentBoxRef.current = null;
+    } else if (aiSubTool === 'polygon') {
+      const lasso = aiCurrentPolygonRef.current;
+      if (!lasso.length) {
+        rememberAi();
+        aiCurrentPolygonRef.current = [{ x, y }];
+      } else if (lasso.length >= 3 && Math.hypot(x - lasso[0].x, y - lasso[0].y) < LASSO_REACH * scaleRef.current) {
+        aiCurrentPolygonRef.current = [];
+        const frame = boundsOf({ type: "polygon", points: lasso });
+        startAiFrom(frame.x, frame.y, frame.x + frame.width, frame.y + frame.height);
+      } else {
+        aiCurrentPolygonRef.current = [...lasso, { x, y }];
+      }
+    } else {
+      // Clicking inside the selection takes that part out again.
+      const inside = aiSubTool === 'fg' && mask && isInside(x, y, mask);
+      addAiPoint(x, y, inside ? 'bg' : aiSubTool);
+    }
+    requestDraw();
+  };
+
+  const handlePointerDown = (e) => {
+    if (!e.isPrimary || !canvasRef.current) return;
     e.preventDefault();
-    if (!canvasRef.current || !dataset) return;
-    const { x, y } = getCanvasCoordinates(e);
-
-    if (activeTool === 'eraser') {
-      let clickedIndex = -1;
-      for (let i = boxesRef.current.length - 1; i >= 0; i--) {
-        const box = boxesRef.current[i];
-        if (!box.type || box.type === 'box') {
-          if (x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height) {
-            clickedIndex = i;
-            break;
-          }
-        } else if (box.type === 'joint') {
-          if (Math.abs(x - box.x) < 10 && Math.abs(y - box.y) < 10) {
-            clickedIndex = i;
-            break;
-          }
-        } else if (box.type === 'polygon' || box.type === 'line') {
-          if (box.points && box.points.length > 0) {
-            if (isPointNearPolygon(x, y, box.points)) {
-              clickedIndex = i;
-              break;
-            }
-          }
-        }
-      }
-      if (clickedIndex !== -1) {
-        handleDeleteBox(clickedIndex);
-        showToast('Annotation erased');
-        drawCanvas();
-      }
+    document.activeElement?.blur?.(); // or shortcuts would go to the field or button used last
+    // Keeps a drag going when the pointer leaves the photo.
+    canvasRef.current.setPointerCapture(e.pointerId);
+    if (e.button === 1 || (e.button === 0 && spaceRef.current)) {
+      panRef.current = { x: e.clientX, y: e.clientY };
+      showCursor("grabbing");
       return;
     }
-
-    if (activeTool === 'select') {
-      // Find if we clicked on an existing box/point
-      let clickedIndex = -1;
-      for (let i = boxesRef.current.length - 1; i >= 0; i--) {
-        const box = boxesRef.current[i];
-        if (!box.type || box.type === 'box') {
-          if (x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height) {
-            clickedIndex = i;
-            break;
-          }
-        } else if (box.type === 'joint') {
-          if (Math.abs(x - box.x) < 10 && Math.abs(y - box.y) < 10) {
-            clickedIndex = i;
-            break;
-          }
-        } else if (box.type === 'polygon' || box.type === 'line') {
-          if (box.points && box.points.length > 0) {
-            if (isPointNearPolygon(x, y, box.points)) {
-              clickedIndex = i;
-              break;
-            }
-          }
-        }
-      }
-      setSelectedBoxIndex(clickedIndex);
-      if (clickedIndex !== -1) {
-        const box = boxesRef.current[clickedIndex];
-        
-        // Push state to history BEFORE modifying
-        setBoxHistory(prev => [...prev, boxesRef.current]);
-
-        // Check for vertex hits if it's a polygon/line
-        if (box.type === 'polygon' || box.type === 'line') {
-          const hitRadius = 12 * (scaleRef.current || 1);
-          for (let vi = 0; vi < box.points.length; vi++) {
-            const p = box.points[vi];
-            if (Math.hypot(x - p.x, y - p.y) < hitRadius) {
-              setIsDrawing(true);
-              setDragOffset({ type: 'vertex', boxIndex: clickedIndex, index: vi, initialBox: { ...box } });
-              return;
-            }
-          }
-        }
-
-        setIsDrawing(true);
-        if (!box.type || box.type === 'box' || box.type === 'joint') {
-          setDragOffset({ type: 'move', boxIndex: clickedIndex, dx: x - box.x, dy: y - box.y });
-        } else if (box.type === 'polygon' || box.type === 'line') {
-          setDragOffset({ type: 'move', boxIndex: clickedIndex, x, y }); // store initial click
-        }
-      } else {
-        setIsDrawing(false);
-      }
-      drawCanvas();
-      return;
-    }
-
-    if (activeTool === 'ai') {
-      // Check if clicking near a mask polygon vertex → start vertex drag
-      if (aiMaskPolygonRef.current && aiSubTool !== 'box') {
-        const hitRadius = 12 * (scaleRef.current || 1);
-        const poly = aiMaskPolygonRef.current;
-        for (let vi = 0; vi < poly.length; vi++) {
-          if (Math.hypot(x - poly[vi].x, y - poly[vi].y) < hitRadius) {
-            aiDragVertexIdxRef.current = vi;
-            return;
-          }
-        }
-      }
-
-      if (aiSubTool === 'box' || aiSubTool === 'polygon') {
-        if (aiSubTool === 'box') {
-          aiHistoryRef.current = [...aiHistoryRef.current, {
-            roughBox: aiRoughBoxRef.current ? { ...aiRoughBoxRef.current } : null,
-            points: [...aiPointsRef.current],
-            maskPolygon: aiMaskPolygonRef.current ? [...aiMaskPolygonRef.current] : null,
-            metadata: aiMetadataRef.current ? { ...aiMetadataRef.current } : null,
-          }];
-          aiBoxStartRef.current = { x, y };
-          aiCurrentBoxRef.current = null;
-          aiIsDrawingBoxRef.current = true;
-        } else if (aiSubTool === 'polygon') {
-          if (!aiIsDrawingPolygonRef.current) {
-            aiHistoryRef.current = [...aiHistoryRef.current, {
-              roughBox: aiRoughBoxRef.current ? { ...aiRoughBoxRef.current } : null,
-              points: [...aiPointsRef.current],
-              maskPolygon: aiMaskPolygonRef.current ? [...aiMaskPolygonRef.current] : null,
-              metadata: aiMetadataRef.current ? { ...aiMetadataRef.current } : null,
-            }];
-            aiIsDrawingPolygonRef.current = true;
-            aiCurrentPolygonRef.current = [{x, y}];
-          } else {
-            const startPt = aiCurrentPolygonRef.current[0];
-            const currentScale = scaleRef.current || 1;
-            if (startPt && Math.hypot(x - startPt.x, y - startPt.y) < 10 / currentScale && aiCurrentPolygonRef.current.length >= 3) {
-              aiIsDrawingPolygonRef.current = false;
-              const pts = aiCurrentPolygonRef.current;
-              const minX = Math.min(...pts.map(p => p.x));
-              const maxX = Math.max(...pts.map(p => p.x));
-              const minY = Math.min(...pts.map(p => p.y));
-              const maxY = Math.max(...pts.map(p => p.y));
-              if (maxX - minX > 10 && maxY - minY > 10) {
-                aiRoughBoxRef.current = {
-                  x1: minX, y1: minY,
-                  x2: maxX, y2: maxY,
-                };
-                aiCurrentPolygonRef.current = [];
-                cursorPosRef.current = null;
-                setAiStateVersion(v => v + 1);
-                callSmartSegment();
-              } else {
-                aiCurrentPolygonRef.current = [];
-                cursorPosRef.current = null;
-              }
-            } else {
-              aiCurrentPolygonRef.current.push({x, y});
-            }
-          }
-        }
-        drawCanvas();
-        return;
-      }
-      if (aiSubTool === 'fg' || aiSubTool === 'bg') {
-        aiHistoryRef.current = [...aiHistoryRef.current, {
-          roughBox: aiRoughBoxRef.current ? { ...aiRoughBoxRef.current } : null,
-          points: [...aiPointsRef.current],
-          maskPolygon: aiMaskPolygonRef.current ? [...aiMaskPolygonRef.current] : null,
-          metadata: aiMetadataRef.current ? { ...aiMetadataRef.current } : null,
-        }];
-        // Clicking inside an existing selection → treat as background (remove that area)
-        const clickedInsideMask =
-          aiSubTool === 'fg' &&
-          aiMaskPolygonRef.current &&
-          isPointInPolygon(x, y, aiMaskPolygonRef.current);
-        const pointType = clickedInsideMask ? 'bg' : aiSubTool;
-        aiPointsRef.current = [...aiPointsRef.current, { x, y, type: pointType }];
-        setAiStateVersion(v => v + 1);
-        drawCanvas();
-        callSmartSegment();
-        return;
-      }
-    }
-
-    if (activeTool === 'joint') {
-      // Direct place joint
-      const className = (dataset.classes && dataset.classes[selectedClass]) ? dataset.classes[selectedClass] : `class_${selectedClass}`;
-      const newBox = { type: 'joint', x, y, width: 10, height: 10, class_id: selectedClass, class_name: className };
-      setBoxHistory(prev => [...prev, boxesRef.current]);
-      const newBoxes = [...boxesRef.current, newBox];
-      boxesRef.current = newBoxes;
-      setBoxes(newBoxes);
-      drawCanvas();
-      return;
-    }
-
-    if (activeTool === 'polygon') {
-      const pts = currentPointsRef.current;
-      const closeSnapPx = 22 * (scaleRef.current || 1);
-
-      if (pts.length > 2) {
-        const firstPoint = pts[0];
-        const dist = Math.sqrt((x - firstPoint.x) ** 2 + (y - firstPoint.y) ** 2);
-        if (dist < closeSnapPx) {
-          const className = (dataset.classes && dataset.classes[selectedClass]) ? dataset.classes[selectedClass] : `class_${selectedClass}`;
-          const minX = Math.min(...pts.map(p => p.x));
-          const maxX = Math.max(...pts.map(p => p.x));
-          const minY = Math.min(...pts.map(p => p.y));
-          const maxY = Math.max(...pts.map(p => p.y));
-
-          const newBox = {
-            type: 'polygon',
-            points: [...pts],
-            x: minX,
-            y: minY,
-            width: maxX - minX,
-            height: maxY - minY,
-            class_id: selectedClass,
-            class_name: className
-          };
-
-          setBoxHistory(prev => [...prev, boxesRef.current]);
-          const newBoxes = [...boxesRef.current, newBox];
-          boxesRef.current = newBoxes;
-          setBoxes(newBoxes);
-          setIsDrawing(false);
-          currentPointsRef.current = [];
-          setCurrentPoints([]);
-          cursorPosRef.current = null;
-          drawCanvas();
-          return;
-        }
-      }
-
-      if (pts.length === 0) {
-        currentPointsRef.current = [{ x, y }];
-        setCurrentPoints([{ x, y }]);
-        setIsDrawing(true);
-      } else {
-        const lastPoint = pts[pts.length - 1];
-        if (Math.abs(lastPoint.x - x) > 5 || Math.abs(lastPoint.y - y) > 5) {
-          currentPointsRef.current = [...pts, { x, y }];
-          setCurrentPoints([...currentPointsRef.current]);
-        }
-      }
-      drawCanvas();
-      return;
-    }
+    // Labels drawn before the stored ones arrive would be wiped by them.
+    if (e.button !== 0 || e.ctrlKey || annotationType !== 'detection' || isImageLoadingRef.current) return;
+    const point = pointAt(e);
+    if (!point) return;
+    const { x, y, beside } = point;
+    const scale = scaleRef.current;
 
     if (activeTool === 'box') {
-      setIsDrawing(true);
-      setStartPos({ x, y });
-      setCurrentBox({ type: 'box', x, y, width: 0, height: 0, class_id: selectedClass });
-    }
-  };
-
-  const handleMouseMove = (e) => {
-    e.preventDefault();
-    if (!canvasRef.current) return;
-    const { x, y } = getCanvasCoordinates(e);
-
-    // Hover logic for select tool
-    if (activeTool === 'select' && !isDrawing) {
-      let hovered = -1;
-      for (let i = boxesRef.current.length - 1; i >= 0; i--) {
-        const box = boxesRef.current[i];
-        if (!box.type || box.type === 'box') {
-          if (x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height) { hovered = i; break; }
-        } else if (box.type === 'joint') {
-          if (Math.abs(x - box.x) < 10 && Math.abs(y - box.y) < 10) { hovered = i; break; }
-        } else if (box.type === 'polygon' || box.type === 'line') {
-          if (box.points && box.points.length > 0) {
-            if (isPointNearPolygon(x, y, box.points)) { hovered = i; break; }
-          }
-        }
-      }
-      if (hovered !== hoveredBoxIndex) {
-        setHoveredBoxIndex(hovered);
-        drawCanvas();
-      }
-    }
-
-    // Dragging logic for select tool
-    if (activeTool === 'select' && isDrawing && dragOffset && dragOffset.boxIndex !== undefined) {
-      const boxIdx = dragOffset.boxIndex;
-      const box = boxesRef.current[boxIdx];
-      if (!box) return; // safety
-      const newBoxes = [...boxesRef.current];
-      
-      if (dragOffset.type === 'vertex') {
-        const newPoints = [...box.points];
-        newPoints[dragOffset.index] = { x, y };
-        newBoxes[boxIdx] = { 
-          ...box, 
-          points: newPoints,
-          // Update bounding box
-          x: Math.min(...newPoints.map(p => p.x)),
-          y: Math.min(...newPoints.map(p => p.y)),
-          width: Math.max(...newPoints.map(p => p.x)) - Math.min(...newPoints.map(p => p.x)),
-          height: Math.max(...newPoints.map(p => p.y)) - Math.min(...newPoints.map(p => p.y))
-        };
-      } else if (dragOffset.type === 'move') {
-        if (!box.type || box.type === 'box' || box.type === 'joint') {
-          // Kept on the image, since saving cuts off what sticks out.
-          const { width, height } = canvasRef.current;
-          newBoxes[boxIdx] = {
-            ...box,
-            x: Math.max(0, Math.min(x - dragOffset.dx, width - box.width)),
-            y: Math.max(0, Math.min(y - dragOffset.dy, height - box.height)),
-          };
-        } else if ((box.type === 'polygon' || box.type === 'line') && dragOffset.x !== undefined) {
-          const dx = x - dragOffset.x;
-          const dy = y - dragOffset.y;
-          newBoxes[boxIdx] = {
-            ...box,
-            points: box.points.map(p => ({ x: p.x + dx, y: p.y + dy })),
-            x: box.x + dx,
-            y: box.y + dy
-          };
-          setDragOffset({ ...dragOffset, x, y });
-        }
-      }
-      
-      boxesRef.current = newBoxes;
-      setBoxes(newBoxes);
-      drawCanvas();
+      draftRef.current = { startX: x, startY: y, x, y };
       return;
     }
-
-    if (activeTool === 'polygon' && currentPointsRef.current.length > 0) {
-      cursorPosRef.current = { x, y };
-      if (!animFrameRef.current) {
-        animFrameRef.current = requestAnimationFrame(() => {
-          animFrameRef.current = null;
-          drawCanvas();
-        });
-      }
-      return;
-    }
-
-    if (activeTool === 'ai') {
-      // Vertex drag
-      if (aiDragVertexIdxRef.current >= 0 && aiMaskPolygonRef.current) {
-        if (canvasRef.current) canvasRef.current.style.cursor = 'grabbing';
-        const newPoly = [...aiMaskPolygonRef.current];
-        newPoly[aiDragVertexIdxRef.current] = { x, y };
-        aiMaskPolygonRef.current = newPoly;
-        if (!animFrameRef.current) {
-          animFrameRef.current = requestAnimationFrame(() => {
-            animFrameRef.current = null;
-            drawCanvas();
-          });
-        }
-        return;
-      }
-
-      if (aiIsDrawingBoxRef.current && aiBoxStartRef.current) {
-        const sx = aiBoxStartRef.current.x;
-        const sy = aiBoxStartRef.current.y;
-        aiCurrentBoxRef.current = {
-          x1: Math.min(sx, x), y1: Math.min(sy, y),
-          x2: Math.max(sx, x), y2: Math.max(sy, y),
-        };
-        if (!animFrameRef.current) {
-          animFrameRef.current = requestAnimationFrame(() => {
-            animFrameRef.current = null;
-            drawCanvas();
-          });
-        }
-      } else if (aiIsDrawingPolygonRef.current) {
-        cursorPosRef.current = { x, y };
-        if (!animFrameRef.current) {
-          animFrameRef.current = requestAnimationFrame(() => {
-            animFrameRef.current = null;
-            drawCanvas();
-          });
-        }
-      } else if (aiMaskPolygonRef.current && (aiSubTool === 'fg' || aiSubTool === 'bg')) {
-        // Check for proximity to vertex handles
-        const poly = aiMaskPolygonRef.current;
-        let nearVertex = false;
-        for (let vi = 0; vi < poly.length; vi += 3) {
-          if (Math.hypot(x - poly[vi].x, y - poly[vi].y) < 10) { nearVertex = true; break; }
-        }
-        // Dynamic cursor + hover highlight: change appearance when hovering inside existing mask
-        const insideMask = isPointInPolygon(x, y, aiMaskPolygonRef.current);
-        if (canvasRef.current) canvasRef.current.style.cursor = nearVertex ? 'grab' : 'crosshair';
-        if (insideMask !== aiHoverInsideMaskRef.current) {
-          aiHoverInsideMaskRef.current = insideMask;
-          if (!animFrameRef.current) {
-            animFrameRef.current = requestAnimationFrame(() => {
-              animFrameRef.current = null;
-              drawCanvas();
-            });
-          }
-        }
-      }
-      return;
-    }
-
-    if (!isDrawing) return;
-
-    if (activeTool === 'box' && startPos) {
-      setCurrentBox({ x: startPos.x, y: startPos.y, width: x - startPos.x, height: y - startPos.y });
-      drawCanvas();
-    }
-  };
-
-  const handleMouseUp = (e) => {
-    e.preventDefault();
-
-    // End vertex drag
-    if (aiDragVertexIdxRef.current >= 0) {
-      aiDragVertexIdxRef.current = -1;
-      drawCanvas();
-      return;
-    }
-
-    // Poly is finished via double click or Enter key, but let's allow it to finish via context menu or something later. For now we use double click event.
-    // So for polygon, up does nothing special unless it's select
     if (activeTool === 'select') {
-      setIsDrawing(false);
-      setDragOffset(null);
-      return;
-    }
-
-    if (activeTool === 'ai' && (aiSubTool === 'box' || aiSubTool === 'polygon')) {
-      if (aiSubTool === 'box' && aiIsDrawingBoxRef.current && aiBoxStartRef.current) {
-        aiIsDrawingBoxRef.current = false;
-        const { x, y } = getCanvasCoordinates(e);
-        const startPt = aiBoxStartRef.current;
-        const bw = Math.abs(x - startPt.x);
-        const bh = Math.abs(y - startPt.y);
-        if (bw > 10 && bh > 10) {
-          aiRoughBoxRef.current = {
-            x1: Math.min(startPt.x, x), y1: Math.min(startPt.y, y),
-            x2: Math.max(startPt.x, x), y2: Math.max(startPt.y, y),
-          };
-          aiCurrentBoxRef.current = null;
-          setAiStateVersion(v => v + 1);
-          callSmartSegment();
-        } else {
-          aiCurrentBoxRef.current = null;
-          drawCanvas();
-        }
-        aiBoxStartRef.current = null;
+      // The handles of the selected label come first, also where others cover them.
+      const labels = boxesRef.current;
+      let index = labels[selectedBoxIndex] ? selectedBoxIndex : -1;
+      let grip = index >= 0 ? gripAt(labels[index], x, y) : null;
+      if (!grip || (!grip.handle && grip.corner < 0)) {
+        index = beside ? -1 : labelAt(labels, x, y, 4 * scale);
+        grip = { handle: null, corner: -1 };
       }
+      setSelectedBoxIndex(index);
+      if (index >= 0) dragRef.current = { index, x, y, ...grip, label: labels[index], before: labels, moved: false };
       return;
     }
+    if (beside) return;
 
-    if (activeTool !== 'box') return;
-
-    if (!isDrawing || !startPos || !dataset || !canvasRef.current) {
-      setIsDrawing(false); setStartPos(null); setCurrentBox(null);
-      return;
+    if (activeTool === 'eraser') {
+      const index = labelAt(boxesRef.current, x, y, 4 * scale);
+      if (index >= 0) handleDeleteBox(index);
+    } else if (activeTool === 'ai') {
+      pressWithAi(x, y);
+    } else if (activeTool === 'joint') {
+      addLabel({ type: 'joint', x, y, width: 10, height: 10, class_id: selectedClass, class_name: dataset.classes[selectedClass] });
+    } else if (activeTool === 'polygon') {
+      const points = currentPointsRef.current;
+      if (points.length > 2 && Math.hypot(x - points[0].x, y - points[0].y) < LASSO_REACH * scale) return finishPolygon();
+      const last = points[points.length - 1];
+      // The second press of a double click is not another point.
+      if (!last || Math.hypot(x - last.x, y - last.y) > 3 * scale) currentPointsRef.current = [...points, { x, y }];
+      requestDraw();
     }
-
-    const { x, y } = getCanvasCoordinates(e);
-    const width = x - startPos.x;
-    const height = y - startPos.y;
-
-    // Shorter than this on the screen is a click that slipped. Any other size
-    // is allowed, because small objects need labels too.
-    const slip = Math.max(2, 4 * canvasRef.current.width / canvasRef.current.getBoundingClientRect().width);
-    const drawn = Math.abs(width) >= slip && Math.abs(height) >= slip && fitBox({
-      type: 'box',
-      x: Math.min(startPos.x, x),
-      y: Math.min(startPos.y, y),
-      width: Math.abs(width),
-      height: Math.abs(height),
-      class_id: selectedClass,
-      class_name: dataset.classes?.[selectedClass] || `class_${selectedClass}`,
-    }, canvasRef.current.width, canvasRef.current.height);
-
-    if (drawn) {
-      setBoxHistory(prev => [...prev, boxesRef.current]);
-      const newBoxes = [...boxesRef.current, drawn];
-      boxesRef.current = newBoxes;
-      setBoxes(newBoxes);
-      setTimeout(() => { setCurrentBox(null); drawCanvas(); }, 0);
-    } else {
-      setCurrentBox(null);
-      drawCanvas();
-    }
-    setIsDrawing(false);
-    setStartPos(null);
   };
 
-  const handleDoubleClick = () => {
-    const pts = currentPointsRef.current;
-    if (activeTool === 'polygon' && pts.length > 2) {
-      const className = (dataset.classes && dataset.classes[selectedClass]) ? dataset.classes[selectedClass] : `class_${selectedClass}`;
-      const minX = Math.min(...pts.map(p => p.x));
-      const maxX = Math.max(...pts.map(p => p.x));
-      const minY = Math.min(...pts.map(p => p.y));
-      const maxY = Math.max(...pts.map(p => p.y));
-
-      const newBox = {
-        type: 'polygon',
-        points: [...pts],
-        x: minX,
-        y: minY,
-        width: maxX - minX,
-        height: maxY - minY,
-        class_id: selectedClass,
-        class_name: className
-      };
-
-      setBoxHistory(prev => [...prev, boxesRef.current]);
-      const newBoxes = [...boxesRef.current, newBox];
-      boxesRef.current = newBoxes;
-      setBoxes(newBoxes);
-      setIsDrawing(false);
-      currentPointsRef.current = [];
-      setCurrentPoints([]);
-      cursorPosRef.current = null;
-      drawCanvas();
+  const dragLabel = ({ x, y, width, height }) => {
+    const drag = dragRef.current;
+    const dx = x - drag.x, dy = y - drag.y;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 2 * scaleRef.current) return; // a click, not a drag
+      drag.moved = true;
+      setBoxHistory(prev => [...prev, drag.before]);
+      setUndone([]);
     }
+    const next = drag.corner >= 0 ? moveCorner(drag.label, drag.corner, x, y)
+      : drag.handle ? resizeBox(drag.label, drag.handle, dx, dy, width, height)
+        : moveLabel(drag.label, dx, dy, width, height);
+    showLabels(boxesRef.current.map((label, i) => i === drag.index ? next : label));
+  };
+
+  const handlePointerMove = (e) => {
+    if (!e.isPrimary) return;
+    overPhotoRef.current = true;
+    if (panRef.current) {
+      const dx = e.clientX - panRef.current.x, dy = e.clientY - panRef.current.y;
+      panRef.current = { x: e.clientX, y: e.clientY };
+      setView(now => panBy(now, dx, dy, sizeOf(canvasRef.current)));
+      return;
+    }
+    if (spaceRef.current) return showCursor("grab");
+    const point = pointAt(e);
+    if (!point || annotationType !== 'detection') return showCursor("default");
+    const { x, y } = point;
+    cursorPosRef.current = { x, y };
+
+    if (activeTool === 'select') {
+      if (dragRef.current) return dragLabel(point);
+      const selected = boxesRef.current[selectedBoxIndex];
+      const grip = selected && gripAt(selected, x, y);
+      const under = point.beside ? -1 : labelAt(boxesRef.current, x, y, 4 * scaleRef.current);
+      showCursor(grip?.handle ? `${grip.handle}-resize` : grip?.corner >= 0 ? "grab" : under >= 0 ? "move" : "default");
+      if (under !== hoveredBoxIndex) setHoveredBoxIndex(under);
+      return;
+    }
+    let cursor = "crosshair";
+    if (draftRef.current) {
+      draftRef.current = { ...draftRef.current, x, y };
+    } else if (activeTool === 'ai') {
+      const mask = aiMaskPolygonRef.current;
+      if (aiDragVertexIdxRef.current >= 0 && mask) {
+        cursor = "grabbing";
+        aiMaskPolygonRef.current = mask.map((corner, i) => i === aiDragVertexIdxRef.current ? { x, y } : corner);
+      } else if (aiBoxStartRef.current) {
+        const start = aiBoxStartRef.current;
+        aiCurrentBoxRef.current = {
+          x1: Math.min(start.x, x), y1: Math.min(start.y, y), x2: Math.max(start.x, x), y2: Math.max(start.y, y),
+        };
+      } else if (mask && (aiSubTool === 'fg' || aiSubTool === 'bg')) {
+        if (cornerAt(mask, x, y, 6 * scaleRef.current) >= 0) cursor = "grab";
+        aiHoverInsideMaskRef.current = isInside(x, y, mask);
+      }
+    }
+    showCursor(cursor);
+    requestDraw();
+  };
+
+  const handlePointerUp = (e) => {
+    if (!e.isPrimary) return;
+    if (panRef.current) {
+      panRef.current = null;
+      showCursor(spaceRef.current ? "grab" : "default");
+      return;
+    }
+    dragRef.current = null;
+    aiDragVertexIdxRef.current = -1;
+
+    if (aiBoxStartRef.current) {
+      const frame = aiCurrentBoxRef.current;
+      aiBoxStartRef.current = aiCurrentBoxRef.current = null;
+      startAiFrom(frame?.x1 || 0, frame?.y1 || 0, frame?.x2 || 0, frame?.y2 || 0);
+      return;
+    }
+    if (!draftRef.current) return;
+    const { startX, startY } = draftRef.current;
+    draftRef.current = null;
+    const point = pointAt(e);
+    if (point) {
+      // Shorter than this on the screen is a click that slipped. Any other size
+      // is allowed, because small objects need labels too.
+      const slip = 4 * scaleRef.current;
+      const width = Math.abs(point.x - startX), height = Math.abs(point.y - startY);
+      const drawn = width >= slip && height >= slip && fitBox({
+        type: 'box', x: Math.min(startX, point.x), y: Math.min(startY, point.y), width, height,
+        class_id: selectedClass, class_name: dataset.classes[selectedClass],
+      }, point.width, point.height);
+      if (drawn) addLabel(drawn);
+    }
+    requestDraw();
+  };
+
+  /** The system took the pointer away, for example for a gesture: nothing was finished. */
+  const handlePointerCancel = () => {
+    panRef.current = dragRef.current = draftRef.current = null;
+    aiBoxStartRef.current = aiCurrentBoxRef.current = null;
+    aiDragVertexIdxRef.current = -1;
+    requestDraw();
+  };
+
+  const handlePointerLeave = () => {
+    overPhotoRef.current = false;
+    cursorPosRef.current = null;
+    aiHoverInsideMaskRef.current = false;
+    setHoveredBoxIndex(-1);
+    requestDraw();
+  };
+
+  const handleContextMenu = (e) => {
+    e.preventDefault();
+    const point = activeTool === 'ai' && annotationType === 'detection' && !isImageLoadingRef.current && pointAt(e);
+    if (point && !point.beside) addAiPoint(point.x, point.y, 'bg');
   };
 
   const drawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     const img = imageRef.current;
-    if (!canvas || !img || !img.complete || img.naturalWidth === 0) return;
+    const place = placeOn(canvas, img, viewRef.current);
+    if (!place) return;
 
+    // The canvas is as large as the stage, in the pixels of the screen, so
+    // lines and text stay sharp however far in the photo is zoomed.
+    const density = window.devicePixelRatio || 1;
+    const { width, height } = sizeOf(canvas);
+    const wide = Math.round(width * density), high = Math.round(height * density);
+    if (canvas.width !== wide || canvas.height !== high) {
+      canvas.width = wide;
+      canvas.height = high;
+    }
     const ctx = canvas.getContext('2d');
-
-    // Use cached scale — avoids layout reflow on every call
-    const scale = scaleRef.current || 1;
+    // Everything below is drawn in pixels of the photo; `scale` of them are one pixel of the screen.
+    const scale = scaleRef.current = 1 / place.size;
+    const photo = { width: img.naturalWidth, height: img.naturalHeight };
 
     try {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, wide, high);
+      ctx.setTransform(density * place.size, 0, 0, density * place.size, density * place.left, density * place.top);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, photo.width, photo.height);
       const { brightness, contrast } = displayRef.current;
       ctx.save();
       try {
         if (brightness !== 100 || contrast !== 100) {
           ctx.filter = "brightness(" + brightness + "%) contrast(" + contrast + "%)";
         }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        // Up close, show the real pixels instead of a blur.
+        ctx.imageSmoothingEnabled = place.size < 4;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, photo.width, photo.height);
       } finally {
         ctx.restore();
       }
@@ -1462,94 +1031,85 @@ function AnnotationToolContent() {
       const hoveredBoxIndex = hoveredBoxIndexRef.current;
       const selectedClass = selectedClassRef.current;
 
-      // Draw existing boxes with colored fills using the latest ref state
-      boxesRef.current.forEach((box, index) => {
+      const drawLabel = (box, index) => {
         const color = colorOfClass(box.class_id);
         const isSelected = index === selectedBoxIndex;
         const isHovered = index === hoveredBoxIndex;
 
-        // Increase opacity substantially for selected and slightly for hovered
-        let currentFill = color.fill;
-        if (isSelected) currentFill = currentFill.replace('0.35', '0.85');
-        else if (isHovered) currentFill = currentFill.replace('0.35', '0.65');
-        else currentFill = currentFill.replace('0.35', '0.45');
-        
-        ctx.fillStyle = currentFill;
-        ctx.strokeStyle = isSelected ? '#ffffff' : (isHovered ? `${color.stroke}FF` : color.stroke);
-        ctx.lineWidth = (isSelected ? 3 : (isHovered ? 2.5 : 2)) * scale;
-
-        if (box.type === 'polygon' || box.type === 'line') {
-          if (box.points && box.points.length > 0) {
-            ctx.beginPath();
-            ctx.moveTo(box.points[0].x, box.points[0].y);
-            for (let i = 1; i < box.points.length; i++) {
-              ctx.lineTo(box.points[i].x, box.points[i].y);
-            }
-            if (box.type === 'polygon') ctx.closePath();
-            ctx.fill();
+        // Light enough to see the object, and lightest where its edges are being set.
+        ctx.fillStyle = color.fill.replace('0.35', isSelected ? '0.08' : isHovered ? '0.32' : '0.18');
+        const outline = () => {
+          if (isSelected) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 4 * scale;
             ctx.stroke();
-
-            if (isSelected) {
-              ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-              ctx.lineWidth = 1 * scale;
-              ctx.setLineDash([4 * scale, 4 * scale]);
-              ctx.strokeRect(box.x, box.y, box.width, box.height);
-              ctx.setLineDash([]);
-
-              // Draw vertices for selected polygon
-              box.points.forEach((p, idx) => {
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, 4 * scale, 0, Math.PI * 2);
-                ctx.fillStyle = '#ffffff';
-                ctx.fill();
-                ctx.strokeStyle = color.stroke;
-                ctx.lineWidth = 1.5 * scale;
-                ctx.stroke();
-              });
-            }
           }
-        } else if (box.type === 'joint') {
-          ctx.beginPath();
-          ctx.arc(box.x, box.y, 4 * scale, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.strokeStyle = color.stroke;
+          ctx.lineWidth = (isHovered && !isSelected ? 3 : 2) * scale;
+          if (isSuggestion(box)) ctx.setLineDash([6 * scale, 4 * scale]);
           ctx.stroke();
-        } else {
-          // Semi-transparent fill
-          ctx.fillRect(box.x, box.y, box.width, box.height);
-          // Stroke
-          ctx.strokeRect(box.x, box.y, box.width, box.height);
-        }
+          ctx.setLineDash([]);
+        };
 
-        // Label with background
-        const labelText = box.text ? `${box.class_name}: ${box.text}` : `${box.class_name}`;
-        const fontSize = Math.round(13 * scale);
-        ctx.font = `500 ${fontSize}px Geist, system-ui, sans-serif`;
+        ctx.beginPath();
+        if (box.type === 'joint') {
+          ctx.arc(box.x, box.y, (isSelected ? 6 : 4) * scale, 0, Math.PI * 2);
+        } else if (isBox(box)) {
+          ctx.rect(box.x, box.y, box.width, box.height);
+        } else {
+          (box.points || []).forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+          if (box.type === 'polygon') ctx.closePath();
+        }
+        if (box.type !== 'line') ctx.fill();
+        outline();
+      };
+
+      const drawName = (box) => {
+        const color = colorOfClass(box.class_id);
+        const frame = boundsOf(box);
+        const sure = isSuggestion(box) && box.confidence != null ? ` ${Math.round(box.confidence * 100)}%` : "";
+        const labelText = (box.text ? `${box.class_name}: ${box.text}` : `${box.class_name}`) + sure;
+        ctx.font = `500 ${13 * scale}px Geist, system-ui, sans-serif`;
         const labelWidth = ctx.measureText(labelText).width + 12 * scale;
         const labelHeight = 22 * scale;
-
-        // Label background — clamped so it never clips outside the canvas
+        const lx = Math.max(0, Math.min(frame.x, photo.width - labelWidth));
+        // If too close to the top, inside the box instead of above it.
+        const ly = frame.y < labelHeight ? frame.y : frame.y - labelHeight;
         ctx.fillStyle = color.stroke;
-        const radius = 4 * scale;
-        // Clamp horizontally so label doesn't overflow the right edge
-        const lx = Math.min(box.x, canvas.width - labelWidth);
-        // If too close to top, render label BELOW the top edge instead
-        const aboveBox = box.y - labelHeight;
-        const ly = aboveBox < 0 ? box.y : aboveBox;
-        ctx.beginPath();
-        ctx.moveTo(lx + radius, ly);
-        ctx.lineTo(lx + labelWidth - radius, ly);
-        ctx.quadraticCurveTo(lx + labelWidth, ly, lx + labelWidth, ly + radius);
-        ctx.lineTo(lx + labelWidth, ly + labelHeight);
-        ctx.lineTo(lx, ly + labelHeight);
-        ctx.lineTo(lx, ly + radius);
-        ctx.quadraticCurveTo(lx, ly, lx + radius, ly);
-        ctx.closePath();
-        ctx.fill();
-
-        // Label text (aligned to clamped background position)
+        ctx.fillRect(lx, ly, labelWidth, labelHeight);
         ctx.fillStyle = '#ffffff';
         ctx.fillText(labelText, lx + 6 * scale, ly + labelHeight - 6 * scale);
-      });
+      };
+
+      // What can be dragged to change the shape.
+      const drawGrips = (box) => {
+        const grips = isBox(box)
+          ? [0, 0.5, 1].flatMap(v => [0, 0.5, 1].map(h => [h, v]))
+            .filter(([h, v]) => (h !== 0.5 || box.width > 48 * scale) && (v !== 0.5 || box.height > 48 * scale) && (h !== 0.5 || v !== 0.5))
+            .map(([h, v]) => ({ x: box.x + h * box.width, y: box.y + v * box.height }))
+          : spacedOut(box.points || [], 10 * scale);
+        const size = (isBox(box) ? 8 : 6) * scale;
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = colorOfClass(box.class_id).stroke;
+        ctx.lineWidth = 1.5 * scale;
+        grips.forEach(({ x, y }) => {
+          ctx.fillRect(x - size / 2, y - size / 2, size, size);
+          ctx.strokeRect(x - size / 2, y - size / 2, size, size);
+        });
+      };
+
+      // Names go over all shapes, and the selected label over everything.
+      if (!hiddenRef.current) {
+        const labels = boxesRef.current;
+        const selected = labels[selectedBoxIndex];
+        labels.forEach((box, index) => { if (box !== selected) drawLabel(box, index); });
+        labels.forEach(box => { if (box !== selected) drawName(box); });
+        if (selected) {
+          drawLabel(selected, selectedBoxIndex);
+          drawName(selected);
+          if (activeTool === 'select') drawGrips(selected);
+        }
+      }
 
       // Draw current polygon being drawn (read ref so paint matches clicks before React re-renders)
       const livePoly = currentPointsRef.current;
@@ -1565,7 +1125,7 @@ function AnnotationToolContent() {
         }
         
         // draw to cursor
-        const closeSnapDist = 22 * scale;
+        const closeSnapDist = LASSO_REACH * scale;
         if (cursorPosRef.current) {
           ctx.lineTo(cursorPosRef.current.x, cursorPosRef.current.y);
           // Auto-preview closing line if close enough to start
@@ -1619,9 +1179,9 @@ function AnnotationToolContent() {
           for (let i = 1; i < polygonPts.length; i++) {
             ctx.lineTo(polygonPts[i].x, polygonPts[i].y);
           }
-          if (aiIsDrawingPolygonRef.current && cursorPosRef.current) {
+          if (cursorPosRef.current) {
             ctx.lineTo(cursorPosRef.current.x, cursorPosRef.current.y);
-            if (polygonPts.length >= 3 && Math.hypot(cursorPosRef.current.x - polygonPts[0].x, cursorPosRef.current.y - polygonPts[0].y) < 10 / scale) {
+            if (polygonPts.length >= 3 && Math.hypot(cursorPosRef.current.x - polygonPts[0].x, cursorPosRef.current.y - polygonPts[0].y) < LASSO_REACH * scale) {
               ctx.lineTo(polygonPts[0].x, polygonPts[0].y);
             }
           }
@@ -1672,12 +1232,9 @@ function AnnotationToolContent() {
             ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
             ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
           } else {
-            // 'mask' = filled polygon, 'polygon' = outline only
             ctx.strokeStyle = hoverInside ? '#f87171' : '#8fb0ff';
             ctx.lineWidth = (hoverInside ? 2.5 : 2) * scale;
-            ctx.fillStyle = viewMode === 'polygon'
-              ? 'rgba(143, 176, 255, 0.08)'
-              : (hoverInside ? 'rgba(239, 68, 68, 0.25)' : 'rgba(143, 176, 255, 0.35)');
+            ctx.fillStyle = hoverInside ? 'rgba(239, 68, 68, 0.25)' : 'rgba(143, 176, 255, 0.35)';
             ctx.beginPath();
             ctx.moveTo(maskPolygon[0].x, maskPolygon[0].y);
             for (let i = 1; i < maskPolygon.length; i++) ctx.lineTo(maskPolygon[i].x, maskPolygon[i].y);
@@ -1688,11 +1245,11 @@ function AnnotationToolContent() {
 
           // Vertex handles for drag editing
           const dragIdx = aiDragVertexIdxRef.current;
+          const shown = spacedOut(maskPolygon, 10 * scale);
           for (let vi = 0; vi < maskPolygon.length; vi++) {
             const vp = maskPolygon[vi];
-            // Show all dots if few, or every 2nd if many, to keep it "sharp" but usable
-            if (maskPolygon.length > 100 && vi % 2 !== 0 && dragIdx !== vi) continue;
-            
+            if (!shown.includes(vp) && dragIdx !== vi) continue;
+
             ctx.beginPath();
             ctx.arc(vp.x, vp.y, (dragIdx === vi ? 4 : 2) * scale, 0, Math.PI * 2);
             ctx.fillStyle = dragIdx === vi ? '#f97316' : '#8fb0ff';
@@ -1725,24 +1282,64 @@ function AnnotationToolContent() {
         });
       }
 
-      // Draw current box being drawn
-      if (currentBox && isDrawing && activeTool === 'box') {
-        ctx.strokeStyle = '#8fb0ff';
-        ctx.lineWidth = 2 * scale;
-        ctx.setLineDash([6 * scale, 4 * scale]);
-        ctx.strokeRect(currentBox.x, currentBox.y, currentBox.width, currentBox.height);
-        ctx.fillStyle = 'rgba(143, 176, 255, 0.1)';
-        ctx.fillRect(currentBox.x, currentBox.y, currentBox.width, currentBox.height);
-        ctx.setLineDash([]);
+      if (activeTool === 'box') {
+        const draft = draftRef.current;
+        const cursor = cursorPosRef.current;
+        if (draft) {
+          ctx.strokeStyle = colorOfClass(selectedClass).stroke;
+          ctx.lineWidth = 2 * scale;
+          ctx.strokeRect(draft.startX, draft.startY, draft.x - draft.startX, draft.y - draft.startY);
+        } else if (cursor) {
+          // Guides across the photo, to line up the first corner with the object.
+          for (const [color, line] of [['rgba(0, 0, 0, 0.45)', 3], ['rgba(255, 255, 255, 0.9)', 1]]) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = line * scale;
+            ctx.beginPath();
+            ctx.moveTo(cursor.x, 0);
+            ctx.lineTo(cursor.x, photo.height);
+            ctx.moveTo(0, cursor.y);
+            ctx.lineTo(photo.width, cursor.y);
+            ctx.stroke();
+          }
+        }
       }
     } catch (error) {
       console.error("Error drawing canvas:", error);
     }
-  }, [currentBox, isDrawing]);
+  }, []);
+
+  const requestDraw = useCallback(() => {
+    if (animFrameRef.current) return;
+    animFrameRef.current = requestAnimationFrame(() => {
+      animFrameRef.current = null;
+      drawCanvas();
+    });
+  }, [drawCanvas]);
 
   useEffect(() => {
-    if (canvasRef.current && imageRef.current?.complete) drawCanvas();
-  }, [drawCanvas, boxes, currentPoints, activeTool, hoveredBoxIndex, selectedBoxIndex, currentImageIndex, display]);
+    requestDraw();
+  }, [requestDraw, boxes, activeTool, hoveredBoxIndex, selectedBoxIndex, selectedClass, currentImageIndex, display, view, hidden, aiViewMode]);
+
+  // The stage: scroll or pinch to zoom, and draw again when its size changes.
+  useEffect(() => {
+    if (!stage) return;
+    const zoomWithWheel = (e) => {
+      e.preventDefault();
+      const rect = stage.getBoundingClientRect();
+      // Limited, so one very large step cannot jump from the whole photo to a few pixels.
+      const turned = Math.max(-500, Math.min(500, e.deltaY * (e.deltaMode === 1 ? 16 : 1)));
+      const at = { x: e.clientX - rect.left - rect.width / 2, y: e.clientY - rect.top - rect.height / 2 };
+      // A pinch arrives as a scroll with Ctrl held and much smaller steps.
+      setView(now => zoomAt(now, Math.exp(-turned * (e.ctrlKey ? 0.01 : 0.0025)), at, sizeOf(stage)));
+    };
+    const resized = new ResizeObserver(requestDraw);
+    resized.observe(stage);
+    stage.addEventListener("wheel", zoomWithWheel, { passive: false });
+    return () => {
+      resized.disconnect();
+      stage.removeEventListener("wheel", zoomWithWheel);
+    };
+  }, [stage, requestDraw]);
 
   // Auto-save useEffect moved below handleSaveAnnotations to prevent ReferenceError (TDZ)
 
@@ -1751,7 +1348,8 @@ function AnnotationToolContent() {
 
     // CRITICAL: If the image annotations are still loading from the API,
     // never auto-save since it would overwrite the DB with our temporary empty state!
-    if (isImageLoadingRef.current || saving.current) return false;
+    while (saving.current) await saving.current;
+    if (isImageLoadingRef.current || openImageRef.current !== images[currentImageIndex].id) return false;
     retryStatus.current = statusOverride;
     setSaveStatus("saving");
 
@@ -1775,62 +1373,70 @@ function AnnotationToolContent() {
     }
 
     // Determine status: if override provided use it, otherwise keep current status unless it was 'predicted'/'unlabeled' then promote to 'annotated'
-    let newStatus = statusOverride || reviewStatus;
+    const status = statusRef.current;
+    let newStatus = statusOverride || status;
     const currentBoxesToSave = boxesRef.current;
 
     if (!statusOverride) {
-      if (currentBoxesToSave.length > 0 && (reviewStatus === 'unlabeled' || reviewStatus === 'predicted')) {
+      if (currentBoxesToSave.length > 0 && (status === 'unlabeled' || status === 'predicted')) {
         newStatus = 'annotated';
       } else if (currentBoxesToSave.length === 0) {
-        newStatus = 'unlabeled';
+        // Approving an image with nothing on it says so on purpose. Saving it again keeps that.
+        const approvedEmpty = status === 'reviewed' &&
+          annotationSignature(currentBoxesToSave, status, selectedSplit, annotationType) === savedSnapshotRef.current;
+        if (!approvedEmpty) newStatus = 'unlabeled';
       }
     }
 
-    saving.current = true;
-    try {
-      const response = await fetch(API_ENDPOINTS.ANNOTATIONS.SAVE, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          dataset_id: datasetId,
-          image_id: img.id,
-          image_name: img.filename,
-          width: naturalWidth || 0,
-          height: naturalHeight || 0,
-          boxes: currentBoxesToSave,
-          split: selectedSplit || null,
-          status: newStatus,
-          annotation_type: annotationType
-        })
-      });
+    const send = async () => {
+      try {
+        const response = await fetch(API_ENDPOINTS.ANNOTATIONS.SAVE, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            dataset_id: datasetId,
+            image_id: img.id,
+            image_name: img.filename,
+            width: naturalWidth || 0,
+            height: naturalHeight || 0,
+            boxes: currentBoxesToSave,
+            split: selectedSplit || null,
+            status: newStatus,
+            annotation_type: annotationType
+          })
+        });
 
-      if (response.ok) {
-        savedSnapshotRef.current = annotationSignature(currentBoxesToSave, newStatus, selectedSplit, annotationType);
-        retryStatus.current = null;
-        setSaveStatus('saved');
-        setReviewStatus(newStatus);
-        // Update the status of the current image in the images array
-        setImages(prevImages => prevImages.map((image, idx) =>
-          idx === currentImageIndex ? { ...image, status: newStatus, split: selectedSplit } : image
-        ));
-        const result = await response.json();
-        if (result.progress) setStats(result.progress);
-        else void fetchStats();
-        return true;
-      } else {
+        if (response.ok) {
+          savedSnapshotRef.current = annotationSignature(currentBoxesToSave, newStatus, selectedSplit, annotationType);
+          retryStatus.current = null;
+          setSaveStatus('saved');
+          statusRef.current = newStatus;
+          setReviewStatus(newStatus);
+          // Update the status of the current image in the images array
+          setImages(prevImages => prevImages.map((image, idx) =>
+            idx === currentImageIndex ? { ...image, status: newStatus, split: selectedSplit } : image
+          ));
+          const result = await response.json();
+          if (result.progress) setStats(result.progress);
+          else void fetchStats();
+          return true;
+        } else {
+          setSaveStatus('error');
+          return false;
+        }
+      } catch (error) {
         setSaveStatus('error');
         return false;
+      } finally {
+        saving.current = null;
       }
-    } catch (error) {
-      setSaveStatus('error');
-      return false;
-    } finally {
-      saving.current = false;
-    }
-  }, [datasetId, images, currentImageIndex, dataset, token, reviewStatus, selectedSplit, annotationType, fetchStats]);
+    };
+    saving.current = send();
+    return saving.current;
+  }, [datasetId, images, currentImageIndex, dataset, token, selectedSplit, annotationType, fetchStats]);
 
   // ── Propagate current annotations to all images in the dataset ──────────────
   const handlePropagateToAll = useCallback(async () => {
@@ -1913,71 +1519,187 @@ function AnnotationToolContent() {
   }, [boxes, reviewStatus, selectedSplit, annotationType, saveStatus, datasetId, images, currentImageIndex, handleSaveAnnotations]);
 
   const readyToLeave = async () => {
-    if (loadFailed || !images.length) return true;
-    if (saving.current || isImageLoadingRef.current || saveStatus === "error") return false;
-    if (annotationSignature(boxesRef.current, reviewStatus, selectedSplit, annotationType) === savedSnapshotRef.current) return true;
-    const sent = boxesRef.current;
-    return await handleSaveAnnotations() && sent === boxesRef.current;
+    // While the stored labels are on their way, there is nothing here to lose.
+    if (loadFailed || !images.length || isImageLoadingRef.current) return true;
+    while (saving.current) await saving.current;
+    if (saveStatus !== "error") {
+      if (annotationSignature(boxesRef.current, statusRef.current, selectedSplit, annotationType) === savedSnapshotRef.current) return true;
+      const sent = boxesRef.current;
+      if (await handleSaveAnnotations()) return sent === boxesRef.current;
+    }
+    showToast("The last change is not saved yet. Retry saving first.", "error");
+    return false;
   };
 
-  const handleNavigation = async (direction) => {
-    if (!await readyToLeave()) return;
+  /** The image before (-1) or after (1) this one in the list, also when this one has left the list. */
+  const neighbour = (step) => {
+    if (currentFilteredIndex >= 0) return filteredImages[currentFilteredIndex + step]?.originalIndex;
+    const others = filteredImages.map(img => img.originalIndex);
+    return step > 0 ? others.find(index => index > currentImageIndex) : others.findLast(index => index < currentImageIndex);
+  };
 
-    let nextInternalIndex = -1;
+  const handleNavigation = async (step) => {
+    const target = neighbour(step);
+    if (target !== undefined && await readyToLeave()) setCurrentImageIndex(target);
+  };
 
-    if (direction === 'next') {
-      if (currentFilteredIndex < filteredImages.length - 1) {
-        nextInternalIndex = filteredImages[currentFilteredIndex + 1].originalIndex;
-      }
-    } else {
-      if (currentFilteredIndex > 0) {
-        nextInternalIndex = filteredImages[currentFilteredIndex - 1].originalIndex;
-      }
+  const showLabels = (labels) => {
+    boxesRef.current = labels;
+    setBoxes(labels);
+  };
+
+  /** Every change to the labels that can be undone goes through here. */
+  const changeLabels = (labels) => {
+    const before = boxesRef.current;
+    setBoxHistory(prev => [...prev, before]);
+    setUndone([]);
+    showLabels(labels);
+  };
+
+  const undo = () => {
+    if (activeTool === 'ai' && aiHistoryRef.current.length > 0) return handleAiUndo();
+    if (currentPointsRef.current.length > 0) {
+      currentPointsRef.current = currentPointsRef.current.slice(0, -1);
+      return requestDraw();
     }
+    if (!boxHistory.length) return;
+    const now = boxesRef.current;
+    setUndone(prev => [...prev, now]);
+    showLabels(boxHistory[boxHistory.length - 1]);
+    setBoxHistory(prev => prev.slice(0, -1));
+    setSelectedBoxIndex(-1);
+  };
 
-    if (nextInternalIndex !== -1) {
-      setCurrentImageIndex(nextInternalIndex);
+  const redo = () => {
+    if (!undone.length) return;
+    const now = boxesRef.current;
+    setBoxHistory(prev => [...prev, now]);
+    showLabels(undone[undone.length - 1]);
+    setUndone(prev => prev.slice(0, -1));
+    setSelectedBoxIndex(-1);
+  };
+
+  const copyLabels = () => {
+    setCopiedBoxes(boxes);
+    showToast(`Copied ${boxes.length} label${boxes.length === 1 ? "" : "s"}`);
+  };
+
+  const pasteLabels = () => {
+    changeLabels([...boxesRef.current, ...copiedBoxes]);
+    showToast(`Pasted ${copiedBoxes.length} label${copiedBoxes.length === 1 ? "" : "s"}`);
+  };
+
+  /** Forget the shape being drawn. */
+  const dropDraft = () => {
+    draftRef.current = null;
+    currentPointsRef.current = [];
+    requestDraw();
+  };
+
+  const pickTool = (tool) => {
+    setActiveTool(tool);
+    dropDraft();
+    if (tool !== 'select') setSelectedBoxIndex(-1);
+    setHoveredBoxIndex(-1);
+  };
+
+  /** Select a label and bring it into view. */
+  const chooseLabel = (index) => {
+    if (activeTool !== 'select') pickTool('select');
+    setSelectedBoxIndex(index);
+    const size = sizeOf(canvasRef.current);
+    const place = placeOn(canvasRef.current, imageRef.current, viewRef.current);
+    if (!place || !boxesRef.current[index]) return;
+    const { x, y, width, height } = boundsOf(boxesRef.current[index]);
+    const across = place.left + (x + width / 2) * place.size, down = place.top + (y + height / 2) * place.size;
+    if (across < 0 || down < 0 || across > size.width || down > size.height) {
+      setView(now => panBy(now, size.width / 2 - across, size.height / 2 - down, size));
     }
+  };
+
+  const reviewNext = (labels, after) => {
+    const next = nextSuggestion(labels, after);
+    if (next >= 0) chooseLabel(next);
+    else setSelectedBoxIndex(-1);
+  };
+
+  const acceptLabel = (index) => {
+    if (!isSuggestion(boxesRef.current[index])) return;
+    const next = boxesRef.current.map((label, i) => i === index ? checked(label) : label);
+    changeLabels(next);
+    reviewNext(next, index);
+  };
+
+  const acceptAll = () => {
+    changeLabels(boxesRef.current.map(checked));
+    setSelectedBoxIndex(-1);
   };
 
   const handleDeleteBox = (index) => {
-    setBoxHistory(prev => [...prev, boxesRef.current]);
-    const newBoxes = boxesRef.current.filter((_, i) => i !== index);
-    boxesRef.current = newBoxes;
-    setBoxes(newBoxes);
-    if (selectedBoxIndex === index) {
-      setSelectedBoxIndex(-1);
-    } else if (selectedBoxIndex > index) {
-      setSelectedBoxIndex(selectedBoxIndex - 1);
+    const wasSuggestion = isSuggestion(boxesRef.current[index]);
+    const next = boxesRef.current.filter((_, i) => i !== index);
+    changeLabels(next);
+    setHoveredBoxIndex(-1);
+    if (wasSuggestion && selectedBoxIndex === index) reviewNext(next, index - 1);
+    else if (selectedBoxIndex === index) setSelectedBoxIndex(-1);
+    else if (selectedBoxIndex > index) setSelectedBoxIndex(selectedBoxIndex - 1);
+  };
+
+  const setClassOf = (index, classId) =>
+    changeLabels(boxesRef.current.map((label, i) => i === index ? withClass(label, classId, dataset.classes) : label));
+
+  /** Pick a class to draw with. It also becomes the class of the selected label, or of the whole image. */
+  const chooseClass = (classId) => {
+    setSelectedClass(classId);
+    const name = dataset.classes[classId];
+    if (annotationType === 'classification') {
+      const others = boxesRef.current.filter(label => label.class_name !== name);
+      // The size means nothing here, but the server and the canvas expect one.
+      changeLabels(others.length < boxesRef.current.length ? others
+        : [...others, { x: 50, y: 50, width: 200, height: 50, class_id: classId, class_name: name }]);
+    } else if (boxesRef.current[selectedBoxIndex] && boxesRef.current[selectedBoxIndex].class_id !== classId) {
+      setClassOf(selectedBoxIndex, classId);
     }
+  };
+
+  const saveNow = async () => {
+    if (await handleSaveAnnotations()) showToast("Annotations saved");
+    else showToast("Failed to save", "error");
+  };
+
+  /** Everything on this image is right: accept what is left, mark it reviewed and go on. */
+  const approve = async () => {
+    if (isImageLoadingRef.current) return;
+    const next = neighbour(1);
+    if (boxesRef.current.some(isSuggestion)) acceptAll();
+    if (!await handleSaveAnnotations('reviewed')) return showToast("Failed to save", "error");
+    if (next !== undefined) setCurrentImageIndex(next);
+    else showToast("Approved. That was the last image in this list.");
   };
 
   // The transcription of what is written in the box (a heat number, say).
   // Boxes with text become training samples in an OCR version.
   const handleBoxTextChange = (index, text) => {
-    const newBoxes = boxesRef.current.map((b, i) => {
+    const next = boxesRef.current.map((b, i) => {
       if (i !== index) return b;
-      const next = { ...b };
-      if (text) next.text = text; else delete next.text;
-      return next;
+      const { text: _, ...rest } = b;
+      return text ? { ...rest, text } : rest;
     });
-    boxesRef.current = newBoxes;
-    setBoxes(newBoxes);
+    // One step to undo for each visit to the field, not one for each letter.
+    if (textEditRef.current) showLabels(next);
+    else changeLabels(next);
+    textEditRef.current = true;
   };
 
   const handleClearAllBoxes = () => {
     if (boxesRef.current.length === 0) return;
-    setBoxHistory(prev => [...prev, boxesRef.current]);
-    boxesRef.current = [];
-    setBoxes([]);
+    changeLabels([]);
     setSelectedBoxIndex(-1);
     setHoveredBoxIndex(-1);
     showToast("Cleared all annotations from current image");
   };
 
-  const handleZoom = (delta) => {
-    setZoom(prev => Math.max(0.5, Math.min(3, prev + delta)));
-  };
+  const zoomBy = (factor) => setView(now => zoomAt(now, factor, { x: 0, y: 0 }, sizeOf(canvasRef.current)));
 
   // Calculate counts for filters
   const counts = useMemo(() => images.reduce((acc, img) => {
@@ -2010,16 +1732,6 @@ function AnnotationToolContent() {
   }
 
   const currentImage = images[currentImageIndex];
-
-  const pickTool = (tool) => {
-    setActiveTool(tool);
-    setIsDrawing(false);
-    currentPointsRef.current = [];
-    setCurrentPoints([]);
-    if (["box", "ai", "zeroshot"].includes(tool)) setCurrentBox(null);
-    if (tool === "box") setStartPos(null);
-    if (!["ai", "zeroshot"].includes(tool)) cursorPosRef.current = null;
-  };
 
   const trainAssistant = async () => {
     if (!datasetId) return;
@@ -2096,14 +1808,8 @@ function AnnotationToolContent() {
     }
   };
 
-  const undoLast = () => {
-    const lastState = boxHistory[boxHistory.length - 1];
-    boxesRef.current = lastState;
-    setBoxes(lastState);
-    setBoxHistory(prev => prev.slice(0, -1));
-    showToast('Undone');
-  };
-
+  const toCheck = boxes.filter(isSuggestion).length;
+  const selected = boxes[selectedBoxIndex];
   const group = "border-t px-4 py-5";
   const groupTitle = "mb-2.5 text-sm font-medium";
   const segment = (active) => `min-h-9 flex-1 border-b-2 text-sm font-medium ${active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`;
@@ -2123,7 +1829,7 @@ function AnnotationToolContent() {
           <div className="min-w-0">
             <h1 className="max-w-[44vw] truncate text-[17px] font-semibold leading-tight tracking-[-.03em] lg:max-w-xs">{dataset?.name}</h1>
             <p className="text-sm tabular-nums text-muted-foreground">
-              {currentFilteredIndex + 1} of {filteredImages.length}
+              {currentFilteredIndex >= 0 && `${currentFilteredIndex + 1} of `}{filteredImages.length}
               {filterStatus !== 'all' && <span className="text-primary"> {filterStatus}</span>}
               {selectedSplit && <span className="hidden capitalize sm:inline"> · {selectedSplit}</span>}
             </p>
@@ -2145,7 +1851,7 @@ function AnnotationToolContent() {
           <div role="alert" className="absolute inset-0 z-30 grid place-content-center gap-3 bg-white p-6">
             <p className="mb-3 text-3xl font-semibold tracking-[-.045em]">Could not load annotations</p>
             <Button onClick={() => loadImage(currentImageIndex)}>Retry loading</Button>
-            <Button variant="outline" onClick={() => handleNavigation("next")}>Skip image</Button>
+            <Button variant="outline" onClick={() => handleNavigation(1)}>Skip image</Button>
           </div>
         )}
         {panel && <button aria-label="Close panel" className="absolute inset-0 z-10 bg-navy/50 lg:hidden" onClick={() => setPanel(null)} />}
@@ -2154,18 +1860,10 @@ function AnnotationToolContent() {
           <div className={(panel === "tools" ? "block" : "hidden") + (focus ? "" : " lg:block") +
             " absolute inset-y-0 left-0 z-20 w-[min(300px,86vw)] overflow-y-auto border-r bg-muted lg:relative lg:w-auto"}>
             <div className="p-2">
-              {[
-                ["select", "Select", MousePointer2, "Click or drag a shape to move it"],
-                ["box", "Box", Square, "Drag across an object to draw a box"],
-                ["polygon", "Polygon", Hexagon, "Click around the object, then click the first point"],
-                ["joint", "Keypoint", GitCommit, "Click to place a keypoint"],
-                ["eraser", "Eraser", Eraser, "Click a shape to remove it"],
-                ["ai", "Smart select", Wand2, "Click an object and a model outlines it"],
-                ["zeroshot", "Find by text", TextSearch, "Type a name and a model finds matching objects"],
-              ].map(([id, label, Icon, hint]) => (
+              {TOOLS.map(([id, label, Icon, hint, shortcut]) => (
                 <button key={id} type="button" onClick={() => pickTool(id)} aria-pressed={activeTool === id} title={hint}
                   className={`flex min-h-10 w-full items-center gap-3 rounded px-3 text-left text-[15px] [@media(pointer:coarse)]:min-h-11 ${activeTool === id ? "bg-primary font-medium text-white" : "hover:bg-ice hover:text-deep"}`}>
-                  <Icon size={17} aria-hidden="true" />{label}
+                  <Icon size={17} aria-hidden="true" /><span className="flex-1">{label}</span><kbd className={activeTool === id ? "border-white/40 bg-transparent text-white" : ""}>{shortcut}</kbd>
                 </button>
               ))}
             </div>
@@ -2175,8 +1873,8 @@ function AnnotationToolContent() {
                 <div>
                   <p className={groupTitle}>Smart select</p>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {[['box', 'Box', 'D'], ['polygon', 'Lasso', 'L'], ['fg', 'Include', 'F'], ['bg', 'Exclude', 'B']].map(([id, label, key]) => (
-                      <button key={id} type="button" onClick={() => setAiSubTool(id)} aria-pressed={aiSubTool === id}
+                    {[['fg', 'Include', 'F'], ['bg', 'Exclude', 'B'], ['box', 'Box', 'D'], ['polygon', 'Lasso', 'L']].map(([id, label, key]) => (
+                      <button key={id} type="button" onClick={() => pickAiTool(id)} aria-pressed={aiSubTool === id}
                         className={`flex min-h-10 items-center justify-between gap-2 rounded border px-3 text-sm ${aiSubTool === id ? "border-primary bg-white font-medium text-primary" : "border-input hover:border-primary"}`}>
                         {label}<kbd>{key}</kbd>
                       </button>
@@ -2187,8 +1885,8 @@ function AnnotationToolContent() {
                   {aiProcessing ? "Finding the outline…"
                     : aiMaskPolygonRef.current ? "Ready. Include or exclude areas to refine it, or accept."
                     : aiRoughBoxRef.current ? "Box drawn. Click the object to refine it."
-                    : aiSubTool === 'box' ? "Drag around the object, or choose Include and click it."
-                    : aiSubTool === 'polygon' ? "Click points around the object."
+                    : aiSubTool === 'box' ? "Drag around the object."
+                    : aiSubTool === 'polygon' ? "Click points around the object, then the first one again."
                     : aiSubTool === 'fg' ? "Click the object. Right-click areas to leave out."
                     : "Click areas to leave out."}
                   {(aiPointsRef.current.length > 0 || aiMetadataRef.current?.confidence != null) && (
@@ -2198,13 +1896,11 @@ function AnnotationToolContent() {
                     </span>
                   )}
                 </p>
-                {aiMaskPolygonRef.current && (
-                  <div role="group" aria-label="Show selection as" className="flex border-b">
-                    {[['mask', 'Mask'], ['polygon', 'Outline'], ['box', 'Box']].map(([id, label]) => (
-                      <button key={id} type="button" aria-pressed={aiViewMode === id} onClick={() => { setAiViewMode(id); drawCanvas(); }} className={segment(aiViewMode === id)}>{label}</button>
-                    ))}
-                  </div>
-                )}
+                <div role="group" aria-label="Save the selection as" className="flex border-b">
+                  {[['mask', 'Save outline'], ['box', 'Save box']].map(([id, label]) => (
+                    <button key={id} type="button" aria-pressed={aiViewMode === id} onClick={() => setAiViewMode(id)} className={segment(aiViewMode === id)}>{label}</button>
+                  ))}
+                </div>
                 <div className="flex gap-1.5">
                   <Button size="sm" className="flex-1" onClick={handleAiAccept} disabled={!aiMaskPolygonRef.current || aiProcessing} title="Accept selection (Enter)">Accept</Button>
                   <Button size="sm" variant="outline" onClick={handleAiUndo} disabled={aiHistoryRef.current.length === 0 || aiProcessing}>Undo</Button>
@@ -2214,17 +1910,18 @@ function AnnotationToolContent() {
             ) : activeTool === 'zeroshot' ? (
               <form className={group} onSubmit={e => { e.preventDefault(); handleZeroShot(); }}>
                 <label htmlFor="find-prompt" className={groupTitle + " block"}>Find by text</label>
-                <Input id="find-prompt" value={zeroShotPrompt} onChange={e => setZeroShotPrompt(e.target.value)} placeholder="Such as red shirt" />
+                <Input id="find-prompt" autoFocus maxLength={120} value={zeroShotPrompt} onChange={e => setZeroShotPrompt(e.target.value)} placeholder="Such as red shirt" />
                 <Button type="submit" size="sm" className="mt-2 w-full" disabled={isZeroShotLoading}>{isZeroShotLoading ? "Searching…" : "Find objects"}</Button>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">What it finds gets the class with that name, or the class chosen below.</p>
               </form>
             ) : (
               <p className={group + " text-sm leading-relaxed text-muted-foreground"}>
-                {activeTool === 'polygon' ? "Click around the object. Click the first point to finish." :
+                {activeTool === 'select' && selected ? "Drag a handle to resize it. Choose a class below to change it. Delete removes it." :
+                  activeTool === 'polygon' ? "Click around the object. Click the first point to finish." :
                   activeTool === 'box' ? "Drag across an object to draw a box." :
                     activeTool === 'joint' ? "Click to place a keypoint." :
                       activeTool === 'eraser' ? "Click a shape to remove it." :
-                        "Click or drag a shape to move it."}
+                        "Click a label to move, resize or change it."}
               </p>
             )}
 
@@ -2234,30 +1931,14 @@ function AnnotationToolContent() {
                 {dataset?.classes?.map((cls, idx) => {
                   const color = colorOfClass(idx);
                   const isAssigned = annotationType === 'classification' && boxes.some(b => b.class_name === cls);
-                  const isCurrent = annotationType === 'classification' ? isAssigned : selectedClass === idx;
+                  const isCurrent = annotationType === 'classification' ? isAssigned : (selected?.class_id ?? selectedClass) === idx;
 
                   return (
                     <button
                       key={idx}
                       type="button"
                       aria-pressed={isCurrent}
-                      onClick={() => {
-                        setSelectedClass(idx);
-                        if (annotationType === 'classification') {
-                          // Toggle classification label
-                          if (isAssigned) {
-                            const newBoxes = boxes.filter(b => b.class_name !== cls);
-                            boxesRef.current = newBoxes;
-                            setBoxes(newBoxes);
-                          } else {
-                            // Provide dummy w/h coordinates to prevent errors in drawing/backend, even though backend ignores them
-                            const newBox = { x: 50, y: 50, width: 200, height: 50, class_id: idx, class_name: cls };
-                            const newBoxes = [...boxes, newBox];
-                            boxesRef.current = newBoxes;
-                            setBoxes(newBoxes);
-                          }
-                        }
-                      }}
+                      onClick={() => chooseClass(idx)}
                       className={`flex min-h-10 w-full items-center gap-3 rounded px-3 text-left text-[15px] [@media(pointer:coarse)]:min-h-11 ${isCurrent ? "bg-ice font-medium text-deep" : "hover:bg-ice"}`}
                     >
                       <span aria-hidden="true" className="h-3 w-3 shrink-0" style={{ backgroundColor: color.stroke }} />
@@ -2290,93 +1971,25 @@ function AnnotationToolContent() {
 
           {/* Center - Canvas */}
           <div className="bg-muted relative flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
-            <div ref={containerRef} className="flex-1 flex items-center justify-center p-4 overflow-hidden relative">
+            <div className="relative flex flex-1 items-center justify-center overflow-hidden">
               {currentImage ? (
-                <div className="relative w-full h-full flex items-center justify-center" style={{ transform: `scale(${zoom})`, transition: 'transform 0.2s ease' }}>
-                  <WorkspaceImage
-                    ref={imageRef}
-                    loading="eager"
-                    src={imageUrl}
-                    alt="Annotate"
-                    className="hidden"
-                    onLoad={(e) => {
-                      const canvas = canvasRef.current;
-                      const img = e.target;
-                      if (canvas && img.complete && img.naturalWidth > 0) {
-                        canvas.width = img.naturalWidth;
-                        canvas.height = img.naturalHeight;
-                        canvas.style.maxWidth = '100%';
-                        canvas.style.maxHeight = '100%';
-                        canvas.style.width = 'auto';
-                        canvas.style.height = 'auto';
-                        canvas.style.display = 'block';
-                        canvas.offsetHeight;
-                        setTimeout(() => drawCanvas(), 50);
-                      }
-                    }}
-                    onError={(e) => console.error("Image failed:", e)}
-                  />
+                <>
+                  <WorkspaceImage ref={imageRef} loading="eager" src={imageUrl} alt="" className="hidden"
+                    onLoad={requestDraw} onError={() => showToast("This image could not be shown", "error")} />
                   <canvas
-                    ref={canvasRef}
-                    onDoubleClick={handleDoubleClick}
-                    onMouseDown={(e) => {
-                      if (annotationType === 'detection') handleMouseDown(e);
-                    }}
-                    onMouseMove={(e) => {
-                      if (annotationType === 'detection') handleMouseMove(e);
-                    }}
-                    onMouseUp={(e) => {
-                      if (annotationType === 'detection') handleMouseUp(e);
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      if (activeTool === 'ai' && annotationType === 'detection') {
-                        const { x, y } = getCanvasCoordinates(e);
-                        aiHistoryRef.current = [...aiHistoryRef.current, {
-                          roughBox: aiRoughBoxRef.current ? { ...aiRoughBoxRef.current } : null,
-                          points: [...aiPointsRef.current],
-                          maskPolygon: aiMaskPolygonRef.current,
-                        }];
-                        aiPointsRef.current = [...aiPointsRef.current, { x, y, type: 'bg' }];
-                        setAiStateVersion(v => v + 1);
-                        drawCanvas();
-                        callSmartSegment();
-                      }
-                    }}
-                    onMouseLeave={() => {
-                      if (annotationType === 'detection' && isDrawing && startPos) {
-                        setIsDrawing(false); setStartPos(null); setCurrentBox(null); cursorPosRef.current = null;
-                        setTimeout(() => drawCanvas(), 0);
-                      }
-                      if (annotationType === 'detection' && activeTool === 'polygon' && currentPointsRef.current.length > 0) {
-                        cursorPosRef.current = null;
-                        setTimeout(() => drawCanvas(), 0);
-                      }
-                      if (annotationType === 'detection' && activeTool === 'ai') {
-                        if (aiIsDrawingBoxRef.current) {
-                          aiIsDrawingBoxRef.current = false;
-                          aiCurrentBoxRef.current = null;
-                          aiBoxStartRef.current = null;
-                          setTimeout(() => drawCanvas(), 0);
-                        }
-                        if (aiIsDrawingPolygonRef.current) {
-                          cursorPosRef.current = null;
-                          setTimeout(() => drawCanvas(), 0);
-                        }
-                        // Reset cursor to sub-tool default on leave
-                        if (canvasRef.current) {
-                          canvasRef.current.style.cursor = aiSubTool === 'box' ? 'crosshair' : 'cell';
-                        }
-                      }
-                    }}
-                    className={`bg-white ${annotationType === 'detection'
-                        ? activeTool === 'ai'
-                          ? aiSubTool === 'box' ? 'cursor-crosshair' : 'cursor-cell'
-                          : 'cursor-crosshair'
-                        : 'cursor-default pointer-events-none'}`}
-                    style={{ maxWidth: '100%', maxHeight: '100%', display: 'block' }}
+                    ref={attachCanvas}
+                    aria-label={`Photo ${currentImage.original_name || currentImage.filename}`}
+                    className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onDoubleClick={() => activeTool === 'polygon' && finishPolygon()}
+                    onPointerDown={handlePointerDown}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={handlePointerUp}
+                    onPointerCancel={handlePointerCancel}
+                    onPointerLeave={handlePointerLeave}
+                    onContextMenu={handleContextMenu}
                   />
-                </div>
+                </>
               ) : (
                 <div className="max-w-md">
                   <p className="mb-6 text-[clamp(32px,4vw,52px)] font-semibold leading-none tracking-[-.055em]">
@@ -2387,12 +2000,6 @@ function AnnotationToolContent() {
                 </div>
               )}
             </div>
-
-            {currentImage && <div className="absolute bottom-[136px] right-4 z-20 flex flex-col rounded border border-input bg-white">
-              {[["Zoom in", ZoomIn, () => handleZoom(0.25)], ["Zoom out", ZoomOut, () => handleZoom(-0.25)], ["Reset zoom", Maximize, () => setZoom(1)]].map(([label, Icon, action]) => (
-                <Button key={label} variant="ghost" size="icon" aria-label={label} title={label} onClick={action}><Icon /></Button>
-              ))}
-            </div>}
 
             {/* Bottom Navigation + Thumbnails */}
             {images.length > 0 && (
@@ -2456,9 +2063,17 @@ function AnnotationToolContent() {
 
                 {/* Navigation */}
                 <div className="flex min-h-12 items-center justify-between gap-3 border-t px-2">
-                  <Button onClick={() => handleNavigation('prev')} disabled={currentFilteredIndex <= 0} variant="ghost" size="sm"><ArrowLeft /> Previous</Button>
-                  <span className="min-w-0 truncate text-sm text-muted-foreground">{currentImage?.original_name}</span>
-                  <Button onClick={() => handleNavigation('next')} disabled={currentFilteredIndex >= filteredImages.length - 1} variant="ghost" size="sm">Next <ArrowRight /></Button>
+                  <Button onClick={() => handleNavigation(-1)} disabled={neighbour(-1) === undefined} variant="ghost" size="sm"><ArrowLeft /> Previous</Button>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="hidden min-w-0 truncate text-sm text-muted-foreground sm:inline">{currentImage?.original_name}</span>
+                    {currentImage && <div className="flex shrink-0">
+                      {[["Zoom out (-)", ZoomOut, () => zoomBy(1 / 1.5)], ["Zoom in (+)", ZoomIn, () => zoomBy(1.5)], ["Show the whole photo (0)", Maximize, () => setView(FIT)],
+                        [hidden ? "Show labels (H)" : "Hide labels (H)", hidden ? EyeOff : Eye, () => setHidden(!hidden)]].map(([label, Icon, action]) => (
+                        <Button key={label} variant="ghost" size="icon" aria-label={label} title={label} onClick={action}><Icon /></Button>
+                      ))}
+                    </div>}
+                  </div>
+                  <Button onClick={() => handleNavigation(1)} disabled={neighbour(1) === undefined} variant="ghost" size="sm">Next <ArrowRight /></Button>
                 </div>
               </div>
             )}
@@ -2468,43 +2083,70 @@ function AnnotationToolContent() {
           <div className={(panel === "actions" ? "block" : "hidden") + (focus ? "" : " lg:block") +
             " absolute inset-y-0 right-0 z-20 w-[min(320px,90vw)] overflow-y-auto border-l bg-white lg:relative lg:w-auto"}>
             <div className="space-y-2 p-4">
-              <Button size="lg" className="w-full" onClick={async () => {
-                const success = await handleSaveAnnotations();
-                if (success) showToast("Annotations saved");
-                else showToast("Failed to save", 'error');
-              }}>Save <kbd className="border-white/40 bg-transparent text-white">S</kbd></Button>
-              <Button variant={reviewStatus === 'reviewed' ? "secondary" : "outline"} className="w-full" onClick={() => handleSaveAnnotations('reviewed')}>
-                {reviewStatus === 'reviewed' ? <><Check /> Reviewed</> : "Mark as reviewed"}
-              </Button>
+              <Button size="lg" className="w-full" onClick={approve} title="Everything on this image is right">Approve and next <kbd className="border-white/40 bg-transparent text-white">A</kbd></Button>
+              <Button variant="outline" className="w-full" onClick={saveNow}>Save <kbd>S</kbd></Button>
+              {reviewStatus === 'reviewed' && <p className="flex items-center gap-2 pt-1 text-sm"><Check size={16} aria-hidden="true" /> Approved</p>}
             </div>
 
             <div className="border-t px-4 py-5">
               <div className="flex min-h-9 items-center justify-between">
                 <h2 className="text-lg font-semibold tracking-[-.03em]">Labels <span className="ml-1 font-normal tabular-nums text-muted-foreground">{boxes.length}</span></h2>
-                {boxHistory.length > 0 && <Button variant="ghost" size="sm" onClick={undoLast}><RotateCcw /> Undo</Button>}
+                <div className="-mr-2 flex">
+                  <Button variant="ghost" size="icon" onClick={undo} disabled={!boxHistory.length} aria-label="Undo" title="Undo (Ctrl or ⌘ Z)"><Undo2 /></Button>
+                  <Button variant="ghost" size="icon" onClick={redo} disabled={!undone.length} aria-label="Redo" title="Redo (Ctrl or ⌘ Shift Z)"><Redo2 /></Button>
+                </div>
               </div>
+              {toCheck > 0 && (
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <p className="text-sm tabular-nums text-muted-foreground">{toCheck} to check</p>
+                  <div className="flex gap-1.5">
+                    <Button variant="outline" size="sm" onClick={() => reviewNext(boxes, selectedBoxIndex)} title="Next suggestion (N)">Next <kbd>N</kbd></Button>
+                    <Button variant="outline" size="sm" onClick={acceptAll}>Accept all</Button>
+                  </div>
+                </div>
+              )}
               {boxes.length > 0 ? (
                 <ul className="mt-2 border-t">
                   {boxes.map((box, index) => (
-                    <li key={index} className="flex items-start gap-3 border-b py-3">
-                      <span aria-hidden="true" className="mt-1.5 h-3 w-3 shrink-0" style={{ backgroundColor: colorOfClass(box.class_id).stroke }} />
+                    <li key={index} onPointerEnter={() => setHoveredBoxIndex(index)} onPointerLeave={() => setHoveredBoxIndex(-1)}
+                      className={`-mx-4 flex items-start gap-1.5 border-b px-4 py-2.5 ${selectedBoxIndex === index ? "bg-ice" : ""}`}>
+                      <button type="button" onClick={() => chooseLabel(index)} aria-pressed={selectedBoxIndex === index}
+                        aria-label={`Select ${box.class_name} label ${index + 1}`} title="Select on the photo" className="-ml-2 grid h-8 w-8 shrink-0 place-items-center">
+                        <span aria-hidden="true" className="h-3 w-3" style={{ backgroundColor: colorOfClass(box.class_id).stroke }} />
+                      </button>
                       <div className="min-w-0 flex-1">
-                        <p className="flex items-baseline justify-between gap-2">
-                          <span className="truncate text-[15px] font-medium">{box.class_name}</span>
-                          <span className="shrink-0 text-[13px] tabular-nums text-muted-foreground">{Math.round(box.width)} × {Math.round(box.height)}</span>
-                        </p>
-                        <input
-                          type="text"
-                          value={box.text || ""}
-                          maxLength={64}
-                          onFocus={() => setBoxHistory(prev => [...prev, boxesRef.current])}
-                          onChange={e => handleBoxTextChange(index, e.target.value)}
-                          placeholder="Add text it shows"
-                          aria-label={`Text written in ${box.class_name} box`}
-                          className="mt-0.5 w-full border-b border-transparent bg-transparent py-1 text-sm placeholder:text-muted-foreground hover:border-input focus:border-primary focus:outline-none"
-                        />
+                        <div className="flex min-h-8 items-center justify-between gap-2">
+                          {annotationType === 'classification' ? <span className="truncate text-[15px] font-medium">{box.class_name}</span> : (
+                            <select value={box.class_id} aria-label={`Class of label ${index + 1}`} title="Change the class" onFocus={() => setHoveredBoxIndex(index)}
+                              onChange={e => { setClassOf(index, Number(e.target.value)); e.target.blur(); }}
+                              className="min-w-0 flex-1 cursor-pointer truncate rounded bg-transparent text-[15px] font-medium hover:text-primary">
+                              {/* Every class only in the row in use: long lists in many rows are slow. */}
+                              {index === hoveredBoxIndex || index === selectedBoxIndex
+                                ? dataset.classes.map((name, id) => <option key={id} value={id}>{name}</option>)
+                                : <option value={box.class_id}>{box.class_name}</option>}
+                            </select>
+                          )}
+                          <span className="shrink-0 text-[13px] tabular-nums text-muted-foreground">
+                            {isSuggestion(box) && box.confidence != null ? `${Math.round(box.confidence * 100)}%` : `${Math.round(box.width)} × ${Math.round(box.height)}`}
+                          </span>
+                        </div>
+                        {isSuggestion(box) ? (
+                          <Button variant="link" size="sm" className="h-auto min-h-7 px-0" onClick={() => acceptLabel(index)}><Check /> Accept</Button>
+                        ) : (
+                          <input
+                            type="text"
+                            value={box.text || ""}
+                            maxLength={64}
+                            onFocus={() => { textEditRef.current = false; }}
+                            onChange={e => handleBoxTextChange(index, e.target.value)}
+                            placeholder="Add text it shows"
+                            aria-label={`Text written in ${box.class_name} box`}
+                            className="w-full border-b border-transparent bg-transparent py-1 text-sm placeholder:text-muted-foreground hover:border-input focus:border-primary focus:outline-none"
+                          />
+                        )}
                       </div>
-                      <Button onClick={() => handleDeleteBox(index)} variant="ghost" size="icon" aria-label={`Delete ${box.class_name} label ${index + 1}`} className="-my-1 -mr-2 text-muted-foreground hover:text-destructive"><Trash2 /></Button>
+                      <Button onClick={() => handleDeleteBox(index)} variant="ghost" size="icon" aria-label={`${isSuggestion(box) ? "Reject" : "Delete"} ${box.class_name} label ${index + 1}`}
+                        className="-mr-2 h-8 w-8 text-muted-foreground hover:text-destructive">{isSuggestion(box) ? <X /> : <Trash2 />}</Button>
                     </li>
                   ))}
                 </ul>
@@ -2512,19 +2154,8 @@ function AnnotationToolContent() {
                 <p className="mt-2 border-t py-4 text-[15px] leading-relaxed text-muted-foreground">Nothing labeled on this image. Choose a class and draw on the photo.</p>
               )}
               <div className="mt-4 grid grid-cols-2 gap-2">
-                <Button variant="outline" size="sm" onClick={() => {
-                  setCopiedBoxes(boxes);
-                  showToast(`Copied ${boxes.length} label${boxes.length === 1 ? "" : "s"}`);
-                }}><Copy /> Copy</Button>
-                <Button variant="outline" size="sm" disabled={!copiedBoxes} onClick={() => {
-                  if (copiedBoxes) {
-                    setBoxHistory(prev => [...prev, boxes]);
-                    const merged = [...boxes, ...copiedBoxes];
-                    boxesRef.current = merged;
-                    setBoxes(merged);
-                    showToast(`Pasted ${copiedBoxes.length} label${copiedBoxes.length === 1 ? "" : "s"}`);
-                  }
-                }}><Clipboard /> Paste</Button>
+                <Button variant="outline" size="sm" onClick={copyLabels} disabled={!boxes.length}><Copy /> Copy</Button>
+                <Button variant="outline" size="sm" disabled={!copiedBoxes?.length} onClick={pasteLabels}><Clipboard /> Paste</Button>
               </div>
             </div>
 
@@ -2570,6 +2201,7 @@ function AnnotationToolContent() {
         isOpen={showAutoLabel}
         onClose={() => setShowAutoLabel(false)}
         datasetId={datasetId}
+        classes={dataset.classes}
         images={images}
         onComplete={async () => {
           fetchStats();

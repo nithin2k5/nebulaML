@@ -8,8 +8,10 @@ detectors (RT-DETR, D-FINE, DETR and more) and torchvision backends behind one w
 
 - **Projects**: Each dataset is a project with its own images, annotations,
   versions, models and team
-- **Annotation**: Manual bounding boxes, auto-labelling from an existing model,
-  zero-shot and segment-assisted tools, and propagation across images
+- **Annotation**: Boxes and polygons with zoom, resizing and undo; one-click
+  outlines (SAM 2.1); auto-labelling by class name without training (Grounding
+  DINO) or from an existing model, with suggestions to accept or reject; and
+  propagation across images
 - **Dataset versioning**: Immutable snapshots with their own preprocessing and
   augmentation settings, so a training run is reproducible
 - **Training**: Seefold Detect, YOLO, transformer and torchvision backends, with preflight checks,
@@ -165,8 +167,8 @@ pipeline left to right. Each is also reachable directly via `?tab=<name>`.
 
 1. **Upload** — drag in images, import a ZIP, or extract frames from a video
 2. **Images** — browse, filter and delete what you uploaded
-3. **Annotate** — draw boxes by hand, or auto-label from an existing model and
-   correct the results; `propagate` copies boxes across images, rescaled to
+3. **Annotate** — draw boxes by hand, or auto-label by class name or from an
+   existing model and correct the results; `propagate` copies boxes across images, rescaled to
    each target's dimensions
 4. **Health** — class balance, blur and corruption, scored and tracked across
    snapshots. Duplicates are found two ways, because they are different

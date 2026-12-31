@@ -96,15 +96,19 @@ const content = {
     <Rows items={[
       ["Box", "Drag across an object."],
       ["Polygon", "Click around the object, then click the first point."],
-      ["Smart select", "Mark an object roughly and a model outlines it. Press Enter to accept."],
-      ["Find by text", "Type a name and a model finds matching objects."],
+      ["Smart select", "Click an object and a model outlines it. Click more spots to include or leave out, then press Enter to accept."],
+      ["Find by text", "Type what to look for, such as “red shirt”, and a model suggests boxes."],
       ["Keypoint", "Click to place a point. Points are saved, but no model here trains on them."],
     ]} />
-    <p>You can also label many images at once with a model you already have. It only fills images you have not labeled yourself. Check what it proposes: a model learns from wrong labels as readily as from right ones.</p>
+    <p>To correct a label, choose <b>Select</b> and click it. Drag its handles to resize it, or choose another class to change it.</p>
+    <p>You can also label many images at once: by class name, which needs no training, or with a model you already have. It only fills images you have not labeled yourself.</p>
+    <p>What a model proposes has a dashed line and shows how sure the model is. Press <C>N</C> to go through the proposals, <C>Enter</C> to accept one and <C>Delete</C> to reject it. <C>A</C> accepts the rest, approves the image and opens the next. Do check them: a model learns from wrong labels as readily as from right ones.</p>
     <Heading>Keyboard shortcuts</Heading>
     <Rows items={[
-      ["1 to 9", "Choose a class"], ["S", "Save"], ["← and →", "Previous and next image"],
-      ["Delete", "Remove the last label"], ["Ctrl or ⌘ + Z", "Undo"], ["Ctrl or ⌘ + C, V", "Copy the labels, then paste them on another image"],
+      ["1 to 9", "Choose a class, also for the selected label"], ["A", "Approve the image and open the next"], ["S", "Save"], ["← and →", "Previous and next image"],
+      ["N", "Next suggestion"], ["Enter", "Accept the suggestion"], ["Delete", "Remove the selected label, or the one drawn last"],
+      ["Scroll", "Zoom where the pointer is"], ["Space + drag", "Move the photo"], ["0", "Show the whole photo"], ["H", "Hide or show the labels"],
+      ["Ctrl or ⌘ + Z", "Undo. Add Shift to redo"], ["Ctrl or ⌘ + C, V", "Copy the labels, then paste them on another image"],
       ["Esc", "Cancel the shape you are drawing"], ["?", "Help"],
     ]} />
   </>,

@@ -89,6 +89,7 @@ export const API_ENDPOINTS = {
         MODEL_REGISTRY: `${API_BASE_URL}/api/training/model-registry`,
     },
     SMART: {
+        PREPARE: `${API_BASE_URL}/api/smart/prepare`,
         SEGMENT: `${API_BASE_URL}/api/smart/segment`,
         ZERO_SHOT: `${API_BASE_URL}/api/smart/zero-shot`,
     },

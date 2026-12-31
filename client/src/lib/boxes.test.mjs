@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { colorOfClass, fitBox, labelsFromText, labelsToSave } from "./boxes.js";
+import {
+  FIT, checked, colorOfClass, cornerAt, fitBox, handleAt, labelAt, labelsFromServer, labelsFromText, labelsToSave,
+  moveCorner, moveLabel, nextSuggestion, panBy, placePhoto, polygonLabel, resizeBox, spacedOut, withClass, zoomAt,
+} from "./boxes.js";
 
-const found = [{ bbox: [50, 60, 250, 160], box_width: 200, box_height: 100 }];
+const found = [{ bbox: [50, 60, 250, 160], box_width: 200, box_height: 100, confidence: 0.8 }];
 
 test("found objects are complete labels", () => {
   const [label] = labelsFromText(found, "red shirt", ["person", "bus"], 1);
-  assert.deepEqual(label, { type: "box", x: 50, y: 60, width: 200, height: 100, class_id: 1, class_name: "bus", algo_version: "florence-2" });
+  assert.deepEqual(label, { type: "box", x: 50, y: 60, width: 200, height: 100, class_id: 1, class_name: "bus", confidence: 0.8, suggested: true });
 });
 
 test("text that names a class picks that class", () => {
@@ -39,4 +42,82 @@ test("other shapes and image labels are not touched", () => {
   assert.deepEqual(labelsToSave(shapes, "detection", 5, 5), shapes);
   const label = [{ x: 50, y: 50, width: 200, height: 50, class_id: 1 }];
   assert.equal(labelsToSave(label, "classification", 20, 20), label);
+});
+
+const box = (x, y, width, height, more) => ({ type: "box", x, y, width, height, class_id: 0, class_name: "person", ...more });
+
+test("finding the same object again adds nothing", () => {
+  const first = labelsFromText(found, "bus", ["person", "bus"], 0);
+  assert.equal(labelsFromText(found, "bus", ["person", "bus"], 0, first).length, 0);
+  assert.equal(labelsFromText(found, "person", ["person", "bus"], 0, first).length, 1);
+});
+
+test("a predicted image holds suggestions until a person changes them", () => {
+  const stored = [box(0, 0, 10, 10), box(20, 20, 10, 10)];
+  assert.equal(labelsFromServer(stored, "annotated"), stored);
+  const labels = labelsFromServer(stored, "predicted");
+  assert.ok(labels.every(label => label.suggested));
+  for (const changed of [checked(labels[0]), withClass(labels[0], 1, ["a", "b"]), moveLabel(labels[0], 1, 1, 99, 99), resizeBox(labels[0], "e", 1, 0, 99, 99)])
+    assert.ok(!("suggested" in changed));
+  assert.deepEqual(checked(labels[0]), stored[0]);
+});
+
+test("suggestions are visited in turn", () => {
+  const labels = [box(0, 0, 1, 1), box(0, 0, 1, 1, { suggested: true }), box(0, 0, 1, 1), box(0, 0, 1, 1, { suggested: true })];
+  assert.deepEqual([nextSuggestion(labels), nextSuggestion(labels, 1), nextSuggestion(labels, 3)], [1, 3, 1]);
+  assert.deepEqual([nextSuggestion([labels[1]], 0), nextSuggestion([labels[0]]), nextSuggestion([])], [0, -1, -1]);
+});
+
+test("the smallest label under the pointer is picked", () => {
+  const labels = [box(40, 40, 10, 10), box(0, 0, 100, 100), polygonLabel([{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 0, y: 30 }], 1, ["a", "b"])];
+  assert.equal(labelAt(labels, 45, 45, 3), 0);
+  assert.equal(labelAt(labels, 80, 80, 3), 1);
+  assert.equal(labelAt(labels, 8, 8, 3), 2);
+  assert.equal(labelAt(labels, 28, 28, 3), 1); // in the polygon's frame, but not in its shape
+  assert.equal(labelAt(labels, 150, 50, 3), -1);
+});
+
+test("sides and corners can be grabbed, and the middle still moves the box", () => {
+  const at = (x, y, of = box(100, 100, 60, 60)) => handleAt(of, x, y, 8);
+  assert.deepEqual([at(98, 97), at(130, 104), at(162, 130), at(155, 163), at(130, 130), at(80, 130)], ["nw", "n", "e", "se", null, null]);
+  assert.equal(at(106, 106, box(100, 100, 12, 12)), null);
+  assert.equal(cornerAt([{ x: 0, y: 0 }, { x: 9, y: 0 }], 7, 0, 8), 1);
+});
+
+test("resizing stays on the image and never turns a box inside out", () => {
+  const start = box(10, 10, 20, 20);
+  const { x, y, width, height } = resizeBox(start, "se", 15, -5, 100, 100);
+  assert.deepEqual([x, y, width, height], [10, 10, 35, 15]);
+  assert.deepEqual(resizeBox(start, "nw", -50, 99, 100, 100), { ...start, x: 0, y: 29, width: 30, height: 1 });
+  assert.deepEqual(resizeBox(start, "e", 999, 40, 100, 100), { ...start, width: 90 });
+});
+
+test("moving stops at the edge and keeps the shape", () => {
+  const { x, y, width } = moveLabel(box(10, 10, 20, 20), 500, -500, 100, 100);
+  assert.deepEqual([x, y, width], [80, 0, 20]);
+  const shape = moveLabel(polygonLabel([{ x: 10, y: 10 }, { x: 20, y: 10 }, { x: 10, y: 30 }], 0, ["a"]), -50, 5, 100, 100);
+  assert.deepEqual(shape.points, [{ x: 0, y: 15 }, { x: 10, y: 15 }, { x: 0, y: 35 }]);
+  assert.deepEqual([shape.x, shape.y, shape.width, shape.height], [0, 15, 10, 20]);
+  assert.equal(moveCorner(shape, 1, 40, 15).width, 40);
+});
+
+test("zooming keeps the spot under the pointer, and the photo cannot be lost", () => {
+  const stage = { width: 800, height: 600 }, photo = { width: 4000, height: 2000 };
+  const spot = (view, at) => {
+    const { size, left, top } = placePhoto(view, photo, stage);
+    return [(at.x + stage.width / 2 - left) / size, (at.y + stage.height / 2 - top) / size];
+  };
+  const at = { x: 120, y: -60 };
+  const near = zoomAt(FIT, 5, at, stage);
+  spot(near, at).forEach((value, i) => assert.ok(Math.abs(value - spot(FIT, at)[i]) < 1e-6));
+  assert.deepEqual(zoomAt(near, 0.001, at, stage), FIT);
+  assert.equal(zoomAt(near, 1e9, at, stage).zoom, 30);
+  const { left } = placePhoto(panBy(near, 1e9, 0, stage), photo, stage);
+  assert.ok(left > 0 && left < stage.width / 2 + 100); // its left edge is in sight, not beyond the stage
+});
+
+test("handles on a dense outline are spaced out", () => {
+  const points = Array.from({ length: 100 }, (_, x) => ({ x, y: 0 }));
+  assert.deepEqual(spacedOut(points, 40).map(point => point.x), [0, 40, 80]);
+  assert.deepEqual(spacedOut([], 40), []);
 });
