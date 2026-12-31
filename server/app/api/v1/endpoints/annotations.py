@@ -25,7 +25,7 @@ from fastapi import (
 )
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
-from PIL import Image
+from PIL import Image, ImageOps
 from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
@@ -40,6 +40,7 @@ from app.services.class_manager import ClassOperationError
 # sys.path.append(str(Path(__file__).parent.parent.parent))
 from app.services.database import AnnotationService, DatasetService
 from app.services.dataset_importer import ClassesNeeded, DatasetImporter
+from app.services.zero_shot import BY_NAME, NameFinder, as_phrase
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -1664,6 +1665,8 @@ def _resolve_auto_label_model(
         base = (job.get("config") or {}).get("model_name", "")
         return str(weights), job.get("model_type") or get_backend(base)
 
+    if model_name == BY_NAME:
+        return BY_NAME, BY_NAME
     if model_name not in get_allowed_model_keys():
         raise HTTPException(status_code=400, detail=f"Unknown model '{model_name}'")
     if get_task(model_name) == "ocr":
@@ -1672,22 +1675,61 @@ def _resolve_auto_label_model(
     return model_name, get_backend(model_name)
 
 
-async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_images: list,
-                           model_path: str, model_type: str, confidence: float):
+# Two everyday names of the stock models that end in the name of something else.
+_NOT_WHAT_THEY_END_IN = {"hot dog", "teddy bear"}
+
+
+def _class_for(found: str, classes: List[str]) -> int:
+    """Which class a model's own name for an object belongs to, or -1.
+
+    The same name, or its last words: "cell phone" is a phone. Any shared
+    letters used to count, so a project with the class "car" got every carrot.
+    """
+    if found in classes:
+        return classes.index(found)
+    names = [as_phrase(name) for name in classes]
+    found = as_phrase(found)
+    if found in names:
+        return names.index(found)
+    if found in _NOT_WHAT_THEY_END_IN:
+        return -1
+    ends = [i for i, name in enumerate(names) if name and found.endswith(" " + name)]
+    return max(ends, key=lambda i: len(names[i]), default=-1)
+
+
+def _read_upright(path: Path) -> Image.Image:
+    """The photo as a browser shows it, so that boxes land where they are seen."""
+    with Image.open(path) as photo:
+        return ImageOps.exif_transpose(photo).convert("RGB")
+
+
+def _phrases(sent: Optional[str], classes: List[str]) -> Dict[str, str]:
+    """The words to look for, per class. A class without its own is its name."""
     try:
+        own = json.loads(sent) if sent else {}
+    except ValueError:
+        own = None
+    if not isinstance(own, dict) or not all(isinstance(words, str) for words in own.values()):
+        raise HTTPException(status_code=400, detail="The words to look for could not be read")
+    return {name: own.get(name, "").strip() or name for name in classes}
 
-        from PIL import Image
 
+async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_images: list,
+                           model_path: str, model_type: str, confidence: float,
+                           phrases: Optional[Dict[str, str]] = None):
+    try:
         from app.services.trainer_factory import create_inference
 
         auto_label_jobs[job_id]["status"] = "running"
         auto_label_jobs[job_id]["progress"] = 0
 
-        # This imported app.routes.inference, a module that no longer exists,
-        # so every auto-label job failed on its first line.
-        local_model = await asyncio.to_thread(create_inference, model_path, model_type)
+        if model_type == BY_NAME:
+            local_model = NameFinder(phrases or {})
+        else:
+            local_model = await asyncio.to_thread(create_inference, model_path, model_type)
 
-        count = 0
+        count = skipped = 0
+        problem = None  # what went wrong last
         total_steps = len(target_images)
         current_step = 0
 
@@ -1698,18 +1740,21 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
                 auto_label_jobs[job_id]["progress"] = int((current_step / total_steps) * 100)
                 continue
 
-            # Off the event loop: a model forward pass per image used to stall
-            # every other request for as long as the job ran.
-            detections = await asyncio.to_thread(
-                local_model.predict, str(image_path), conf_threshold=confidence
-            )
+            try:
+                # Off the event loop: a model forward pass per image used to stall
+                # every other request for as long as the job ran.
+                photo = await asyncio.to_thread(_read_upright, image_path)
+                detections = await asyncio.to_thread(local_model.predict, photo, conf_threshold=confidence)
+            except Exception as e:
+                # One damaged photo is no reason to stop labeling the others.
+                logger.warning("Auto-label skipped image %s: %s", img["id"], e)
+                skipped, problem = skipped + 1, e
+                current_step += 1
+                auto_label_jobs[job_id]["progress"] = int((current_step / total_steps) * 100)
+                continue
 
             boxes = []
-            width = 0
-            height = 0
-
-            with Image.open(image_path) as pil_img:
-                width, height = pil_img.size
+            width, height = photo.size
 
             for det in detections:
                 bbox = det["bbox"]
@@ -1718,16 +1763,7 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
                 x = bbox[0]
                 y = bbox[1]
 
-                class_name = det["class_name"]
-                class_id = -1
-
-                if class_name in dataset["classes"]:
-                    class_id = dataset["classes"].index(class_name)
-                else:
-                    for idx, cls in enumerate(dataset["classes"]):
-                        if cls.lower() in class_name.lower():
-                            class_id = idx
-                            break
+                class_id = _class_for(det["class_name"], dataset["classes"])
 
                 if class_id != -1:
                     boxes.append({
@@ -1761,9 +1797,9 @@ async def _auto_label_task(job_id: str, dataset_id: str, dataset: dict, target_i
             current_step += 1
             auto_label_jobs[job_id]["progress"] = int((current_step / total_steps) * 100)
 
-        auto_label_jobs[job_id]["status"] = "completed"
-        auto_label_jobs[job_id]["progress"] = 100
-        auto_label_jobs[job_id]["labeled_count"] = count
+        if problem and skipped == total_steps:
+            raise problem
+        auto_label_jobs[job_id].update(status="completed", progress=100, labeled_count=count, skipped_count=skipped)
 
     except Exception as e:
         logger.error(f"Auto-label task failed: {str(e)}")
@@ -1792,6 +1828,7 @@ async def auto_label_images(
     model_name: str = Form("yolov8n.pt"),
     confidence: float = Form(0.25),
     job_id: Optional[str] = Form(None),
+    prompts: Optional[str] = Form(None),
     current_user: dict = Depends(get_current_user)
 ):
     db_dataset = DatasetService.get_dataset(dataset_id)
@@ -1803,6 +1840,7 @@ async def auto_label_images(
     dataset = db_dataset
 
     model_path, model_type = _resolve_auto_label_model(model_name, job_id, current_user, dataset_id)
+    phrases = _phrases(prompts, dataset["classes"]) if model_type == BY_NAME else None
 
     target_images = []
 
@@ -1828,7 +1866,7 @@ async def auto_label_images(
 
     background_tasks.add_task(
         _auto_label_task,
-        task_job_id, dataset_id, dataset, target_images, model_path, model_type, confidence
+        task_job_id, dataset_id, dataset, target_images, model_path, model_type, confidence, phrases
     )
 
     return {

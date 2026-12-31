@@ -33,7 +33,10 @@ def create_trainer(model_name: str) -> BaseTrainer:
     logger.info("Creating trainer for model '%s' (backend=%s, checkpoint=%s)",
                 model_name, backend, checkpoint)
 
-    if backend == "yolo":
+    if backend == "seefold":
+        from app.services.seefold_trainer import SeefoldTrainer
+        return SeefoldTrainer(checkpoint)
+    elif backend == "yolo":
         from app.services.trainer import YOLOTrainer
         return YOLOTrainer(checkpoint)
     elif backend in TRANSFORMERS_BACKENDS:
@@ -54,14 +57,17 @@ def create_inference(model_path: str, model_type: str = "yolo"):
 
     Args:
         model_path: Path to the model weights file.
-        model_type: Backend type ("yolo", "transformers" or its alias "rtdetr", "torchvision", "ocr").
+        model_type: Backend type ("seefold", "yolo", "transformers" or its alias "rtdetr", "torchvision", "ocr").
 
     Returns:
         A BaseInference implementation.
     """
     logger.info("Creating inference engine (type=%s, path=%s)", model_type, model_path)
 
-    if model_type == "yolo":
+    if model_type == "seefold":
+        from app.services.seefold_inference import SeefoldInference
+        return SeefoldInference(model_path)
+    elif model_type == "yolo":
         from app.services.inference import YOLOInference
         return YOLOInference(model_path)
     elif model_type in TRANSFORMERS_BACKENDS:

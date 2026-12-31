@@ -6,7 +6,13 @@ import { families } from "../data/registry";
 import s from "./models.module.css";
 
 const tasks = [["detect", "Object detection"], ["segment", "Instance segmentation"], ["ocr", "Text recognition"]];
+
+function SeefoldMark(props) {
+  return <svg width="1em" height="1em" viewBox="0 0 36 36" fill="currentColor" {...props}><path d="M11 2h19l-5 9H15l15 14-5 9H6l5-9h10L6 11z" /></svg>;
+}
+
 const backends = {
+  seefold: { name: "Seefold", Icon: SeefoldMark },
   ultralytics: { name: "Ultralytics", Icon: SiUltralytics },
   transformers: { name: "Hugging Face Transformers", Icon: SiHuggingface },
   torchvision: { name: "torchvision", Icon: SiPytorch },

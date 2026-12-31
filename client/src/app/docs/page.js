@@ -96,15 +96,20 @@ const content = {
     <Rows items={[
       ["Box", "Drag across an object."],
       ["Polygon", "Click around the object, then click the first point."],
-      ["Smart select", "Mark an object roughly and a model outlines it. Press Enter to accept."],
-      ["Find by text", "Type a name and a model finds matching objects."],
+      ["Smart select", "Point at an object to see its outline and click to label it, or drag a rough box around it."],
+      ["Find by text", "Type what to look for, such as “red shirt”, and a model suggests boxes."],
       ["Keypoint", "Click to place a point. Points are saved, but no model here trains on them."],
     ]} />
-    <p>You can also label many images at once with a model you already have. It only fills images you have not labeled yourself. Check what it proposes: a model learns from wrong labels as readily as from right ones.</p>
+    <p><b>Smart select</b> is the quickest way to mark most objects. A click suits objects that stand out. Drag a box around those that are crowded, partly hidden or hard to tell from the background. If the outline has only a part or too much, press <C>F</C> for another size, <C>Shift</C>-click what is missing, or right-click what should not be in it. Choose <b>Save box</b> to get a tight box instead of an outline.</p>
+    <p>To correct a label, choose <b>Select</b> and click it. Drag its handles to resize it, or choose another class to change it.</p>
+    <p>You can also label many images at once: by class name, which needs no training, or with a model you already have. It only fills images you have not labeled yourself.</p>
+    <p>What a model proposes has a dashed line and shows how sure the model is. Press <C>N</C> to go through the proposals, <C>Enter</C> to accept one and <C>Delete</C> to reject it. <C>A</C> accepts the rest, approves the image and opens the next. Do check them: a model learns from wrong labels as readily as from right ones.</p>
     <Heading>Keyboard shortcuts</Heading>
     <Rows items={[
-      ["1 to 9", "Choose a class"], ["S", "Save"], ["← and →", "Previous and next image"],
-      ["Delete", "Remove the last label"], ["Ctrl or ⌘ + Z", "Undo"], ["Ctrl or ⌘ + C, V", "Copy the labels, then paste them on another image"],
+      ["1 to 9", "Choose a class, also for the selected label"], ["A", "Approve the image and open the next"], ["S", "Save"], ["← and →", "Previous and next image"],
+      ["N", "Next suggestion"], ["Enter", "Accept the suggestion"], ["Delete", "Remove the selected label, or the one drawn last"],
+      ["Scroll", "Zoom where the pointer is"], ["Space + drag", "Move the photo"], ["0", "Show the whole photo"], ["H", "Hide or show the labels"],
+      ["Ctrl or ⌘ + Z", "Undo. Add Shift to redo"], ["Ctrl or ⌘ + C, V", "Copy the labels, then paste them on another image"],
       ["Esc", "Cancel the shape you are drawing"], ["?", "Help"],
     ]} />
   </>,
@@ -137,7 +142,8 @@ const content = {
       ["Balanced", "YOLOv8 S, up to 100 epochs at 640 px. A sensible first real model."],
       ["Accurate", "YOLOv8 M, up to 300 epochs at 1,024 px. The slowest of the three."],
     ]} />
-    <p>There are {modelCount} models in the <A href="/#models">catalog</A>. Check the license before you build a product: YOLO models are AGPL-3.0, while RT-DETR, D-FINE and the torchvision models have permissive licenses. A project can be set to allow only permissive ones.</p>
+    <p>There are {modelCount} models in the <A href="/#models">catalog</A>. Check the license before you build a product: YOLO models are AGPL-3.0, while Seefold Detect, RT-DETR, D-FINE and the torchvision models have permissive licenses. A project can be set to allow only permissive ones.</p>
+    <p><b>Seefold Detect</b> is our own detector, in three sizes. It has no ready-made weights, so train it on your project before you use it.</p>
     <p>When a run ends, whoever started it gets an email. If the project has a live model, the email says <a href="#safe-upgrades" className={link}>how the new one compares</a>. Two runs can train at the same time on one server.</p>
   </>,
 

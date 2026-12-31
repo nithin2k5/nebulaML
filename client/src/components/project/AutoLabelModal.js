@@ -12,6 +12,7 @@ import {
     DialogFooter
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Choice } from "@/components/ui/page";
 import { Slider } from "@/components/ui/slider";
@@ -25,13 +26,16 @@ import {
 import { toast } from "sonner";
 import { API_ENDPOINTS } from "@/lib/config";
 
-export default function AutoLabelModal({ isOpen, onClose, datasetId, images, onComplete }) {
+const BY_NAME = "by-name"; // the server's name for the model that needs no training
+
+export default function AutoLabelModal({ isOpen, onClose, datasetId, classes, images, onComplete }) {
     const { token } = useAuth();
     const [loading, setLoading] = useState(false);
     const [progress, setProgress] = useState(0);
     const [models, setModels] = useState([]);
-    const [selectedModel, setSelectedModel] = useState("yolov8n.pt");
-    const [confidence, setConfidence] = useState(0.25);
+    const [selectedModel, setSelectedModel] = useState(BY_NAME);
+    const [confidence, setConfidence] = useState(0.3);
+    const [phrases, setPhrases] = useState({}); // class name -> other words to look for
     const [target, setTarget] = useState("unlabeled"); // or "all", which also replaces earlier suggestions
     const count = status => images.filter(image => (image.status || "unlabeled") === status).length;
     const unlabeled = count("unlabeled");
@@ -66,6 +70,7 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, images, onC
             formData.append("image_ids", target);
             formData.append("model_name", selectedModel);
             formData.append("confidence", confidence);
+            if (selectedModel === BY_NAME) formData.append("prompts", JSON.stringify(phrases));
 
             const res = await fetch(API_ENDPOINTS.ANNOTATIONS.AUTO_LABEL, {
                 method: "POST",
@@ -86,7 +91,10 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, images, onC
                             if (statusData.status === "completed") {
                                 clearInterval(interval);
                                 toast.success(`Auto-labeled ${statusData.labeled_count} image${statusData.labeled_count === 1 ? "" : "s"}`, {
-                                    description: "Review them and approve to finalize.",
+                                    position: "top-center", // clear of the buttons on the right
+                                    description: statusData.skipped_count
+                                        ? `${statusData.skipped_count} could not be read and stayed as they were.`
+                                        : "Show the predicted images, then press N to check each suggestion.",
                                 });
                                 setLoading(false);
                                 setProgress(0);
@@ -140,14 +148,32 @@ export default function AutoLabelModal({ isOpen, onClose, datasetId, images, onC
                         <Select value={selectedModel} onValueChange={setSelectedModel}>
                             <SelectTrigger aria-labelledby="auto-model"><SelectValue placeholder="Select model" /></SelectTrigger>
                             <SelectContent>
+                                <SelectItem value={BY_NAME}>Find by class name, no training needed</SelectItem>
                                 <SelectItem value="yolov8n.pt">yolov8n.pt, general purpose (80 everyday objects)</SelectItem>
                                 {models.filter(model => model.name !== "yolov8n.pt").map((model) => (
                                     <SelectItem key={model.name} value={model.name}>{model.name}{model.size > 0 && ` (${(model.size / 1048576).toFixed(1)} MB)`}</SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
-                        <p className="mt-2 text-sm text-muted-foreground">Choose one that already knows classes like yours.</p>
+                        <p className="mt-2 text-sm text-muted-foreground">
+                            {selectedModel === BY_NAME ? "Looks for whatever you describe. Slower than a trained model." : "Choose one that already knows classes like yours."}
+                        </p>
                     </div>
+                    {selectedModel === BY_NAME && (
+                        <div>
+                            <p className="mb-1 text-sm font-medium">What to look for</p>
+                            <p className="mb-2 text-sm text-muted-foreground">Describe a class in plain words if its name is a code or an abbreviation.</p>
+                            <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                                {classes.map(name => (
+                                    <label key={name} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-3 text-[15px]">
+                                        <span className="truncate">{name}</span>
+                                        <Input value={phrases[name] || ""} maxLength={120} disabled={loading} placeholder={name.replace(/[_-]+/g, " ")}
+                                            onChange={e => setPhrases({ ...phrases, [name]: e.target.value })} />
+                                    </label>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     <div>
                         <div className="flex justify-between text-sm font-medium"><span>Confidence</span><span className="tabular-nums">{Math.round(confidence * 100)}%</span></div>
                         <Slider aria-label="Confidence threshold" value={[confidence]} onValueChange={([val]) => setConfidence(val)} min={0.1} max={0.9} step={0.05} />

@@ -1,24 +1,27 @@
 # Seefold
 
 A self-hosted platform for the full object-detection lifecycle: upload, annotate,
-version, train, evaluate, deploy and monitor — with YOLO, Hugging Face transformer
+version, train, evaluate, deploy and monitor — with its own detector, YOLO, Hugging Face transformer
 detectors (RT-DETR, D-FINE, DETR and more) and torchvision backends behind one workflow.
 
 ## 🚀 Features
 
 - **Projects**: Each dataset is a project with its own images, annotations,
   versions, models and team
-- **Annotation**: Manual bounding boxes, auto-labelling from an existing model,
-  zero-shot and segment-assisted tools, and propagation across images
+- **Annotation**: Boxes and polygons with zoom, resizing and undo; one-click
+  outlines (SAM 2.1); auto-labelling by class name without training (Grounding
+  DINO) or from an existing model, with suggestions to accept or reject; and
+  propagation across images
 - **Dataset versioning**: Immutable snapshots with their own preprocessing and
   augmentation settings, so a training run is reproducible
-- **Training**: YOLO, transformer and torchvision backends, with preflight checks,
+- **Training**: Seefold Detect, YOLO, transformer and torchvision backends, with preflight checks,
   a job queue, live metrics, confusion matrices and per-class breakdowns
 - **Model catalogue**: Picking a model fills in its recommended learning rate,
   epochs and batch size. The catalogue:
 
   | Family | Licence | Backend |
   |---|---|---|
+  | Seefold Detect N / S / M | MIT | seefold (this repository) |
   | YOLOv8 / v9 / v10 / 11 (detect, segment) | AGPL-3.0 | ultralytics |
   | RT-DETR, RT-DETRv2, D-FINE | Apache-2.0 | transformers |
   | DETR, Conditional DETR, Deformable DETR, YOLOS | Apache-2.0 | transformers |
@@ -30,6 +33,13 @@ detectors (RT-DETR, D-FINE, DETR and more) and torchvision backends behind one w
   `AutoModelForObjectDetection` path. A model whose architecture the installed
   `transformers` doesn't support (D-FINE and RT-DETRv2 are recent additions)
   is greyed out and refused up front, instead of failing mid-run.
+- **Seefold Detect**: This project's own anchor-free detector, in three sizes
+  (4.5M, 13.9M and 30.5M parameters). It is written from published papers with
+  no Ultralytics code, so it is MIT like the rest of the repository. Training
+  starts from torchvision's ImageNet backbones, downloaded on first use. It
+  ships without COCO weights, so it predicts only after a project has trained
+  it or `server/scripts/pretrain_seefold.py` has been run, and it has no file
+  export yet. See [docs/seefold-detect.md](docs/seefold-detect.md)
 - **Commercial-safe projects**: A project admin can switch a project to
   *commercial-safe models only* (`license_policy: "permissive"`). AGPL models
   are then hidden and refused for training, testing, deployment, export,
@@ -157,8 +167,8 @@ pipeline left to right. Each is also reachable directly via `?tab=<name>`.
 
 1. **Upload** — drag in images, import a ZIP, or extract frames from a video
 2. **Images** — browse, filter and delete what you uploaded
-3. **Annotate** — draw boxes by hand, or auto-label from an existing model and
-   correct the results; `propagate` copies boxes across images, rescaled to
+3. **Annotate** — draw boxes by hand, or auto-label by class name or from an
+   existing model and correct the results; `propagate` copies boxes across images, rescaled to
    each target's dimensions
 4. **Health** — class balance, blur and corruption, scored and tracked across
    snapshots. Duplicates are found two ways, because they are different

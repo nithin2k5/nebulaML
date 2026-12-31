@@ -1,8 +1,7 @@
 import json
 import logging
-import threading
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 import cv2
 import numpy as np
@@ -10,32 +9,12 @@ from fastapi import APIRouter, Depends, Form, HTTPException
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.access import require_role
+from app.services import smart_select
 from app.services.database import DatasetService
-from app.services.zero_shot import zero_shot_predict
+from app.services.zero_shot import DEFAULT_CONFIDENCE, MAX_PHRASE, find_by_name
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-
-# ── SAM model (lazy singleton) ────────────────────────────────────────────────
-
-_SAM_MODEL_NAME = "sam_b.pt"   # ViT-B: ~375 MB, downloaded once automatically
-_sam_model      = None
-_sam_lock       = threading.Lock()
-
-
-def _get_sam():
-    global _sam_model
-    if _sam_model is None:
-        with _sam_lock:
-            if _sam_model is None:
-                try:
-                    from ultralytics import SAM
-                    _sam_model = SAM(_SAM_MODEL_NAME)
-                    logger.info("SAM loaded: %s", _SAM_MODEL_NAME)
-                except Exception as e:
-                    logger.error("SAM load failed — using GrabCut fallback: %s", e)
-    return _sam_model
-
 
 # ── Polygon helpers ───────────────────────────────────────────────────────────
 
@@ -82,15 +61,19 @@ def _contour_to_polygon(contour, max_pts: int = 200, smooth: bool = True):
     return [{"x": int(p[0]), "y": int(p[1])} for p in pts]
 
 
-def _mask_to_response(binary_mask, orig_w, orig_h, algo, smooth_polygon: bool = True):
+def _mask_to_response(binary_mask, orig_w, orig_h, algo, smooth_polygon: bool = True, confidence=None):
+    # Only the part with the object: following outlines through a whole large photo is slow.
+    left, top, wide, high = cv2.boundingRect(binary_mask)
     contours, _ = cv2.findContours(
-        binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        binary_mask[top:top + high, left:left + wide], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE, offset=(left, top))
     if not contours:
         return None
     largest  = max(contours, key=cv2.contourArea)
     bx, by, bw_c, bh_c = cv2.boundingRect(largest)
     polygon  = _contour_to_polygon(largest, smooth=smooth_polygon)
     area_px  = int(cv2.contourArea(largest))
+    if len(polygon) < 3 or not area_px:
+        return None  # a speck or a line is no outline
     return {
         "success":      True,
         "polygon":      polygon,
@@ -99,7 +82,7 @@ def _mask_to_response(binary_mask, orig_w, orig_h, algo, smooth_polygon: bool = 
         "image_height": orig_h,
         "algo_version": algo,
         "area":         area_px,
-        "confidence":   min(1.0, area_px / max(1, orig_w * orig_h * 0.05)),
+        "confidence":   confidence,
     }
 
 
@@ -257,18 +240,62 @@ def _segment_grabcut(img_path, orig_w, orig_h, box_norm,
     return fg_mask
 
 
-# ── Endpoint ──────────────────────────────────────────────────────────────────
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+# Plain functions, so that FastAPI runs them on worker threads. As coroutines
+# they held up every other request while a model was working.
 
-def _require_annotator(dataset_id: str, user: dict) -> None:
-    """These routes read a project's image and answer with what is in it."""
+def _photo(dataset_id: str, image_id: str, user: dict) -> Path:
+    """The photo's file, for people who may label this project."""
     dataset = DatasetService.get_metadata(dataset_id)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     require_role(dataset_id, user["id"], dataset["user_id"], "annotator")
+    image = DatasetService.get_image(dataset_id, image_id)
+    if not image:
+        raise HTTPException(status_code=404, detail="Image not found")
+    path = Path(image["path"])
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Image file missing")
+    return path
+
+
+def _fractions(text: Optional[str], keys: tuple, many: bool):
+    """Positions sent as JSON, each a part of the image's width or height."""
+    if not text:
+        return [] if many else None
+    try:
+        sent = json.loads(text)
+        rows = [{key: min(1.0, max(0.0, float(row[key]))) for key in keys} for row in (sent if many else [sent])]
+    except (ValueError, TypeError, KeyError) as e:
+        raise HTTPException(status_code=400, detail="A point or box could not be read") from e
+    return rows if many else rows[0]
+
+
+@router.post("/prepare")
+def prepare_image(
+    dataset_id: str = Form(...),
+    image_id: str = Form(...),
+    current_user: dict = Depends(get_current_user),
+):
+    """Read a photo before the first click on it, so that click is quick too."""
+    path = _photo(dataset_id, image_id, current_user)
+    try:
+        smart_select.prepare(str(path))
+    except Exception as e:
+        # The click itself has a fallback, so this is no error for the person.
+        logger.error("Smart select could not read the image: %s", e)
+        return {"ready": False}
+    return {"ready": True}
+
+
+def _answer(sizes: List[dict]) -> dict:
+    """The surest outline, together with all of them from small to large."""
+    best = max(range(len(sizes)), key=lambda i: sizes[i]["confidence"] or 0)
+    return {**sizes[best], "sizes": sizes, "size": best}
 
 
 @router.post("/segment")
-async def segment_object(
+def segment_object(
     dataset_id: str       = Form(...),
     image_id:   str       = Form(...),
     x:          float     = Form(0.5),
@@ -276,199 +303,68 @@ async def segment_object(
     box:        Optional[str] = Form(None),
     fg_points:  Optional[str] = Form(None),
     bg_points:  Optional[str] = Form(None),
+    preview:    bool      = Form(False),
     current_user: dict    = Depends(get_current_user)
 ):
-    _require_annotator(dataset_id, current_user)
+    """The outline of what was clicked or boxed, and for one click also its other sizes.
+
+    A preview, for where the pointer rests, never falls back to the slow GrabCut.
+    """
+    img_path = _photo(dataset_id, image_id, current_user)
+    corners = _fractions(box, ("x1", "y1", "x2", "y2"), many=False)
+    on = _fractions(fg_points, ("x", "y"), many=True)
+    beside = _fractions(bg_points, ("x", "y"), many=True)
+
+    if not on and not corners:
+        on = [{"x": x, "y": y}]
+
     try:
-        images   = DatasetService.get_dataset_images(dataset_id)
-        img_data = next((i for i in images if str(i["id"]) == str(image_id)), None)
-        if not img_data:
-            raise HTTPException(status_code=404, detail="Image not found")
-
-        img_path = Path(img_data["path"])
-        if not img_path.exists():
-            raise HTTPException(status_code=404, detail="Image file missing")
-
-        # Get original dimensions
-        probe = cv2.imread(str(img_path))
-        if probe is None:
-            raise HTTPException(status_code=500, detail="Failed to load image")
-        orig_h, orig_w = probe.shape[:2]
-        del probe
-
-        fg_pts_norm = json.loads(fg_points) if fg_points else []
-        bg_pts_norm = json.loads(bg_points) if bg_points else []
-        box_norm    = json.loads(box)        if box        else None
-
-        # ── Convert normalised → absolute pixel coords ────────────────────────
-        box_abs = None
-        if box_norm:
-            box_abs = [
-                box_norm["x1"] * orig_w, box_norm["y1"] * orig_h,
-                box_norm["x2"] * orig_w, box_norm["y2"] * orig_h,
-            ]
-
-        # fg / bg point prompts in absolute coords
-        fg_abs = [[pt["x"] * orig_w, pt["y"] * orig_h] for pt in fg_pts_norm]
-        bg_abs = [[pt["x"] * orig_w, pt["y"] * orig_h] for pt in bg_pts_norm]
-
-        # Fall back to box centre if no explicit click point
-        if not fg_abs and not bg_abs and not box_abs:
-            fg_abs = [[x * orig_w, y * orig_h]]
-
-        all_points = fg_abs + bg_abs
-        all_labels = [1] * len(fg_abs) + [0] * len(bg_abs)
-
-        # ── Try SAM ───────────────────────────────────────────────────────────
-        model = _get_sam()
-        if model is not None:
-            try:
-                results = model(
-                    str(img_path),
-                    bboxes=[box_abs]          if box_abs    else None,
-                    points=[all_points]       if all_points else None,
-                    labels=[all_labels]       if all_labels else None,
-                    verbose=False,
-                )
-
-                if results and results[0].masks is not None and len(results[0].masks.data):
-                    # Pick the mask with the highest predicted IoU score
-                    masks_data = results[0].masks.data  # (N, H, W) tensor
-                    if hasattr(results[0], 'masks') and hasattr(results[0].masks, 'conf') \
-                            and results[0].masks.conf is not None:
-                        best_idx = int(results[0].masks.conf.argmax())
-                    else:
-                        best_idx = 0
-
-                    raw = masks_data[best_idx].cpu().numpy()
-                    binary_mask = (raw > 0.5).astype(np.uint8) * 255
-
-                    # Ensure mask matches original image size
-                    if binary_mask.shape != (orig_h, orig_w):
-                        binary_mask = cv2.resize(
-                            binary_mask, (orig_w, orig_h),
-                            interpolation=cv2.INTER_NEAREST)
-
-                    # Clip to box
-                    if box_abs:
-                        bx1 = max(0, int(box_abs[0]))
-                        by1 = max(0, int(box_abs[1]))
-                        bx2 = min(orig_w, int(box_abs[2]))
-                        by2 = min(orig_h, int(box_abs[3]))
-                        clip = np.zeros_like(binary_mask)
-                        clip[by1:by2, bx1:bx2] = 255
-                        binary_mask = cv2.bitwise_and(binary_mask, clip)
-
-                    # SAM already produces clean masks — skip Gaussian smoothing
-                    # so the polygon hugs the actual object edges
-                    resp = _mask_to_response(binary_mask, orig_w, orig_h, "sam_v1",
-                                            smooth_polygon=False)
-                    if resp:
-                        return resp
-
-                logger.warning("SAM returned no mask — falling back to GrabCut")
-
-            except Exception as sam_err:
-                logger.error("SAM inference failed — falling back to GrabCut: %s", sam_err)
-
-        # ── GrabCut fallback ──────────────────────────────────────────────────
-        fg_mask = _segment_grabcut(
-            img_path, orig_w, orig_h,
-            box_norm, fg_pts_norm, bg_pts_norm, x, y)
-
-        # GrabCut masks are noisy — smoothing is still beneficial here
-        resp = _mask_to_response(fg_mask, orig_w, orig_h, "grabcut_v5", smooth_polygon=True)
-        if resp:
-            return resp
-
-        # Nothing worked — return the raw box as last resort
-        if box_norm:
-            fb_x = int(box_norm["x1"] * orig_w)
-            fb_y = int(box_norm["y1"] * orig_h)
-            fb_w = int((box_norm["x2"] - box_norm["x1"]) * orig_w)
-            fb_h = int((box_norm["y2"] - box_norm["y1"]) * orig_h)
-        else:
-            bs = 40
-            fb_x = max(0, int(x * orig_w) - bs // 2)
-            fb_y = max(0, int(y * orig_h) - bs // 2)
-            fb_w = fb_h = bs
-
-        return {
-            "success": True,
-            "polygon": [
-                {"x": fb_x,        "y": fb_y},
-                {"x": fb_x + fb_w, "y": fb_y},
-                {"x": fb_x + fb_w, "y": fb_y + fb_h},
-                {"x": fb_x,        "y": fb_y + fb_h},
-            ],
-            "box": {"x": fb_x, "y": fb_y, "width": fb_w, "height": fb_h},
-            "image_width": orig_w, "image_height": orig_h,
-            "algo_version": "bbox_fallback",
-            "area": fb_w * fb_h, "confidence": 0.1,
-        }
-
-    except HTTPException:
-        raise
+        found = smart_select.outlines(
+            str(img_path), [corners[key] for key in ("x1", "y1", "x2", "y2")] if corners else None,
+            [[point["x"], point["y"]] for point in on + beside], [1] * len(on) + [0] * len(beside))
+        sizes = []
+        for mask, score in found:
+            height, width = mask.shape
+            mask = mask.astype(np.uint8) * 255
+            size = _mask_to_response(mask, width, height, "sam2.1_b", smooth_polygon=False, confidence=score)
+            if size:
+                sizes.append(size)
+        if sizes:
+            return _answer(sizes)
     except Exception as e:
-        logger.error("Segmentation failed: %s", e)
-        fw = fh = 640
+        logger.error("Smart select failed: %s", e)
+        if preview:
+            raise HTTPException(status_code=503, detail="Smart select is not available") from e
+
+    if not preview:
+        photo = cv2.imread(str(img_path))
+        if photo is None:
+            raise HTTPException(status_code=500, detail="Failed to load image")
+        height, width = photo.shape[:2]
         try:
-            fw, fh = orig_w, orig_h
-        except NameError:
-            pass
-        fx = max(0, int(x * fw) - 25)
-        fy = max(0, int(y * fh) - 25)
-        return {
-            "success": False, "detail": str(e),
-            "polygon": [
-                {"x": fx,      "y": fy},
-                {"x": fx + 50, "y": fy},
-                {"x": fx + 50, "y": fy + 50},
-                {"x": fx,      "y": fy + 50},
-            ],
-            "box": {"x": fx, "y": fy, "width": 50, "height": 50},
-            "algo_version": "error_fallback",
-            "area": 2500, "confidence": 0.1,
-        }
+            mask = _segment_grabcut(img_path, width, height, corners, on, beside, x, y)
+            size = _mask_to_response(mask, width, height, "grabcut_v5")
+            if size:
+                return _answer([size])
+        except Exception as e:
+            logger.error("GrabCut failed: %s", e)
+
+    # Say so. A made-up square around the click used to come back as a result.
+    raise HTTPException(status_code=422, detail="No object found there. Try another spot, or draw a box around it.")
+
 
 @router.post("/zero-shot")
-async def zero_shot_annotation(
+def zero_shot_annotation(
     dataset_id: str = Form(...),
     image_id: str = Form(...),
-    text_prompt: str = Form(...),
+    text_prompt: str = Form(..., max_length=MAX_PHRASE),
     current_user: dict = Depends(get_current_user)
 ):
-    """
-    Zero-shot text-prompt object detection.
-    Pass in a text prompt like 'cars' or 'person in red shirt' and it returns bounding boxes.
-    """
-    _require_annotator(dataset_id, current_user)
+    """Find what a text such as "car" or "red shirt" describes, as boxes with a confidence."""
+    path = _photo(dataset_id, image_id, current_user)
     try:
-        images = DatasetService.get_dataset_images(dataset_id)
-        img_data = next((i for i in images if str(i["id"]) == str(image_id)), None)
-        if not img_data:
-            raise HTTPException(status_code=404, detail="Image not found")
-
-        img_path = Path(img_data["path"])
-        if not img_path.exists():
-            raise HTTPException(status_code=404, detail="Image file missing")
-
-        # Run zero-shot detection using Florence-2
-        logger.info(f"Running zero-shot detection on {image_id} for prompt '{text_prompt}'")
-        detections = zero_shot_predict(str(img_path), text_prompt)
-
-        return {
-            "success": True,
-            "detections": detections,
-            "prompt": text_prompt
-        }
-    except HTTPException:
-        raise
+        detections = find_by_name(str(path), {text_prompt: text_prompt}, DEFAULT_CONFIDENCE)
     except Exception as e:
-        logger.error(f"Zero-shot annotation failed: {e}")
-        return {
-            "success": False,
-            "detail": str(e),
-            "detections": []
-        }
-
+        logger.error("Find by text failed: %s", e)
+        return {"success": False, "detail": "The search did not work", "detections": []}
+    return {"success": True, "detections": detections, "prompt": text_prompt}

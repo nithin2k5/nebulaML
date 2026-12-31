@@ -1,7 +1,5 @@
 """Auto-label resolves the chosen model safely, and the task can actually run."""
 
-import inspect
-
 import pytest
 from fastapi import HTTPException
 
@@ -54,11 +52,104 @@ def test_an_arbitrary_path_is_never_loaded(name):
     assert exc.value.status_code == 400
 
 
-def test_the_task_loads_through_the_backend_factory():
-    source = inspect.getsource(ann._auto_label_task)
-    assert "from app.routes" not in source
-    assert "create_inference" in source
-    assert "asyncio.to_thread(\n                local_model.predict" in source
+# ── the job itself ───────────────────────────────────────────────────────────
+
+@pytest.fixture
+def job(monkeypatch, tmp_path):
+    """Run the job over some photos with a fake model; answers what it saved."""
+    from PIL import Image
+
+    from app.services import trainer_factory
+
+    saved = {}
+    monkeypatch.setattr(ann.AnnotationService, "save_annotation",
+                        lambda **row: saved.update({row["image_id"]: row}) or True)
+
+    async def run(predict, classes, photos=("a",), backend="yolo", exif=None, **more):
+        images = []
+        for name in photos:
+            path = tmp_path / f"{name}.jpg"
+            if name == "damaged":
+                path.write_bytes(b"not a photo")
+            else:
+                Image.new("RGB", (200, 100)).save(path, **({"exif": exif} if exif else {}))
+            images.append({"id": name, "path": str(path), "filename": path.name})
+        model = type("Model", (), {"predict": staticmethod(predict)})()
+        monkeypatch.setattr(trainer_factory, "create_inference", lambda path, kind: model)
+        monkeypatch.setitem(ann.auto_label_jobs, "j", {"dataset_id": "d"})
+        await ann._auto_label_task("j", "d", {"classes": classes}, images, "m.pt", backend, .3, **more)
+        return saved, ann.auto_label_jobs["j"]
+    return run
+
+
+def seen(*names):
+    return lambda image, conf_threshold: [
+        {"class_name": name, "bbox": [1, 2, 11, 22], "confidence": .8} for name in names]
+
+
+@pytest.mark.parametrize("found, classes, expected", [
+    ("car", ["car"], 0),
+    ("carrot", ["car"], -1),
+    ("hot dog", ["dog"], -1),
+    ("teddy bear", ["bear"], -1),
+    ("hot dog", ["dog", "Hot_Dog"], 1),
+    ("cell phone", ["phone"], 0),
+    ("wine glass", ["glass", "wine-glass"], 1),
+    ("person", ["Person"], 0),
+    ("bus", ["car", ""], -1),
+])
+def test_a_name_goes_to_the_class_it_means(found, classes, expected):
+    assert ann._class_for(found, classes) == expected
+
+
+async def test_found_objects_are_stored_as_suggestions(job):
+    saved, state = await job(seen("car", "carrot"), ["car"])
+    assert saved["a"]["status"] == "predicted"
+    assert saved["a"]["boxes"] == [{"x": 1, "y": 2, "width": 10, "height": 20, "class_id": 0,
+                                    "class_name": "car", "confidence": .8}]
+    assert (state["status"], state["labeled_count"]) == ("completed", 1)
+
+
+async def test_a_turned_phone_photo_is_labeled_the_way_it_is_shown(job):
+    from PIL import Image
+
+    sizes = []
+
+    def predict(image, conf_threshold):
+        sizes.append(image.size)
+        return seen("car")(image, conf_threshold)
+
+    exif = Image.Exif()
+    exif[274] = 6
+    saved, _ = await job(predict, ["car"], exif=exif)
+    assert sizes == [(100, 200)] and (saved["a"]["width"], saved["a"]["height"]) == (100, 200)
+
+
+async def test_one_damaged_photo_does_not_stop_the_others(job):
+    saved, state = await job(seen("car"), ["car"], photos=("damaged", "b"))
+    assert list(saved) == ["b"]
+    assert (state["status"], state["labeled_count"], state["skipped_count"]) == ("completed", 1, 1)
+    _, state = await job(seen("car"), ["car"], photos=("damaged",))
+    assert state["status"] == "failed" and state["error"]
+
+
+async def test_finding_by_name_looks_for_the_words_given(job, monkeypatch):
+    asked = []
+    monkeypatch.setattr(ann.NameFinder, "predict",
+                        lambda self, image, conf_threshold: asked.append(self.phrases) or seen("HN")(image, conf_threshold))
+    phrases = ann._phrases('{"HN": " handwritten number ", "bus": "", "gone": "x"}', ["HN", "bus"])
+    saved, _ = await job(None, ["HN", "bus"], backend=ann.BY_NAME, phrases=phrases)
+    assert asked == [{"HN": "handwritten number", "bus": "bus"}]
+    assert saved["a"]["boxes"][0]["class_name"] == "HN"
+
+
+def test_finding_by_name_needs_no_model_and_reads_only_words():
+    assert ann._resolve_auto_label_model(ann.BY_NAME, None, USER) == (ann.BY_NAME, ann.BY_NAME)
+    assert ann._phrases(None, ["bus"]) == {"bus": "bus"}
+    for broken in ("nonsense", "[]", '{"bus": 5}'):
+        with pytest.raises(HTTPException) as refused:
+            ann._phrases(broken, ["bus"])
+        assert refused.value.status_code == 400
 
 
 # ── which images it may touch ────────────────────────────────────────────────

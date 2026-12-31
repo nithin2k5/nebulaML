@@ -1,0 +1,118 @@
+--- a/server/app/services/seefold_model.py
++++ b/server/app/services/seefold_model.py
+@@ -19,6 +19,7 @@
+ Images go in as RGB floats in 0..1; normalisation is part of the model, so the
+ weights carry everything needed to use them.
+ """
++import os
+ from dataclasses import dataclass
+ from pathlib import Path
+ from typing import Dict, List, Optional, Tuple
+@@ -37,6 +38,8 @@
+ from torchvision.ops import batched_nms
+ 
+ STRIDES = (8, 16, 32)
++# EXP_BINS=16 predicts each distance as a distribution over 16 cells.
++BINS = int(os.getenv("EXP_BINS", "0"))
+ MAX_DETECTIONS = 300
+ # Where scripts/pretrain_seefold.py puts a finished <size>.pt. Training starts
+ # from it when it is there, and the size can then predict without training.
+@@ -56,6 +59,9 @@
+     "seefold-n": Size("mobilenet_v3_large", 96, 1),
+     "seefold-s": Size("resnet18", 128, 1),
+     "seefold-m": Size("resnet50", 192, 2),
++    "b0": Size("hgnetv2_b0", 96, 1),
++    "b2": Size("hgnetv2_b2", 128, 1),
++    "b4": Size("hgnetv2_b4", 192, 2),
+ }
+ 
+ 
+@@ -130,7 +136,11 @@
+             stages = (stem, net.layer3, net.layer4)
+             self.channels = (128, 256, 512) if name == "resnet18" else (512, 1024, 2048)
+         else:
+-            raise ValueError(f"Unknown backbone '{name}'")
++            import timm
++            self.net = timm.create_model(name + ".ssld_stage2_ft_in1k", pretrained=pretrained,
++                                         features_only=True, out_indices=(1, 2, 3))
++            self.channels = tuple(self.net.feature_info.channels())
++            stages = ()
+         self.stages = nn.ModuleList(stages)
+         self.frozen_stats = pretrained
+ 
+@@ -145,6 +155,8 @@
+         return self
+ 
+     def forward(self, x):
++        if not len(self.stages):
++            return self.net(x)
+         maps = []
+         for stage in self.stages:
+             x = stage(x)
+@@ -161,7 +173,7 @@
+             ConvUnit(width, width), ConvUnit(width, width), nn.Conv2d(width, num_classes, 1)
+         )
+         self.boxes = nn.Sequential(
+-            ConvUnit(width, width), ConvUnit(width, width), nn.Conv2d(width, 4, 1)
++            ConvUnit(width, width), ConvUnit(width, width), nn.Conv2d(width, 4 * (BINS or 1), 1)
+         )
+         for branch in (self.classes, self.boxes):
+             nn.init.normal_(branch[-1].weight, std=0.01)
+@@ -169,7 +181,7 @@
+         # start at 0.5 would spend the first epochs only unlearning that.
+         nn.init.constant_(self.classes[-1].bias, -4.6)
+         # exp(0.9) is about 2.5 cells to each side, a usable first box.
+-        nn.init.constant_(self.boxes[-1].bias, 0.9)
++        nn.init.constant_(self.boxes[-1].bias, 0.0 if BINS else 0.9)
+ 
+     def forward(self, x):
+         return self.classes(x), self.boxes(x)
+@@ -213,7 +225,7 @@
+         p4 = self.up_to4(self.stride4(p3), mid)
+         p5 = self.up_to5(self.stride5(p4), top)
+ 
+-        logits, boxes, points, strides = [], [], [], []
++        logits, boxes, points, strides, dists = [], [], [], [], []
+         for feature, head, stride in zip((p3, p4, p5), self.heads, STRIDES):
+             scores, raw = head(feature)
+             height, width = feature.shape[-2:]
+@@ -221,12 +233,21 @@
+             xs = (torch.arange(width, device=feature.device, dtype=torch.float32) + 0.5) * stride
+             centres = torch.stack((xs.repeat(height), ys.repeat_interleave(width)), 1)
+             # Full precision: half precision cannot hold exp() of a large box.
+-            distances = raw.flatten(2).transpose(1, 2).float().clamp(max=6.0).exp() * stride
++            raw = raw.flatten(2).transpose(1, 2).float()
++            if BINS:
++                raw = raw.unflatten(-1, (4, BINS))
++                dists.append(raw)
++                distances = (raw.softmax(-1) * torch.arange(BINS, device=raw.device)).sum(-1) * stride
++            else:
++                distances = raw.clamp(max=6.0).exp() * stride
+             logits.append(scores.flatten(2).transpose(1, 2).float())
+             boxes.append(torch.cat((centres - distances[..., :2], centres + distances[..., 2:]), -1))
+             points.append(centres)
+             strides.append(centres.new_full((len(centres),), float(stride)))
+-        return torch.cat(logits, 1), torch.cat(boxes, 1), torch.cat(points), torch.cat(strides)
++        out = torch.cat(logits, 1), torch.cat(boxes, 1), torch.cat(points), torch.cat(strides)
++        if BINS and self.training:
++            out[1].dists = torch.cat(dists, 1)
++        return out
+ 
+ 
+ # ── training targets and loss ────────────────────────────────────────────────
+@@ -308,6 +329,15 @@
+         scale = strides[point_index, None]
+         fit = giou(boxes[i, point_index] / scale, target["boxes"][gt_index] / scale)
+         box_terms = box_terms + ((1 - fit) * score).sum()
++        if BINS:
++            point, box = points[point_index], target["boxes"][gt_index]
++            wanted_at = (torch.cat((point - box[:, :2], box[:, 2:] - point), 1) / scale).clamp(0, BINS - 1.01)
++            low = wanted_at.floor()
++            part = wanted_at - low
++            log = boxes.dists[i, point_index].log_softmax(-1)
++            low = low.long()[..., None]
++            miss = -(log.gather(-1, low)[..., 0] * (1 - part) + log.gather(-1, low + 1)[..., 0] * part)
++            box_terms = box_terms + (miss.mean(-1) * score).sum() * 0.3
+ 
+     # One divisor for the batch: an image with no objects only adds background.
+     total = wanted.sum().clamp(min=1.0)
