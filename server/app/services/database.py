@@ -85,6 +85,16 @@ class DatasetService:
             return cursor.fetchone() is not None
 
     @staticmethod
+    def get_image(dataset_id: str, image_id: str) -> Optional[Dict]:
+        """Where one image of a dataset is stored, or None if it is not there."""
+        with db_cursor(dictionary=True) as cursor:
+            cursor.execute(
+                "SELECT id, filename, path FROM dataset_images WHERE dataset_id = %s AND id = %s",
+                (dataset_id, image_id),
+            )
+            return cursor.fetchone()
+
+    @staticmethod
     def get_metadata(dataset_id: str) -> Optional[Dict]:
         """Load project details without joining images or annotations."""
         try:
