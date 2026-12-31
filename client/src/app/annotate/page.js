@@ -78,6 +78,7 @@ function AnnotationToolContent() {
   const requestNumber = useRef(0);
   const saving = useRef(null); // the save under way, to wait for
   const retryStatus = useRef(null);
+  const approving = useRef(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [focus, setFocus] = useState(false);
   const [panel, setPanel] = useState(null);
@@ -1264,12 +1265,16 @@ function AnnotationToolContent() {
           })
         });
 
+        // The answer can come when the next image is open already, and says nothing about that one.
+        const isOpen = openImageRef.current === img.id;
         if (response.ok) {
-          savedSnapshotRef.current = annotationSignature(currentBoxesToSave, newStatus, selectedSplit, annotationType);
-          retryStatus.current = null;
-          setSaveStatus('saved');
-          statusRef.current = newStatus;
-          setReviewStatus(newStatus);
+          if (isOpen) {
+            savedSnapshotRef.current = annotationSignature(currentBoxesToSave, newStatus, selectedSplit, annotationType);
+            retryStatus.current = null;
+            setSaveStatus('saved');
+            statusRef.current = newStatus;
+            setReviewStatus(newStatus);
+          }
           // Update the status of the current image in the images array
           setImages(prevImages => prevImages.map((image, idx) =>
             idx === currentImageIndex ? { ...image, status: newStatus, split: selectedSplit } : image
@@ -1279,11 +1284,11 @@ function AnnotationToolContent() {
           else void fetchStats();
           return true;
         } else {
-          setSaveStatus('error');
+          if (isOpen) setSaveStatus('error');
           return false;
         }
       } catch (error) {
-        setSaveStatus('error');
+        if (openImageRef.current === img.id) setSaveStatus('error');
         return false;
       } finally {
         saving.current = null;
@@ -1528,13 +1533,21 @@ function AnnotationToolContent() {
 
   /** Everything on this image is right: accept what is left, mark it reviewed and go on. */
   const approve = async () => {
-    if (isImageLoadingRef.current) return;
-    while (aiQueueRef.current) await aiQueueRef.current;
-    const next = neighbour(1);
-    if (boxesRef.current.some(isSuggestion)) acceptAll();
-    if (!await handleSaveAnnotations('reviewed')) return showToast("Failed to save", "error");
-    if (next !== undefined) setCurrentImageIndex(next);
-    else showToast("Approved. That was the last image in this list.");
+    if (isImageLoadingRef.current || approving.current) return;
+    approving.current = true;
+    try {
+      while (aiQueueRef.current) await aiQueueRef.current;
+      const next = neighbour(1);
+      if (boxesRef.current.some(isSuggestion)) acceptAll();
+      if (!await handleSaveAnnotations('reviewed')) return showToast("Failed to save", "error");
+      // Whoever went on labeling during the save is not done here, and leaving would lose that label.
+      const changed = annotationSignature(boxesRef.current, statusRef.current, selectedSplit, annotationType) !== savedSnapshotRef.current;
+      if (changed || draftRef.current || aiQueueRef.current) return;
+      if (next !== undefined) setCurrentImageIndex(next);
+      else showToast("Approved. That was the last image in this list.");
+    } finally {
+      approving.current = false;
+    }
   };
 
   // The transcription of what is written in the box (a heat number, say).
