@@ -45,8 +45,8 @@ export default function AnnotationControls({ focus, setFocus, panel, setPanel, h
             ["Undo / redo", "Ctrl / ⌘ Z, Shift Z"], ["Copy / paste all labels", "Ctrl / ⌘ C / V"],
             ["Zoom", "Scroll or + / −"], ["Show the whole photo", "0"], ["Move the photo", "Space and drag"],
             ["Hide or show labels", "H"], ["Cancel drawing, or deselect", "Esc"],
-            ["Smart select: include, exclude", "F / B"], ["Smart select: box, lasso", "D / L"],
-            ["Smart select: accept, reset", "Enter / R"], ["Show shortcuts", "?"],
+            ["Smart select: label an object", "Click, or drag a box"], ["Smart select: add / leave out a part", "Shift / right click"],
+            ["Smart select: another size", "F"], ["Show shortcuts", "?"],
           ].map(([label, keys]) => (
             <div key={label} className="flex items-center justify-between gap-4 border-b py-2.5 text-[15px] last:border-0">{label}<kbd>{keys}</kbd></div>
           ))}</div>

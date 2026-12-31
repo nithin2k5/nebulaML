@@ -96,10 +96,11 @@ const content = {
     <Rows items={[
       ["Box", "Drag across an object."],
       ["Polygon", "Click around the object, then click the first point."],
-      ["Smart select", "Click an object and a model outlines it. Click more spots to include or leave out, then press Enter to accept."],
+      ["Smart select", "Point at an object to see its outline and click to label it, or drag a rough box around it."],
       ["Find by text", "Type what to look for, such as “red shirt”, and a model suggests boxes."],
       ["Keypoint", "Click to place a point. Points are saved, but no model here trains on them."],
     ]} />
+    <p><b>Smart select</b> is the quickest way to mark most objects. A click suits objects that stand out. Drag a box around those that are crowded, partly hidden or hard to tell from the background. If the outline has only a part or too much, press <C>F</C> for another size, <C>Shift</C>-click what is missing, or right-click what should not be in it. Choose <b>Save box</b> to get a tight box instead of an outline.</p>
     <p>To correct a label, choose <b>Select</b> and click it. Drag its handles to resize it, or choose another class to change it.</p>
     <p>You can also label many images at once: by class name, which needs no training, or with a model you already have. It only fills images you have not labeled yourself.</p>
     <p>What a model proposes has a dashed line and shows how sure the model is. Press <C>N</C> to go through the proposals, <C>Enter</C> to accept one and <C>Delete</C> to reject it. <C>A</C> accepts the rest, approves the image and opens the next. Do check them: a model learns from wrong labels as readily as from right ones.</p>

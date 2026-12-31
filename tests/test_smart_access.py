@@ -8,7 +8,7 @@ from app.api.v1.endpoints import smart_annotation as smart
 
 async def segment(user):
     return smart.segment_object(dataset_id="d", image_id="i", x=0.5, y=0.5, box=None,
-                                fg_points=None, bg_points=None, current_user=user)
+                                fg_points=None, bg_points=None, preview=False, current_user=user)
 
 
 async def find(user):

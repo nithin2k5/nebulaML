@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   FIT, checked, colorOfClass, cornerAt, fitBox, handleAt, labelAt, labelsFromServer, labelsFromText, labelsToSave,
-  moveCorner, moveLabel, nextSuggestion, panBy, placePhoto, polygonLabel, resizeBox, spacedOut, withClass, zoomAt,
+  moveCorner, moveLabel, nextSuggestion, panBy, placePhoto, polygonLabel, resizeBox, spacedOut, withClass, withOutline, isLabeled, zoomAt,
 } from "./boxes.js";
 
 const found = [{ bbox: [50, 60, 250, 160], box_width: 200, box_height: 100, confidence: 0.8 }];
@@ -120,4 +120,25 @@ test("handles on a dense outline are spaced out", () => {
   const points = Array.from({ length: 100 }, (_, x) => ({ x, y: 0 }));
   assert.deepEqual(spacedOut(points, 40).map(point => point.x), [0, 40, 80]);
   assert.deepEqual(spacedOut([], 40), []);
+});
+
+const outlined = { polygon: [{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 40 }], box: { x: 10, y: 10, width: 40, height: 30 }, algo_version: "m", area: 600, confidence: 0.9 };
+
+test("an outline becomes a polygon or the box around it, and keeps what the label had", () => {
+  const label = { class_id: 2, class_name: "car", text: "AB12" };
+  const shape = withOutline(label, outlined, "polygon");
+  assert.equal(shape.type, "polygon");
+  assert.equal(shape.points.length, 3);
+  assert.equal(shape.text, "AB12");
+  const box = withOutline(shape, outlined, "box");
+  assert.deepEqual([box.type, box.points, box.x, box.y, box.width, box.height], ["box", undefined, 10, 10, 40, 30]);
+  assert.equal(box.ai_metadata.confidence, 0.9);
+});
+
+test("an object is labeled when any of its sizes has a label of the class", () => {
+  const whole = { box: { x: 0, y: 0, width: 200, height: 100 } };
+  const labels = [{ type: "box", x: 0, y: 1, width: 200, height: 99, class_id: 1 }];
+  assert.equal(isLabeled([outlined, whole], 1, labels), true);
+  assert.equal(isLabeled([outlined], 1, labels), false);
+  assert.equal(isLabeled([outlined, whole], 0, labels), false);
 });

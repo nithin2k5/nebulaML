@@ -62,14 +62,18 @@ def _contour_to_polygon(contour, max_pts: int = 200, smooth: bool = True):
 
 
 def _mask_to_response(binary_mask, orig_w, orig_h, algo, smooth_polygon: bool = True, confidence=None):
+    # Only the part with the object: following outlines through a whole large photo is slow.
+    left, top, wide, high = cv2.boundingRect(binary_mask)
     contours, _ = cv2.findContours(
-        binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        binary_mask[top:top + high, left:left + wide], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE, offset=(left, top))
     if not contours:
         return None
     largest  = max(contours, key=cv2.contourArea)
     bx, by, bw_c, bh_c = cv2.boundingRect(largest)
     polygon  = _contour_to_polygon(largest, smooth=smooth_polygon)
     area_px  = int(cv2.contourArea(largest))
+    if len(polygon) < 3 or not area_px:
+        return None  # a speck or a line is no outline
     return {
         "success":      True,
         "polygon":      polygon,
@@ -284,6 +288,12 @@ def prepare_image(
     return {"ready": True}
 
 
+def _answer(sizes: List[dict]) -> dict:
+    """The surest outline, together with all of them from small to large."""
+    best = max(range(len(sizes)), key=lambda i: sizes[i]["confidence"] or 0)
+    return {**sizes[best], "sizes": sizes, "size": best}
+
+
 @router.post("/segment")
 def segment_object(
     dataset_id: str       = Form(...),
@@ -293,51 +303,51 @@ def segment_object(
     box:        Optional[str] = Form(None),
     fg_points:  Optional[str] = Form(None),
     bg_points:  Optional[str] = Form(None),
+    preview:    bool      = Form(False),
     current_user: dict    = Depends(get_current_user)
 ):
+    """The outline of what was clicked or boxed, and for one click also its other sizes.
+
+    A preview, for where the pointer rests, never falls back to the slow GrabCut.
+    """
     img_path = _photo(dataset_id, image_id, current_user)
     corners = _fractions(box, ("x1", "y1", "x2", "y2"), many=False)
     on = _fractions(fg_points, ("x", "y"), many=True)
     beside = _fractions(bg_points, ("x", "y"), many=True)
 
-    photo = cv2.imread(str(img_path))
-    if photo is None:
-        raise HTTPException(status_code=500, detail="Failed to load image")
-    height, width = photo.shape[:2]
-    del photo
-
-    def pixels(points: List[dict]) -> List[List[float]]:
-        return [[point["x"] * width, point["y"] * height] for point in points]
-
-    in_pixels = [corners["x1"] * width, corners["y1"] * height,
-                 corners["x2"] * width, corners["y2"] * height] if corners else None
-    clicked, left_out = pixels(on), pixels(beside)
-    if not clicked and not corners:
-        clicked = [[x * width, y * height]]
+    if not on and not corners:
+        on = [{"x": x, "y": y}]
 
     try:
-        found = smart_select.outline(str(img_path), in_pixels, clicked + left_out,
-                                     [1] * len(clicked) + [0] * len(left_out))
-        if found:
-            mask = found[0].astype(np.uint8) * 255
-            if in_pixels:
-                x1, y1, x2, y2 = (int(round(v)) for v in in_pixels)
-                inside = np.zeros_like(mask)
-                inside[y1:y2, x1:x2] = 255
-                mask = cv2.bitwise_and(mask, inside)
-            answer = _mask_to_response(mask, width, height, "sam2.1_b", smooth_polygon=False, confidence=found[1])
-            if answer:
-                return answer
+        found = smart_select.outlines(
+            str(img_path), [corners[key] for key in ("x1", "y1", "x2", "y2")] if corners else None,
+            [[point["x"], point["y"]] for point in on + beside], [1] * len(on) + [0] * len(beside))
+        sizes = []
+        for mask, score in found:
+            height, width = mask.shape
+            mask = mask.astype(np.uint8) * 255
+            size = _mask_to_response(mask, width, height, "sam2.1_b", smooth_polygon=False, confidence=score)
+            if size:
+                sizes.append(size)
+        if sizes:
+            return _answer(sizes)
     except Exception as e:
-        logger.error("Smart select failed, trying GrabCut: %s", e)
+        logger.error("Smart select failed: %s", e)
+        if preview:
+            raise HTTPException(status_code=503, detail="Smart select is not available") from e
 
-    try:
-        mask = _segment_grabcut(img_path, width, height, corners, on, beside, x, y)
-        answer = _mask_to_response(mask, width, height, "grabcut_v5")
-        if answer:
-            return answer
-    except Exception as e:
-        logger.error("GrabCut failed: %s", e)
+    if not preview:
+        photo = cv2.imread(str(img_path))
+        if photo is None:
+            raise HTTPException(status_code=500, detail="Failed to load image")
+        height, width = photo.shape[:2]
+        try:
+            mask = _segment_grabcut(img_path, width, height, corners, on, beside, x, y)
+            size = _mask_to_response(mask, width, height, "grabcut_v5")
+            if size:
+                return _answer([size])
+        except Exception as e:
+            logger.error("GrabCut failed: %s", e)
 
     # Say so. A made-up square around the click used to come back as a result.
     raise HTTPException(status_code=422, detail="No object found there. Try another spot, or draw a box around it.")
