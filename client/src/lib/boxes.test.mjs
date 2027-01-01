@@ -135,6 +135,11 @@ test("an outline becomes a polygon or the box around it, and keeps what the labe
   assert.equal(box.ai_metadata.confidence, 0.9);
 });
 
+test("text gets a box, also where an outline was asked for", () => {
+  const label = withOutline({ class_id: 0 }, { ...outlined, shape: "box", confidence: null }, "polygon");
+  assert.deepEqual([label.type, label.points, label.x, label.width], ["box", undefined, 10, 40]);
+});
+
 test("an object is labeled when any of its sizes has a label of the class", () => {
   const whole = { box: { x: 0, y: 0, width: 200, height: 100 } };
   const labels = [{ type: "box", x: 0, y: 1, width: 200, height: 99, class_id: 1 }];

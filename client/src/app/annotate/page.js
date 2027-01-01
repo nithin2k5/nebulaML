@@ -44,7 +44,7 @@ const TOOLS = [
   ["select", "Select", MousePointer2, "Click a label to move it, resize it or change its class", "V"],
   ["box", "Box", Square, "Drag across an object to draw a box", "B"],
   ["polygon", "Polygon", Hexagon, "Click around the object, then click the first point", "P"],
-  ["ai", "Smart select", Wand2, "Point at an object and click, or drag a box around it", "W"],
+  ["ai", "Smart select", Wand2, "Point at an object or text and click, or drag a box around it", "W"],
   ["zeroshot", "Find by text", TextSearch, "Type a name and a model finds matching objects", "T"],
   ["joint", "Keypoint", GitCommit, "Click to place a keypoint", "K"],
   ["eraser", "Eraser", Eraser, "Click a shape to remove it", "E"],
@@ -1762,7 +1762,7 @@ function AnnotationToolContent() {
                   {aiBusy ? "Finding the outline…"
                     : aiMode === 'add' ? "Click what is missing from the last label."
                     : aiMode === 'cut' ? "Click what should not be in the last label."
-                    : "Click an object, or drag a box around it if a click finds the wrong thing."}
+                    : "Click an object or text, or drag a box around it if a click finds the wrong thing."}
                 </p>
                 <div role="group" aria-label="Save the object as" className="flex border-b">
                   {[['polygon', 'Save outline'], ['box', 'Save box']].map(([id, label]) => (

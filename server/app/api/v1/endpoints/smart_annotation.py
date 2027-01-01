@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.access import require_role
-from app.services import smart_select
+from app.services import smart_select, text_select
 from app.services.database import DatasetService
 from app.services.zero_shot import DEFAULT_CONFIDENCE, MAX_PHRASE, find_by_name
 
@@ -279,18 +279,59 @@ def prepare_image(
 ):
     """Read a photo before the first click on it, so that click is quick too."""
     path = _photo(dataset_id, image_id, current_user)
+    has_text = len(_text_on(path).letters) > 0
     try:
         smart_select.prepare(str(path))
     except Exception as e:
         # The click itself has a fallback, so this is no error for the person.
         logger.error("Smart select could not read the image: %s", e)
-        return {"ready": False}
+        return {"ready": has_text}
     return {"ready": True}
 
 
-def _answer(sizes: List[dict]) -> dict:
-    """The surest outline, together with all of them from small to large."""
-    best = max(range(len(sizes)), key=lambda i: sizes[i]["confidence"] or 0)
+def _text_on(path: Path) -> text_select.Page:
+    try:
+        return text_select.page_of(str(path))
+    except Exception as e:
+        logger.error("Could not look for text: %s", e)
+        return text_select.Page()
+
+
+def _frame(rect: text_select.Rect, page: text_select.Page) -> dict:
+    """Text as an answer: a frame, and no confidence, as no model was asked."""
+    left, top, right, bottom = rect
+    return {
+        "success": True,
+        "shape": "box",
+        "polygon": [{"x": x, "y": y} for x, y in ((left, top), (right, top), (right, bottom), (left, bottom))],
+        "box": {"x": left, "y": top, "width": right - left, "height": bottom - top},
+        "image_width": page.width,
+        "image_height": page.height,
+        "algo_version": "text_v1",
+        "area": (right - left) * (bottom - top),
+        "confidence": None,
+    }
+
+
+def _holds(size: dict, text: dict) -> bool:
+    """Whether this outline is of something larger that the text is on, such as a button."""
+    outer, inner = size["box"], text["box"]
+    wide = min(outer["x"] + outer["width"], inner["x"] + inner["width"]) - max(outer["x"], inner["x"])
+    high = min(outer["y"] + outer["height"], inner["y"] + inner["height"]) - max(outer["y"], inner["y"])
+    return max(0, wide) * max(0, high) > 0.9 * text["area"] and size["area"] > 1.3 * text["area"]
+
+
+def _is_all(size: dict) -> bool:
+    """Whether this outline reaches all four sides of the picture."""
+    box, wide, high = size["box"], size["image_width"], size["image_height"]
+    return (box["x"] <= 0.01 * wide and box["x"] + box["width"] >= 0.99 * wide
+            and box["y"] <= 0.01 * high and box["y"] + box["height"] >= 0.99 * high)
+
+
+def _answer(sizes: List[dict], best: Optional[int] = None) -> dict:
+    """The surest outline, or this one, together with all of them from small to large."""
+    if best is None:
+        best = max(range(len(sizes)), key=lambda i: sizes[i]["confidence"] or 0)
     return {**sizes[best], "sizes": sizes, "size": best}
 
 
@@ -308,7 +349,8 @@ def segment_object(
 ):
     """The outline of what was clicked or boxed, and for one click also its other sizes.
 
-    A preview, for where the pointer rests, never falls back to the slow GrabCut.
+    On a screenshot or a scan, a click on text selects that text. A preview, for
+    where the pointer rests, never falls back to the slow GrabCut.
     """
     img_path = _photo(dataset_id, image_id, current_user)
     corners = _fractions(box, ("x1", "y1", "x2", "y2"), many=False)
@@ -317,6 +359,15 @@ def segment_object(
 
     if not on and not corners:
         on = [{"x": x, "y": y}]
+
+    page = _text_on(img_path)
+    has_text = len(page.letters) > 0
+    spots = [[[point["x"] * page.width, point["y"] * page.height] for point in points] for points in (on, beside)]
+    frame = corners and (corners["x1"] * page.width, corners["y1"] * page.height, corners["x2"] * page.width, corners["y2"] * page.height)
+    text = [_frame(rect, page) for rect in text_select.select(page, frame, *spots)]
+    one_click = not corners and len(on) == 1 and not beside
+    if text and not one_click:
+        return _answer(text)
 
     try:
         found = smart_select.outlines(
@@ -329,14 +380,21 @@ def segment_object(
             size = _mask_to_response(mask, width, height, "sam2.1_b", smooth_polygon=False, confidence=score)
             if size:
                 sizes.append(size)
+        if has_text and not corners:
+            # To the model, the paper is a thing too. Nobody clicks to select that.
+            sizes = [size for size in sizes if not _is_all(size)]
+        if text:
+            return _answer(text + [size for size in sizes if _holds(size, text[-1])], best=len(text) - 1)
         if sizes:
             return _answer(sizes)
     except Exception as e:
         logger.error("Smart select failed: %s", e)
+        if text:
+            return _answer(text, best=len(text) - 1)
         if preview:
             raise HTTPException(status_code=503, detail="Smart select is not available") from e
 
-    if not preview:
+    if not preview and not (has_text and not corners):
         photo = cv2.imread(str(img_path))
         if photo is None:
             raise HTTPException(status_code=500, detail="Failed to load image")

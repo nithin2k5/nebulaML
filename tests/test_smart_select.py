@@ -48,7 +48,9 @@ def predictor(monkeypatch):
 @pytest.fixture
 def photo(tmp_path):
     def make(name="a.png", shade=1):
-        Image.new("RGB", (60, 40), (shade,) * 3).save(tmp_path / name)
+        pixels = np.random.default_rng(0).integers(0, 255, (40, 60, 3), np.uint8)  # all grain, so no page
+        pixels[0, 0] = shade
+        Image.fromarray(pixels).save(tmp_path / name)
         return str(tmp_path / name)
     return make
 

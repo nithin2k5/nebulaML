@@ -71,11 +71,11 @@ export function labelsFromText(detections, text, classes, selected, labels = [])
   })).filter(box => !same.some(other => overlap(box, other) > 0.7));
 }
 
-/** The label in the shape a model outlined, as that outline or as the box around it. */
+/** The label in the shape that was found, as its outline or as the box around it. Text only has a box. */
 export function withOutline(label, found, as) {
   const { points, ...frame } = withPoints({ ...label, type: "polygon" }, found.polygon);
   const { algo_version, area, confidence } = found;
-  return { ...frame, ...(as === "box" ? { type: "box" } : { points }), ai_metadata: { algo_version, area, confidence } };
+  return { ...frame, ...(as === "box" || found.shape === "box" ? { type: "box" } : { points }), ai_metadata: { algo_version, area, confidence } };
 }
 
 /** Whether an object already has a label of this class. A click can mean several sizes; any of them counts. */
